@@ -48,7 +48,7 @@ import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
 import { ProtocolCommandError } from "@portents/web";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
-import { saveRemoteCommandConfig, withCommandClient, type CliCommandClient } from "./server-client.ts";
+import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type CliCommandClient } from "./server-client.ts";
 
 export interface RunResult {
 	readonly code: number;
@@ -371,14 +371,20 @@ function cmdOracle(argv: readonly string[]): RunResult {
 
 async function cmdConfig(argv: readonly string[]): Promise<RunResult> {
 	const [action, ...rest] = argv;
-	if (action !== "save") throw new UsageError("Use `config save` after setting PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL.");
-	const { positional, flags } = parseArgs(rest, { boolean: ["json"] });
+	if (action !== "save") throw new UsageError("Use `config save` for remote credentials or `config save --local` for an existing local installation.");
+	const { positional, flags } = parseArgs(rest, { boolean: ["json", "local"] });
 	if (positional.length) throw new UsageError("config save does not accept positional arguments");
-	const endpoint = process.env.PORTENTS_ENDPOINT;
 	const credential = process.env.PORTENTS_CREDENTIAL;
+	if (flags.local) {
+		if (process.env.PORTENTS_ENDPOINT !== undefined) throw new UsageError("Unset PORTENTS_ENDPOINT before using `config save --local`.");
+		if (!credential) throw new UsageError("config save --local requires PORTENTS_CREDENTIAL");
+		await saveLocalCommandConfig(credential);
+		return flags.json ? json({ saved: true, mode: "local" }) : ok("Saved local credentials; campaign commands will start this installation automatically.");
+	}
+	const endpoint = process.env.PORTENTS_ENDPOINT;
 	if (!endpoint || !credential) throw new UsageError("config save requires PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL");
 	await saveRemoteCommandConfig(endpoint, credential);
-	return flags.json ? json({ saved: true }) : ok("Saved the configured endpoint and credential locally.");
+	return flags.json ? json({ saved: true, mode: "remote" }) : ok("Saved the configured remote endpoint and credential locally.");
 }
 
 async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient): Promise<RunResult> {
@@ -488,7 +494,7 @@ ${table([
 	["campaign list", "List campaigns on the authenticated server."],
 	["campaign create <name>", "Create a campaign on the authenticated server."],
 	["campaign roll <id> <expr>", "Roll and record a campaign action."],
-	["config save", "Persist the configured endpoint and credential locally."],
+	["config save [--local]", "Save remote credentials, or recover an existing local installation."],
 ])}
 
 ${bold("SHARED FLAGS")}
@@ -510,9 +516,10 @@ ${bold("EXAMPLES")}
   portents campaign create "Greywater" --system dnd5e
   portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
   portents config save
+  portents config save --local
 
 ${dim("Stateless commands keep local library behavior. Campaign commands use the authenticated server.")}
-${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL for remote use; run config save to persist them.")}`;
+${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL before config save; use --local with PORTENTS_CREDENTIAL to recover local automatic startup.")}`;
 export interface RunOptions {
 	/** Inject a typed command client for embedding and tests. */
 	readonly client?: CliCommandClient;

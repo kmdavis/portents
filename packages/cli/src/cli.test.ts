@@ -528,11 +528,12 @@ describe("server-backed campaign commands", () => {
 			assert.match(missingConfig.stderr, /credential is unavailable/i);
 			assert.match(missingConfig.stderr, /credential-rotate/);
 
-			process.env.PORTENTS_ENDPOINT = installed.endpoint;
+			await server.close();
 			process.env.PORTENTS_CREDENTIAL = installed.credential;
-			const saved = await cli("config", "save");
+			const saved = await cli("config", "save", "--local");
 			assert.equal(saved.code, 0, saved.stderr);
-			delete process.env.PORTENTS_ENDPOINT;
+			const stored = JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")) as { mode?: string };
+			assert.equal(stored.mode, "local");
 			delete process.env.PORTENTS_CREDENTIAL;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
@@ -543,6 +544,32 @@ describe("server-backed campaign commands", () => {
 				else process.env[name] = value;
 			}
 			await server.close();
+		}
+	});
+
+	it("keeps the default config save path for remote profiles", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "saved-remote-config");
+		const endpoint = "https://server.example.invalid";
+		const credential = `ptl1_${"x".repeat(43)}`;
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			process.env.PORTENTS_ENDPOINT = endpoint;
+			process.env.PORTENTS_CREDENTIAL = credential;
+			const saved = await cli("config", "save", "--json");
+			assert.equal(saved.code, 0, saved.stderr);
+			assert.deepEqual(JSON.parse(saved.stdout), { saved: true, mode: "remote" });
+			assert.deepEqual(JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")), {
+				mode: "remote",
+				endpoint,
+				credential,
+			});
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
 		}
 	});
 

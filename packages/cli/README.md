@@ -19,9 +19,9 @@ library operations, preserving `--seed`, JSON output, and local PNG rendering.
 ## Server-backed campaigns
 
 Campaign commands use the authenticated shared server. Set both
-`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for an existing remote server; the
-HTTP client requires HTTPS except for loopback endpoints. Persist the profile
-with `portents config save` after setting both variables.
+`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for a remote server; the HTTP
+client requires HTTPS except for loopback endpoints. Run `portents config save`
+to persist that remote profile. Environment variables override saved profiles.
 
 With neither variable set, the CLI initializes a local authenticated server in
 `~/.portents`, stores its credential in a private local config, and starts it
@@ -30,12 +30,29 @@ mode ignores `PORTENTS_HOST` and `PORTENTS_PORT`; it never exposes its listener
 on a network interface. `PORTENTS_DATA_DIR` selects a different local data
 directory.
 
-If a local server was installed or restored without the CLI credential file,
-set its existing endpoint and credential, then run `portents config save`.
-This recovers access without changing the server identity or revoking its
-credential. If the credential itself was lost, explicitly rotate it with
-`portents-server credential-rotate` for that data directory, then save the new
-endpoint and credential; rotation revokes the previous token.
+To recover a manually installed, restored, or existing local database without
+its CLI credential file, point `PORTENTS_DATA_DIR` at that installation if
+needed, unset `PORTENTS_ENDPOINT`, set `PORTENTS_CREDENTIAL` to its existing
+credential, and run `portents config save --local`. This validates the
+credential against the selected installation through a trusted ephemeral
+loopback listener, then saves local mode; future commands start that installation
+automatically. Unset `PORTENTS_CREDENTIAL` after saving so the saved profile is
+used. This does not rotate credentials.
+
+If the credential itself was lost, explicitly run
+`portents-server credential-rotate` with `PORTENTS_DATA_DIR` set to that
+installation. Rotation revokes the previous token. Set `PORTENTS_CREDENTIAL`
+to the replacement, unset `PORTENTS_ENDPOINT`, and run
+`portents config save --local`.
+
+For remote configuration, set both `PORTENTS_ENDPOINT` and
+`PORTENTS_CREDENTIAL`, then run `portents config save`. This stores remote mode;
+unset both variables afterward to use the saved profile.
+
+```sh
+portents config save
+portents config save --local
+```
 
 ```sh
 portents campaign create "Greywater" --system dnd5e --json

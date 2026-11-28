@@ -27,7 +27,7 @@ interface RemoteClientConfig {
 type ClientConfig = LocalClientConfig | RemoteClientConfig;
 
 function recoveryMessage(): string {
-	return "CLI credentials are invalid. Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL to existing credentials, or run `portents config save` after setting them.";
+	return "CLI credentials are invalid. For a local installation, set PORTENTS_CREDENTIAL and run `portents config save --local`; for a remote server, set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL and run `portents config save`.";
 }
 
 function parseConfig(text: string): ClientConfig {
@@ -102,7 +102,7 @@ async function initializeLocalConfig(dataDir: string): Promise<{ readonly config
 			const raced = await readConfig(path);
 			if (raced) return { config: raced, dataDir };
 			throw new Error(
-				"Local setup is already installed or still in progress, but its CLI credential is unavailable. Retry after setup completes, or use existing credentials with PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL. To replace a lost credential, explicitly run `portents-server credential-rotate` for this data directory, then set those variables; rotation revokes the previous token.",
+				"Local setup is already installed or still in progress, but its CLI credential is unavailable. Retry after setup completes, or recover automatic local access by setting PORTENTS_CREDENTIAL and running `portents config save --local`. To replace a lost credential, explicitly run `portents-server credential-rotate` for this data directory, then set PORTENTS_CREDENTIAL and run `portents config save --local`; rotation revokes the previous token.",
 			);
 		}
 		throw error;
@@ -117,7 +117,7 @@ async function initializeLocalConfig(dataDir: string): Promise<{ readonly config
 			if (raced) return { config: raced, dataDir };
 		}
 		throw new Error(
-			"Local server installation succeeded but CLI credentials could not be saved. Campaign data was not removed. Recover explicitly with PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL or `portents-server credential-rotate`.",
+			"Local server installation succeeded but CLI credentials could not be saved. Campaign data was not removed. Recover with PORTENTS_CREDENTIAL and `portents config save --local`, or explicitly rotate a lost credential with `portents-server credential-rotate`.",
 		);
 	}
 	return { config, dataDir };
@@ -143,6 +143,23 @@ export async function saveRemoteCommandConfig(endpoint: string, credential: stri
 		endpoint,
 		credential,
 	}, true);
+}
+
+/** Validate and persist an existing credential for automatic local server startup. */
+export async function saveLocalCommandConfig(credential: string): Promise<void> {
+	if (!credential) throw new TypeError("PORTENTS_CREDENTIAL must not be empty");
+	const dataDir = process.env.PORTENTS_DATA_DIR ?? DEFAULT_DATA_DIRECTORY;
+	const server = await startServer({ dataDir, host: DEFAULT_SERVER_HOST, port: 0 });
+	try {
+		const client = createHttpCommandClient({
+			endpoint: `http://${DEFAULT_SERVER_HOST}:${server.port}`,
+			credential,
+		});
+		await client.execute({ type: "campaign.list" });
+	} finally {
+		await server.close();
+	}
+	await writeConfig(dataDir, { mode: "local", credential }, true);
 }
 
 /** Use configured remote credentials, or start the local server on a private ephemeral loopback port. */
