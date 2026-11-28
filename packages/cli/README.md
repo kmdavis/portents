@@ -18,12 +18,24 @@ library operations, preserving `--seed`, JSON output, and local PNG rendering.
 
 ## Server-backed campaigns
 
-Campaign commands connect to `PORTENTS_ENDPOINT` with `PORTENTS_CREDENTIAL`.
-Set both variables for a remote server; the HTTP client requires HTTPS except for
-loopback endpoints. With neither set, the CLI initializes a local authenticated
-server in `~/.portents`, stores its client credential in a private local config,
-and starts the server for each campaign command. `PORTENTS_DATA_DIR` selects a
-different local data directory.
+Campaign commands use the authenticated shared server. Set both
+`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for an existing remote server; the
+HTTP client requires HTTPS except for loopback endpoints. Persist the profile
+with `portents config save` after setting both variables.
+
+With neither variable set, the CLI initializes a local authenticated server in
+`~/.portents`, stores its credential in a private local config, and starts it
+for each campaign command on an OS-assigned ephemeral loopback port. This local
+mode ignores `PORTENTS_HOST` and `PORTENTS_PORT`; it never exposes its listener
+on a network interface. `PORTENTS_DATA_DIR` selects a different local data
+directory.
+
+If a local server was installed or restored without the CLI credential file,
+set its existing endpoint and credential, then run `portents config save`.
+This recovers access without changing the server identity or revoking its
+credential. If the credential itself was lost, explicitly rotate it with
+`portents-server credential-rotate` for that data directory, then save the new
+endpoint and credential; rotation revokes the previous token.
 
 ```sh
 portents campaign create "Greywater" --system dnd5e --json
@@ -32,9 +44,12 @@ portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
 ```
 
 `campaign roll` is server-random and recorded atomically; `--seed` remains
-available for stateless commands. For a lost-response retry, reuse the same
-`--idempotency-key` and `--expected-revision`; JSON output includes the committed
-revision. If omitted, the CLI reads the current revision before rolling.
+available for stateless commands. Mutations retry once with the exact same
+idempotency key after an ambiguous failure. If no valid response is received,
+the CLI prints replay instructions with the original key and, for a roll, the
+original `--expected-revision`. Use both values to retry a roll; supplying a
+key without its original revision is rejected because it could target a newer
+campaign state. JSON output includes the committed revision.
 
 **`--seed`.** Stateless commands are reproducible locally. Campaign rolls use
 server-owned randomness and ledger identity.

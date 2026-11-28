@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { PROTOCOL_VERSION, type CommandResponse } from "@portents/web";
 import { createServerApp } from "./app.ts";
-import { backupServer, DATABASE_FILENAME, installLocalServer, restoreServer, rotateLocalCredential } from "./runtime.ts";
+import { backupServer, DATABASE_FILENAME, installLocalServer, restoreServer, rotateLocalCredential, startServer } from "./runtime.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
 const directories: string[] = [];
@@ -40,6 +40,23 @@ async function command(app: ReturnType<typeof createServerApp>, credential: stri
    }
   } finally { await storage.close(); }
  });
+it("starts on an OS-assigned ephemeral port when explicitly requested", async () => {
+	const dataDir = temp();
+	await installLocalServer({ dataDir });
+	const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+	try {
+		assert.ok(server.port > 0);
+		const response = await fetch(`http://${server.host}:${server.port}/api/commands`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: "{}",
+		});
+		assert.equal(response.status, 401);
+	} finally {
+		await server.close();
+	}
+});
+
 describe("server lifecycle", () => {
  it("restores authentication, ownership, revision, receipts, and ledger; rotates credentials locally", async () => {
   const sourceDir = temp();

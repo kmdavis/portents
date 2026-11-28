@@ -45,9 +45,10 @@ import {
 	revealAll,
 } from "@portents/core";
 import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
+import { ProtocolCommandError } from "@portents/web";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
-import { withCommandClient, type CliCommandClient } from "./server-client.ts";
+import { saveRemoteCommandConfig, withCommandClient, type CliCommandClient } from "./server-client.ts";
 
 export interface RunResult {
 	readonly code: number;
@@ -67,6 +68,21 @@ function fail(stderr: string, code = 1): RunResult {
 
 function json(value: unknown): RunResult {
 	return ok(JSON.stringify(value, null, 2));
+}
+
+async function executeWithRetry<T>(operation: () => Promise<T>, retryInstructions: string): Promise<T> {
+	try {
+		return await operation();
+	} catch (error) {
+		if (error instanceof ProtocolCommandError && error.code !== "INTERNAL_ERROR") throw error;
+	}
+	try {
+		return await operation();
+	} catch {
+		throw new Error(
+			`No valid response after one retry; the mutation may have committed. Repeat the exact command with ${retryInstructions}.`,
+		);
+	}
 }
 
 function sourceFor(seed: string | undefined): { rng: RandomSource; seed: string | undefined } {
@@ -353,6 +369,18 @@ function cmdOracle(argv: readonly string[]): RunResult {
 	return ok(plain(answer.text) + (seed ? `\n${dim(`Seed: ${seed}`)}` : ""));
 }
 
+async function cmdConfig(argv: readonly string[]): Promise<RunResult> {
+	const [action, ...rest] = argv;
+	if (action !== "save") throw new UsageError("Use `config save` after setting PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL.");
+	const { positional, flags } = parseArgs(rest, { boolean: ["json"] });
+	if (positional.length) throw new UsageError("config save does not accept positional arguments");
+	const endpoint = process.env.PORTENTS_ENDPOINT;
+	const credential = process.env.PORTENTS_CREDENTIAL;
+	if (!endpoint || !credential) throw new UsageError("config save requires PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL");
+	await saveRemoteCommandConfig(endpoint, credential);
+	return flags.json ? json({ saved: true }) : ok("Saved the configured endpoint and credential locally.");
+}
+
 async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient): Promise<RunResult> {
 	const [action, ...rest] = argv;
 	if (action === "list") {
@@ -374,16 +402,25 @@ async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient)
 		const system = stringFlag(flags, "system");
 		if (!name) throw new UsageError("campaign create needs a name");
 		if (!system) throw new UsageError("campaign create needs --system");
+		const premise = stringFlag(flags, "premise");
+		const tone = stringFlag(flags, "tone");
+		const safety = stringFlag(flags, "safety");
+		const settingId = stringFlag(flags, "setting-id");
+		const idempotencyKey = stringFlag(flags, "idempotency-key") ?? randomUUID();
+		const command = {
+			type: "campaign.create" as const,
+			name,
+			system,
+			...(premise === undefined ? {} : { premise }),
+			...(tone === undefined ? {} : { tone }),
+			...(safety === undefined ? {} : { safety }),
+			...(settingId === undefined ? {} : { settingId }),
+		};
 		return withCommandClient(async (client) => {
-			const { result, revision } = await client.executeWithRevision({
-				type: "campaign.create",
-				name,
-				system,
-				...(stringFlag(flags, "premise") === undefined ? {} : { premise: stringFlag(flags, "premise") }),
-				...(stringFlag(flags, "tone") === undefined ? {} : { tone: stringFlag(flags, "tone") }),
-				...(stringFlag(flags, "safety") === undefined ? {} : { safety: stringFlag(flags, "safety") }),
-				...(stringFlag(flags, "setting-id") === undefined ? {} : { settingId: stringFlag(flags, "setting-id") }),
-			}, { idempotencyKey: stringFlag(flags, "idempotency-key") ?? randomUUID() });
+			const { result, revision } = await executeWithRetry(
+				() => client.executeWithRevision(command, { idempotencyKey }),
+				`--idempotency-key ${JSON.stringify(idempotencyKey)}`,
+			);
 			const campaign = result.campaigns[0]!;
 			return flags.json
 				? json({ ...campaign, revision })
@@ -401,6 +438,11 @@ async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient)
 		const dc = intFlag(flags, "dc");
 		const reason = stringFlag(flags, "reason");
 		const expectedRevision = intFlag(flags, "expected-revision", { min: 0 });
+		const suppliedKey = stringFlag(flags, "idempotency-key");
+		if (suppliedKey !== undefined && expectedRevision === undefined) {
+			throw new UsageError("A replayable campaign roll requires both --idempotency-key and its original --expected-revision");
+		}
+		const idempotencyKey = suppliedKey ?? randomUUID();
 		return withCommandClient(async (client) => {
 			let revision = expectedRevision;
 			if (revision === undefined) {
@@ -408,16 +450,16 @@ async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient)
 				revision = current.revision;
 				if (revision === undefined) throw new Error("Server response did not include the campaign revision");
 			}
-			const rolled = await client.executeWithRevision({
-				type: "dice.roll",
-				campaignId,
-				expression,
-				...(dc === undefined ? {} : { dc }),
-				...(reason === undefined ? {} : { reason }),
-			}, {
-				expectedRevision: revision,
-				idempotencyKey: stringFlag(flags, "idempotency-key") ?? randomUUID(),
-			});
+			const rolled = await executeWithRetry(
+				() => client.executeWithRevision({
+					type: "dice.roll",
+					campaignId,
+					expression,
+					...(dc === undefined ? {} : { dc }),
+					...(reason === undefined ? {} : { reason }),
+				}, { expectedRevision: revision, idempotencyKey }),
+				`--idempotency-key ${JSON.stringify(idempotencyKey)} --expected-revision ${revision}`,
+			);
 			return flags.json
 				? json({ campaignId, ...rolled.result, revision: rolled.revision })
 				: ok([...rolled.result.lines, ...rolled.result.ledger.map((entry) => `Ledger: ${entry.id}`), `Revision: ${rolled.revision}`].join("\n"));
@@ -446,6 +488,7 @@ ${table([
 	["campaign list", "List campaigns on the authenticated server."],
 	["campaign create <name>", "Create a campaign on the authenticated server."],
 	["campaign roll <id> <expr>", "Roll and record a campaign action."],
+	["config save", "Persist the configured endpoint and credential locally."],
 ])}
 
 ${bold("SHARED FLAGS")}
@@ -466,9 +509,10 @@ ${bold("EXAMPLES")}
   portents deck crit-hits --json
   portents campaign create "Greywater" --system dnd5e
   portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
+  portents config save
 
-${dim("Campaign commands use the authenticated server; stateless commands keep local library behavior.")}
-${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL for remote use; otherwise the CLI sets up a local server.")}`;
+${dim("Stateless commands keep local library behavior. Campaign commands use the authenticated server.")}
+${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL for remote use; run config save to persist them.")}`;
 export interface RunOptions {
 	/** Inject a typed command client for embedding and tests. */
 	readonly client?: CliCommandClient;
@@ -510,10 +554,12 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
 				return cmdOracle(rest);
 			case "campaign":
 				return await cmdCampaign(rest, options.client);
+			case "config":
+				return await cmdConfig(rest);
 			default:
 				return fail(
 					`Unknown command ${JSON.stringify(command)}.\n` +
-						"Commands: roll, odds, map, table, deck, oracle, campaign. Try `portents help`.",
+						"Commands: roll, odds, map, table, deck, oracle, campaign, config. Try `portents help`.",
 					2,
 				);
 		}
