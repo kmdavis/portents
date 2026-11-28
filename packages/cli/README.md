@@ -12,12 +12,32 @@ portents oracle "is the gate still guarded?" --likelihood unlikely
 portents deck crit-hits --json
 ```
 
-**This is the stateless half.** Campaigns, character sheets and the roll ledger
-live in the pi extension, which keeps state on disk. Nothing here writes to
-`~/.portents`, so a deck draw is a one-off rather than something that depletes a
-saved pile.
+Campaigns and recorded rolls use the authenticated shared server. Existing
+stateless dice, odds, map, table, deck, and oracle commands remain direct core
+library operations, preserving `--seed`, JSON output, and local PNG rendering.
 
-## Two conventions every command shares
+## Server-backed campaigns
+
+Campaign commands connect to `PORTENTS_ENDPOINT` with `PORTENTS_CREDENTIAL`.
+Set both variables for a remote server; the HTTP client requires HTTPS except for
+loopback endpoints. With neither set, the CLI initializes a local authenticated
+server in `~/.portents`, stores its client credential in a private local config,
+and starts the server for each campaign command. `PORTENTS_DATA_DIR` selects a
+different local data directory.
+
+```sh
+portents campaign create "Greywater" --system dnd5e --json
+portents campaign list
+portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
+```
+
+`campaign roll` is server-random and recorded atomically; `--seed` remains
+available for stateless commands. For a lost-response retry, reuse the same
+`--idempotency-key` and `--expected-revision`; JSON output includes the committed
+revision. If omitted, the CLI reads the current revision before rolling.
+
+**`--seed`.** Stateless commands are reproducible locally. Campaign rolls use
+server-owned randomness and ledger identity.
 
 **`--json`.** A dice roller is exactly the sort of thing people script against,
 so every command has a machine-readable form:
@@ -70,3 +90,4 @@ an unresolved module. A text-only install does not pay for a compiler.
 Colour when a terminal is attached, plain when the output is piped, and never
 when `NO_COLOR` is set. Nothing writes escape codes into a stream another program
 is reading.
+

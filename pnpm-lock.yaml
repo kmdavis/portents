@@ -35,6 +35,12 @@ importers:
       '@portents/core':
         specifier: workspace:*
         version: link:../core
+      '@portents/server':
+        specifier: workspace:*
+        version: link:../server
+      '@portents/web':
+        specifier: workspace:*
+        version: link:../web
     optionalDependencies:
       '@resvg/resvg-js':
         specifier: ^2.6.2

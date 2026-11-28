@@ -10,10 +10,11 @@
  *
  * - **Machine-readable on request.** Every command takes `--json`, because a
  *   dice roller is exactly the sort of thing people script against.
- * - **Randomness is reproducible on request.** Every command that consumes
- *   randomness takes `--seed`, so a bug report can carry the seed that caused it.
+ * - **Randomness is reproducible on request.** Stateless commands accept `--seed`;
+ *   campaign rolls use server-owned randomness and durable ledger identity.
  */
 
+import { randomUUID } from "node:crypto";
 import {
 	analyze,
 	chanceOf,
@@ -46,6 +47,7 @@ import {
 import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
+import { withCommandClient, type CliCommandClient } from "./server-client.ts";
 
 export interface RunResult {
 	readonly code: number;
@@ -351,6 +353,79 @@ function cmdOracle(argv: readonly string[]): RunResult {
 	return ok(plain(answer.text) + (seed ? `\n${dim(`Seed: ${seed}`)}` : ""));
 }
 
+async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient): Promise<RunResult> {
+	const [action, ...rest] = argv;
+	if (action === "list") {
+		const { positional, flags } = parseArgs(rest, { boolean: ["json"] });
+		if (positional.length) throw new UsageError("campaign list does not accept positional arguments");
+		return withCommandClient(async (client) => {
+			const result = await client.execute({ type: "campaign.list" });
+			return flags.json
+				? json(result.campaigns)
+				: ok([bold("Campaigns"), table(result.campaigns.map((campaign) => [campaign.id, campaign.name] as const))].join("\n"));
+		}, injected);
+	}
+	if (action === "create") {
+		const { positional, flags } = parseArgs(rest, {
+			value: ["system", "premise", "tone", "safety", "setting-id", "idempotency-key"],
+			boolean: ["json"],
+		});
+		const name = positional.join(" ").trim();
+		const system = stringFlag(flags, "system");
+		if (!name) throw new UsageError("campaign create needs a name");
+		if (!system) throw new UsageError("campaign create needs --system");
+		return withCommandClient(async (client) => {
+			const { result, revision } = await client.executeWithRevision({
+				type: "campaign.create",
+				name,
+				system,
+				...(stringFlag(flags, "premise") === undefined ? {} : { premise: stringFlag(flags, "premise") }),
+				...(stringFlag(flags, "tone") === undefined ? {} : { tone: stringFlag(flags, "tone") }),
+				...(stringFlag(flags, "safety") === undefined ? {} : { safety: stringFlag(flags, "safety") }),
+				...(stringFlag(flags, "setting-id") === undefined ? {} : { settingId: stringFlag(flags, "setting-id") }),
+			}, { idempotencyKey: stringFlag(flags, "idempotency-key") ?? randomUUID() });
+			const campaign = result.campaigns[0]!;
+			return flags.json
+				? json({ ...campaign, revision })
+				: ok(`Created campaign ${campaign.name} (${campaign.id}).`);
+		}, injected);
+	}
+	if (action === "roll") {
+		const { positional, flags } = parseArgs(rest, {
+			value: ["dc", "reason", "idempotency-key", "expected-revision"],
+			boolean: ["json"],
+		});
+		const [campaignId, ...expressionParts] = positional;
+		const expression = expressionParts.join(" ").trim();
+		if (!campaignId || !expression) throw new UsageError("campaign roll needs a campaign ID and dice expression");
+		const dc = intFlag(flags, "dc");
+		const reason = stringFlag(flags, "reason");
+		const expectedRevision = intFlag(flags, "expected-revision", { min: 0 });
+		return withCommandClient(async (client) => {
+			let revision = expectedRevision;
+			if (revision === undefined) {
+				const current = await client.executeWithRevision({ type: "campaign.brief", campaignId });
+				revision = current.revision;
+				if (revision === undefined) throw new Error("Server response did not include the campaign revision");
+			}
+			const rolled = await client.executeWithRevision({
+				type: "dice.roll",
+				campaignId,
+				expression,
+				...(dc === undefined ? {} : { dc }),
+				...(reason === undefined ? {} : { reason }),
+			}, {
+				expectedRevision: revision,
+				idempotencyKey: stringFlag(flags, "idempotency-key") ?? randomUUID(),
+			});
+			return flags.json
+				? json({ campaignId, ...rolled.result, revision: rolled.revision })
+				: ok([...rolled.result.lines, ...rolled.result.ledger.map((entry) => `Ledger: ${entry.id}`), `Revision: ${rolled.revision}`].join("\n"));
+		}, injected);
+	}
+	throw new UsageError("Use `campaign list`, `campaign create`, or `campaign roll`.");
+}
+
 // ── Help ─────────────────────────────────────────────────────────────────────
 
 const VERSION = "0.0.0";
@@ -368,12 +443,15 @@ ${table([
 	["table [id]", "Roll a random table. No id lists them."],
 	["deck [id]", "Draw a card. No id lists the decks."],
 	["oracle [question]", "Ask the dice about the world."],
+	["campaign list", "List campaigns on the authenticated server."],
+	["campaign create <name>", "Create a campaign on the authenticated server."],
+	["campaign roll <id> <expr>", "Roll and record a campaign action."],
 ])}
 
 ${bold("SHARED FLAGS")}
 ${table([
 	["--json", "Machine-readable output."],
-	["--seed <s>", "Reproducible randomness. Same seed, same result."],
+	["--seed <s>", "Reproducible stateless randomness; campaign rolls use server randomness."],
 	["--out/--svg/--png", "Write text, vector, or raster (map only)."],
 ])}
 
@@ -386,9 +464,15 @@ ${bold("EXAMPLES")}
   portents table encounters-dungeon --count 3
   portents oracle "is the gate still guarded?" --likelihood unlikely
   portents deck crit-hits --json
+  portents campaign create "Greywater" --system dnd5e
+  portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
 
-${dim("Campaigns, sheets and the roll ledger live in the pi extension, which keeps")}
-${dim("state on disk. This is the stateless half: nothing here writes to ~/.portents.")}`;
+${dim("Campaign commands use the authenticated server; stateless commands keep local library behavior.")}
+${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL for remote use; otherwise the CLI sets up a local server.")}`;
+export interface RunOptions {
+	/** Inject a typed command client for embedding and tests. */
+	readonly client?: CliCommandClient;
+}
 
 // ── Entry point ──────────────────────────────────────────────────────────────
 
@@ -398,7 +482,7 @@ ${dim("state on disk. This is the stateless half: nothing here writes to ~/.port
  * Returns rather than printing, so a test can assert on exactly what a user would
  * see. `bin/portents.mjs` is the only place that writes to a stream.
  */
-export async function run(argv: readonly string[]): Promise<RunResult> {
+export async function run(argv: readonly string[], options: RunOptions = {}): Promise<RunResult> {
 	const [command, ...rest] = argv;
 
 	try {
@@ -424,10 +508,12 @@ export async function run(argv: readonly string[]): Promise<RunResult> {
 				return cmdDeck(rest);
 			case "oracle":
 				return cmdOracle(rest);
+			case "campaign":
+				return await cmdCampaign(rest, options.client);
 			default:
 				return fail(
 					`Unknown command ${JSON.stringify(command)}.\n` +
-						"Commands: roll, odds, map, table, deck, oracle. Try `portents help`.",
+						"Commands: roll, odds, map, table, deck, oracle, campaign. Try `portents help`.",
 					2,
 				);
 		}

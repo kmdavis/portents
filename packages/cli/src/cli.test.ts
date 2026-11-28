@@ -15,6 +15,9 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { buildMap, MISSING_RASTERISER, run } from "./index.ts";
+import { createCommandClient } from "@portents/web";
+import { createServer as createNetServer } from "node:net";
+import { installLocalServer, startServer } from "@portents/server";
 
 const scratch = mkdtempSync(join(tmpdir(), "portents-cli-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -354,14 +357,11 @@ describe("help and errors", () => {
 
 	it("documents every command it accepts", async () => {
 		const { stdout } = await cli("help");
-		for (const command of ["roll", "odds", "map", "table", "deck", "oracle"]) {
+		for (const command of ["roll", "odds", "map", "table", "deck", "oracle", "campaign"]) {
 			assert.match(stdout, new RegExp(`\\b${command}\\b`), `help does not mention ${command}`);
 		}
 	});
 
-	it("says where state lives, since this half keeps none", async () => {
-		assert.match((await cli("help")).stdout, /nothing here writes to ~\/\.portents/);
-	});
 
 	it("prints a version", async () => {
 		assert.match((await cli("--version")).stdout, /^\d+\.\d+\.\d+$/m);
@@ -396,6 +396,127 @@ describe("help and errors", () => {
 			const { stdout, stderr } = await run(argv);
 			// biome-ignore lint/suspicious/noControlCharactersInRegex: checking for their absence is the point
 			assert.doesNotMatch(stdout + stderr, /\u001B\[/, `escape codes leaked: ${argv.join(" ")}`);
+		}
+	});
+});
+
+describe("server-backed campaign commands", () => {
+	it("automatically provisions a local authenticated server and preserves campaign state", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "auto-server");
+		const probe = createNetServer();
+		const port = await new Promise<number>((resolve, reject) => {
+			probe.once("error", reject);
+			probe.listen(0, "127.0.0.1", () => {
+				const address = probe.address();
+				if (!address || typeof address === "string") return reject(new Error("No ephemeral port"));
+				resolve(address.port);
+			});
+		});
+		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			process.env.PORTENTS_HOST = "127.0.0.1";
+			process.env.PORTENTS_PORT = String(port);
+			delete process.env.PORTENTS_ENDPOINT;
+			delete process.env.PORTENTS_CREDENTIAL;
+			const created = await cli("campaign", "create", "First Session", "--system", "dnd5e", "--json");
+			assert.equal(created.code, 0, created.stderr);
+			const campaign = JSON.parse(created.stdout) as { id: string; revision: number };
+			assert.ok(campaign.id);
+			assert.equal(campaign.revision, 0);
+			const listed = await cli("campaign", "list", "--json");
+			assert.equal(listed.code, 0, listed.stderr);
+			assert.deepEqual(JSON.parse(listed.stdout).map((entry: { id: string }) => entry.id), [campaign.id]);
+			const rolled = await cli("campaign", "roll", campaign.id, "1d6+2", "--json");
+			assert.equal(rolled.code, 0, rolled.stderr);
+			assert.equal(JSON.parse(rolled.stdout).totals.length, 1);
+			assert.ok(JSON.parse(rolled.stdout).ledger.length > 0);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	});
+
+	it("uses the typed client and reports authentication errors without local fallback", async () => {
+		const client = createCommandClient(async () => ({
+			version: 1,
+			error: { code: "UNAUTHENTICATED", message: "Authentication is required" },
+		}));
+		const result = await run(["campaign", "list"], { client });
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /Authentication is required/);
+		assert.equal(result.stdout, "");
+	});
+
+	it("allows an explicit idempotency key for campaign creation retries", async () => {
+		let request: Record<string, unknown> | undefined;
+		const client = createCommandClient(async (body) => {
+			request = JSON.parse(body) as Record<string, unknown>;
+			return {
+				version: 1,
+				revision: 0,
+				result: { type: "campaigns", campaigns: [{ id: "id-1", name: "One", system: "dnd5e" }] },
+			};
+		});
+		const result = await run(["campaign", "create", "One", "--system", "dnd5e", "--idempotency-key", "retry-1"], { client });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(request?.idempotencyKey, "retry-1");
+		assert.equal((request?.command as { type: string }).type, "campaign.create");
+	});
+	it("reuses an explicit campaign revision and idempotency key for lost-response retries", async () => {
+		const requests: Record<string, unknown>[] = [];
+		const client = createCommandClient(async (body) => {
+			requests.push(JSON.parse(body) as Record<string, unknown>);
+			return {
+				version: 1,
+				revision: 3,
+				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "roll-1", kind: "roll" }] },
+			};
+		});
+		const result = await run([
+			"campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll",
+		], { client });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(requests.length, 1);
+		assert.equal(requests[0]?.expectedRevision, 2);
+		assert.equal(requests[0]?.idempotencyKey, "retry-roll");
+	});
+
+	it("uses endpoint and bearer credentials for remote server commands", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "remote-server");
+		const probe = createNetServer();
+		const port = await new Promise<number>((resolve, reject) => {
+			probe.once("error", reject);
+			probe.listen(0, "127.0.0.1", () => {
+				const address = probe.address();
+				if (!address || typeof address === "string") return reject(new Error("No ephemeral port"));
+				resolve(address.port);
+			});
+		});
+		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port });
+		try {
+			process.env.PORTENTS_DATA_DIR = join(scratch, "must-not-be-used");
+			process.env.PORTENTS_ENDPOINT = installed.endpoint;
+			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			delete process.env.PORTENTS_HOST;
+			delete process.env.PORTENTS_PORT;
+			const listed = await cli("campaign", "list", "--json");
+			assert.equal(listed.code, 0, listed.stderr);
+			assert.deepEqual(JSON.parse(listed.stdout), []);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
 		}
 	});
 });
