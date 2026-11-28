@@ -499,6 +499,9 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 		const actionPrefix = `${campaign.keys.dir}/actions/`;
 		let pendingActionId: string | undefined;
 		const referencedLedgerIds = new Set<string>();
+		const ledgerEntries = campaign.ledger.entries;
+		const ledgerById = new Map(ledgerEntries.map((entry) => [entry.id, entry]));
+		if (ledgerById.size !== ledgerEntries.length) invalidCampaignArchiveData();
 		for (const key of await storage.list(actionPrefix)) {
 			const match = /^([A-Za-z0-9_-]{1,128})\.json$/.exec(key.slice(actionPrefix.length));
 			if (!match) invalidCampaignArchiveData();
@@ -527,19 +530,18 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 					invalidCampaignArchiveData();
 				}
 				const refs = action.result!.ledger;
-				const entries = campaign.ledger.entries;
 				if (refs.length !== repeated.times || action.result!.totals.length !== repeated.times) invalidCampaignArchiveData();
 				for (let index = 0; index < refs.length; index++) {
 					const reference = refs[index]!;
-					const entry = entries.find((candidate) => candidate.id === reference.id);
-					const total = action.result!.totals[index];
-					const line = action.result!.lines[index];
+					const entry = ledgerById.get(reference.id);
+					const total = action.result!.totals[index]!;
+					const line = action.result!.lines[index]!;
+					const expectedOutcome = action.dc === undefined ? undefined : total >= action.dc ? "success" : "failure";
 					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== "roll" ||
 						entry.kind !== reference.kind || entry.total !== total ||
-						(entry.request !== undefined && splitRepeat(entry.request).expression !== repeated.expression) ||
-						(entry.reason !== undefined && entry.reason !== action.reason) ||
-						(entry.dc !== undefined && entry.dc !== action.dc) ||
-						line !== `${entry.id}  ${entry.result}${action.dc === undefined ? "" : entry.total! >= action.dc ? " — success" : " — failure"}`) {
+						entry.request !== repeated.expression || (entry.reason ?? "") !== action.reason ||
+						entry.dc !== action.dc || entry.outcome !== expectedOutcome ||
+						line !== `${entry.id}  ${entry.result}${expectedOutcome === undefined ? "" : ` — ${expectedOutcome}`}`) {
 						invalidCampaignArchiveData();
 					}
 					referencedLedgerIds.add(reference.id);

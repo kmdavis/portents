@@ -597,14 +597,17 @@ describe("local and self-hosted command server", () => {
 				reason: "archive check",
 				result: "1d20+5: [17] = **17**",
 				total: 17,
+				dc: 15,
+				outcome: "success",
 			});
 			await storage.write(`${root}/actions/completed_1.json`, `${JSON.stringify({
 				id: "completed_1",
 				expression: "1d20+5",
 				reason: "archive check",
+				dc: 15,
 				status: "completed",
 				result: {
-					lines: [`${completedLedgerEntry.id}  1d20+5: [17] = **17**`],
+					lines: [`${completedLedgerEntry.id}  1d20+5: [17] = **17** — success`],
 					totals: [17],
 					ledger: [{ id: completedLedgerEntry.id, kind: "roll" }],
 				},
@@ -743,6 +746,20 @@ describe("local and self-hosted command server", () => {
 				mutate(changedAction);
 				const changedActionArchive = replaceArchiveFile(archive, "actions/completed_1.json", `${JSON.stringify(changedAction)}\n`);
 				const response = await importRequest(recipient.credential, key, changedActionArchive);
+				assert.equal(response.status, 400, key);
+				assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
+			}
+			const completedLedger = JSON.parse(archive.files.find((file) => file.path === "rolls.jsonl")!.contents.trim()) as Record<string, any>;
+			for (const [key, mutate] of [
+				["archive-ledger-missing-request", (entry: Record<string, any>) => { delete entry.request; }],
+				["archive-ledger-missing-reason", (entry: Record<string, any>) => { delete entry.reason; }],
+				["archive-ledger-missing-dc", (entry: Record<string, any>) => { delete entry.dc; }],
+				["archive-ledger-wrong-outcome", (entry: Record<string, any>) => { entry.outcome = "failure"; }],
+			] as const) {
+				const changedLedger = structuredClone(completedLedger) as Record<string, any>;
+				mutate(changedLedger);
+				const changedLedgerArchive = replaceArchiveFile(archive, "rolls.jsonl", `${JSON.stringify(changedLedger)}\n`);
+				const response = await importRequest(recipient.credential, key, changedLedgerArchive);
 				assert.equal(response.status, 400, key);
 				assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
 			}
