@@ -7,6 +7,7 @@ import {
 	stringifySheet,
 	type Campaign,
 	type MapView,
+	type Scalar,
 } from "@portents/core";
 import {
 	ProtocolValidationError,
@@ -198,6 +199,81 @@ export async function executeCommand(
 					explored: [...moved.explored].sort((a, b) => a - b),
 					visible: [...moved.visible].sort((a, b) => a - b),
 					...(moved.sightRadius === undefined ? {} : { sightRadius: moved.sightRadius }),
+				};
+			}
+			case "campaign.roll.request": {
+				const campaign = await getCampaign(command.campaignId);
+				if (await campaign.readRollAction(command.requestId)) throw new ProtocolValidationError("Roll request ID has already been used", "IDEMPOTENCY_CONFLICT");
+				const legacy = campaign.pendingRoll;
+				if (legacy?.id) throw new ProtocolValidationError("Campaign already has a pending roll", "STALE_REVISION");
+				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc)) {
+					throw new ProtocolValidationError("A legacy pending roll can only be resumed with its original details", "IDEMPOTENCY_CONFLICT");
+				}
+				const action = {
+					id: command.requestId,
+					expression: command.expression,
+					reason: command.reason,
+					...(command.dc === undefined ? {} : { dc: command.dc }),
+					...(command.audience === undefined ? {} : { audience: command.audience }),
+					status: "pending" as const,
+				};
+				await campaign.writeRollAction(action);
+				await campaign.setPendingRoll(action);
+				return { type: "empty" };
+			}
+			case "campaign.roll.resolve": {
+				const campaign = await getCampaign(command.campaignId);
+				const action = await campaign.readRollAction(command.requestId);
+				const pending = campaign.pendingRoll;
+				if (!action || action.status !== "pending" || !pending || pending.id !== command.requestId) {
+					throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
+				}
+				const outcome = await session.roll(action.expression, { dc: action.dc, reason: action.reason, record: true, campaign });
+				const result = { lines: outcome.lines, totals: outcome.totals, ledger: outcome.ids.map((id) => ({ id, kind: "roll" })) };
+				await campaign.writeRollAction({ ...action, status: "completed", result });
+				await campaign.setPendingRoll(undefined);
+				return { type: "roll", ...result };
+			}
+			case "campaign.roll.decline": {
+				const campaign = await getCampaign(command.campaignId);
+				const action = await campaign.readRollAction(command.requestId);
+				if (!action || action.status !== "pending" || campaign.pendingRoll?.id !== command.requestId) {
+					throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
+				}
+				await campaign.writeRollAction({ ...action, status: "declined" });
+				await campaign.setPendingRoll(undefined);
+				return { type: "empty" };
+			}
+			case "campaign.context": {
+				const campaign = await getCampaign(command.campaignId);
+				const gm = command.audience === "gm";
+				const characters: { name: string; status: Record<string, Scalar> }[] = [];
+				for (const name of await campaign.listCharacters()) {
+					const sheet = await campaign.readCharacter(name);
+					if (!sheet || typeof sheet.data.name !== "string" || (!gm && sheet.data.audience !== "all" &&
+						!(Array.isArray(sheet.data.audience) && sheet.data.audience.includes("all")))) continue;
+					const rawStatus = sheet.data.status;
+					const status = rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
+						? Object.fromEntries(Object.entries(rawStatus).filter(([, value]) =>
+							typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)))) as Record<string, Scalar>
+						: {};
+					characters.push({ name: sheet.data.name, status });
+				}
+				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 }))
+					.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
+				return {
+					type: "context",
+					audience: command.audience,
+					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
+					characters,
+					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],
+					...(gm && campaign.pendingRoll ? { pendingRoll: campaign.pendingRoll } :
+						!gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
+							? { pendingRoll: campaign.pendingRoll }
+							: {}),
+					...(gm ? { recentJournal: await campaign.recentJournal(3) } : {}),
+					recentLedger: gm ? campaign.ledger.recent(10).map(({ id, kind }) => ({ id, kind })) : [],
+					resources,
 				};
 			}
 			case "guidance.get":

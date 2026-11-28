@@ -141,6 +141,7 @@ export function campaignKeys(slug: string) {
 		world: `${dir}/world.md`,
 		rolls: `${dir}/rolls.jsonl`,
 		piles: `${dir}/piles.json`,
+		action: (id: string) => `${dir}/actions/${id}.json`,
 		resourceRoot: `${dir}/world`,
 		resource: (path: string) => `${dir}/world/${path}`,
 		character: (name: string) => `${dir}/characters/${slugify(name)}.md`,
@@ -187,12 +188,28 @@ export interface CampaignClock {
 }
 
 export interface PendingRoll {
+	readonly id?: string;
 	readonly expression: string;
 	readonly reason: string;
 	/** What sort of roll, so answering it later files the entry under the right prefix. */
 	readonly kind?: string;
 	readonly dc?: number;
 	readonly requestedAt: string;
+}
+
+export interface DurableRollAction {
+	readonly id: string;
+	readonly expression: string;
+	readonly reason: string;
+	readonly dc?: number;
+	/** Only explicitly player-visible requests are returned to player context. */
+	readonly audience?: "gm" | "player";
+	readonly status: "pending" | "completed" | "declined";
+	readonly result?: {
+		readonly lines: readonly string[];
+		readonly totals: readonly number[];
+		readonly ledger: readonly { readonly id: string; readonly kind: string }[];
+	};
 }
 
 export interface CampaignSummary {
@@ -505,6 +522,7 @@ export class Campaign {
 		const stored = asMap(this.#data.pendingRoll);
 		if (!stored.expression) return undefined;
 		return {
+			...(typeof stored.id === "string" ? { id: stored.id } : {}),
 			expression: String(stored.expression),
 			reason: String(stored.reason ?? ""),
 			...(stored.kind ? { kind: String(stored.kind) } : {}),
@@ -626,6 +644,7 @@ export class Campaign {
 			...this.#data,
 			pendingRoll: pending
 				? {
+						...(pending.id === undefined ? {} : { id: pending.id }),
 						expression: pending.expression,
 						reason: pending.reason,
 						...(pending.kind ? { kind: pending.kind } : {}),
@@ -635,6 +654,43 @@ export class Campaign {
 				: {},
 		};
 		await this.#save();
+	}
+
+	async readRollAction(id: string): Promise<DurableRollAction | undefined> {
+		if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new CampaignError("Roll request ID is invalid");
+		const text = await this.#deps.storage.read(this.#keys.action(id));
+		if (text === undefined) return undefined;
+		const action: unknown = JSON.parse(text);
+		if (!action || typeof action !== "object" || Array.isArray(action)) throw new CampaignError(`Roll action ${id} is corrupt`);
+		const record = action as Record<string, unknown>;
+		if (record.id !== id || typeof record.expression !== "string" || !record.expression.trim() ||
+			typeof record.reason !== "string" ||
+			(record.dc !== undefined && (typeof record.dc !== "number" || !Number.isFinite(record.dc))) ||
+			(typeof record.audience !== "undefined" && record.audience !== "gm" && record.audience !== "player") ||
+			typeof record.status !== "string" || !["pending", "completed", "declined"].includes(record.status)) {
+			throw new CampaignError(`Roll action ${id} is corrupt`);
+		}
+		if (record.status === "completed") {
+			const result = record.result;
+			if (!result || typeof result !== "object" || Array.isArray(result)) throw new CampaignError(`Roll action ${id} is corrupt`);
+			const outcome = result as Record<string, unknown>;
+			if (!Array.isArray(outcome.lines) || outcome.lines.length === 0 || !outcome.lines.every((line) => typeof line === "string") ||
+				!Array.isArray(outcome.totals) || outcome.totals.length !== outcome.lines.length ||
+				!outcome.totals.every((total) => typeof total === "number" && Number.isFinite(total)) ||
+				!Array.isArray(outcome.ledger) || outcome.ledger.length !== outcome.lines.length ||
+				!outcome.ledger.every((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry) &&
+					typeof (entry as Record<string, unknown>).id === "string" && typeof (entry as Record<string, unknown>).kind === "string")) {
+				throw new CampaignError(`Roll action ${id} is corrupt`);
+			}
+		} else if (record.result !== undefined) {
+			throw new CampaignError(`Roll action ${id} is corrupt`);
+		}
+		return action as DurableRollAction;
+	}
+
+	async writeRollAction(action: DurableRollAction): Promise<void> {
+		if (!/^[A-Za-z0-9_-]{1,128}$/.test(action.id)) throw new CampaignError("Roll request ID is invalid");
+		await this.#deps.storage.write(this.#keys.action(action.id), `${JSON.stringify(action)}\n`);
 	}
 
 	/**

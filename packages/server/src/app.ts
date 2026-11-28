@@ -5,8 +5,10 @@ import {
 	deckSize,
 	executeCampaignCommand,
 	IdempotencyConflictError,
+	parse,
 	parseDocument,
 	pileMatchesDeck,
+	splitRepeat,
 	type Pile,
 	type JsonValue,
 	readCampaignRevision,
@@ -214,6 +216,9 @@ function campaignMutation(command: Command): boolean {
 		case "campaign.setting":
 		case "campaign.system":
 		case "campaign.clock":
+		case "campaign.roll.request":
+		case "campaign.roll.resolve":
+		case "campaign.roll.decline":
 		case "sheet.create":
 		case "sheet.setMain":
 		case "sheet.patchStatus":
@@ -476,10 +481,74 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 				typeof pending.expression !== "string" || !pending.expression.trim() ||
 				typeof pending.reason !== "string" ||
 				typeof pending.requestedAt !== "string" || Number.isNaN(Date.parse(pending.requestedAt)) ||
+				(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
 				(pending.kind !== undefined && typeof pending.kind !== "string") ||
 				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
 			)) invalidCampaignArchiveData();
+			if (fields.length > 0) {
+				try {
+					const repeated = splitRepeat(pending.expression as string);
+					parse(repeated.expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+			}
 		}
+		const pendingRecord = archiveRecord(pending) ? pending : undefined;
+		const pendingId = pendingRecord?.id;
+		const actionPrefix = `${campaign.keys.dir}/actions/`;
+		let pendingActionId: string | undefined;
+		const referencedLedgerIds = new Set<string>();
+		const ledgerEntries = campaign.ledger.entries;
+		const ledgerById = new Map(ledgerEntries.map((entry) => [entry.id, entry]));
+		if (ledgerById.size !== ledgerEntries.length) invalidCampaignArchiveData();
+		for (const key of await storage.list(actionPrefix)) {
+			const match = /^([A-Za-z0-9_-]{1,128})\.json$/.exec(key.slice(actionPrefix.length));
+			if (!match) invalidCampaignArchiveData();
+			const actionId = match[1]!;
+			const action = await campaign.readRollAction(actionId);
+			if (!action || action.id !== actionId) invalidCampaignArchiveData();
+			if (action.status !== "completed") {
+				try {
+					parse(splitRepeat(action.expression).expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+			}
+			if (action.status === "pending") {
+				if (pendingActionId !== undefined || typeof pendingId !== "string" || pendingId !== actionId ||
+					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
+					action.dc !== pendingRecord?.dc) invalidCampaignArchiveData();
+				pendingActionId = actionId;
+			}
+			if (action.status === "completed") {
+				let repeated: ReturnType<typeof splitRepeat>;
+				try {
+					repeated = splitRepeat(action.expression);
+					parse(repeated.expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+				const refs = action.result!.ledger;
+				if (refs.length !== repeated.times || action.result!.totals.length !== repeated.times) invalidCampaignArchiveData();
+				for (let index = 0; index < refs.length; index++) {
+					const reference = refs[index]!;
+					const entry = ledgerById.get(reference.id);
+					const total = action.result!.totals[index]!;
+					const line = action.result!.lines[index]!;
+					const expectedOutcome = action.dc === undefined ? undefined : total >= action.dc ? "success" : "failure";
+					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== "roll" ||
+						entry.kind !== reference.kind || entry.total !== total ||
+						entry.request !== repeated.expression || (entry.reason ?? "") !== action.reason ||
+						entry.dc !== action.dc || entry.outcome !== expectedOutcome ||
+						line !== `${entry.id}  ${entry.result}${expectedOutcome === undefined ? "" : ` — ${expectedOutcome}`}`) {
+						invalidCampaignArchiveData();
+					}
+					referencedLedgerIds.add(reference.id);
+				}
+			}
+		}
+		if (typeof pendingId === "string" && pendingActionId !== pendingId) invalidCampaignArchiveData();
 
 		if (!(await session.listCampaigns()).some((summary) => summary.slug === slug)) invalidCampaignArchiveData();
 		if (campaign.ledger.problems().length > 0) invalidCampaignArchiveData();

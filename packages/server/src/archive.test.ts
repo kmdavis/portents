@@ -26,6 +26,7 @@ const sourceFiles: Record<string, string> = {
 	"campaigns/old-slug/world/npc/guide.md": "# Guide\n",
 	"campaigns/old-slug/rolls.jsonl": "{\"id\":\"r1\"}\n",
 	"campaigns/old-slug/piles.json": "{}",
+	"campaigns/old-slug/actions/roll_request_1.json": "{\"id\":\"roll_request_1\",\"expression\":\"1d20+5\",\"reason\":\"open the gate\",\"status\":\"completed\",\"result\":{\"lines\":[\"r1  16 = 11 + 5 — success\"],\"totals\":[16],\"ledger\":[{\"id\":\"r1\",\"kind\":\"roll\"}]}}\n",
 };
 async function source(): Promise<MemoryStorage> {
 	const storage = new MemoryStorage();

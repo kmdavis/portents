@@ -74,6 +74,34 @@ function isResult(value: unknown): value is CommandResult {
 		case "remembered":
 			return typeof value.id === "string" && typeof value.name === "string" && typeof value.path === "string" &&
 				Object.keys(value).every((key) => key === "type" || key === "id" || key === "name" || key === "path");
+		case "context":
+			return (value.audience === "gm" || value.audience === "player") && Array.isArray(value.characters) &&
+				value.characters.every((character) => isProtocolRecord(character) && typeof character.name === "string" &&
+					isProtocolRecord(character.status) && Object.values(character.status).every((item) =>
+						typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) &&
+					Object.keys(character).every((key) => key === "name" || key === "status")) &&
+				Array.isArray(value.clocks) && value.clocks.every((clock) => isProtocolRecord(clock) &&
+					typeof clock.name === "string" && typeof clock.filled === "number" && Number.isFinite(clock.filled) &&
+					typeof clock.segments === "number" && Number.isFinite(clock.segments) &&
+					Object.keys(clock).every((key) => key === "name" || key === "filled" || key === "segments")) &&
+				Array.isArray(value.recentLedger) && isLedger(value.recentLedger) && Array.isArray(value.resources) &&
+				value.resources.every((resource) => isProtocolRecord(resource) && typeof resource.id === "string" &&
+					typeof resource.kind === "string" && typeof resource.name === "string" && typeof resource.body === "string" &&
+					Object.keys(resource).every((key) => ["id", "kind", "name", "body"].includes(key))) &&
+				(value.scene === undefined || isProtocolRecord(value.scene) &&
+					Object.values(value.scene).every((item) => typeof item === "string") &&
+					Object.keys(value.scene).every((key) => ["summary", "location", "time", "tension"].includes(key))) &&
+				(value.pendingRoll === undefined || isProtocolRecord(value.pendingRoll) &&
+					(value.pendingRoll.id === undefined || typeof value.pendingRoll.id === "string") &&
+					typeof value.pendingRoll.expression === "string" && typeof value.pendingRoll.reason === "string" &&
+					(value.pendingRoll.dc === undefined || typeof value.pendingRoll.dc === "number" && Number.isFinite(value.pendingRoll.dc)) &&
+					(value.pendingRoll.kind === undefined || typeof value.pendingRoll.kind === "string") &&
+					typeof value.pendingRoll.requestedAt === "string" &&
+					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "requestedAt"].includes(key))) &&
+				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
+				Object.keys(value).every((key) => ["type", "audience", "scene", "characters", "clocks", "pendingRoll", "recentJournal", "recentLedger", "resources"].includes(key)) &&
+				(value.audience !== "player" || (value.scene === undefined && value.recentJournal === undefined &&
+					value.clocks.length === 0 && value.recentLedger.length === 0));
 		case "empty":
 			return Object.keys(value).length === 1;
 		default:
@@ -112,6 +140,13 @@ export function parseCommandResponse(value: unknown): CommandResponse {
 
 function expectedResultTypes(command: Command): readonly CommandResult["type"][] {
 	switch (command.type) {
+		case "campaign.roll.request":
+		case "campaign.roll.decline":
+			return ["empty"];
+		case "campaign.roll.resolve":
+			return ["roll"];
+		case "campaign.context":
+			return ["context"];
 		case "campaign.open":
 		case "campaign.load":
 		case "campaign.brief":
@@ -176,6 +211,10 @@ export function createCommandClient(transport: (body: string) => Promise<unknown
 		})));
 		if (response.error !== undefined) throw new ProtocolCommandError(response.error);
 		if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
+		if (command.type === "campaign.context" && response.result.type === "context" &&
+			response.result.audience !== command.audience) {
+			throw new ProtocolValidationError("Response context audience does not match the command");
+		}
 		if (!expectedResultTypes(command).includes(response.result.type)) {
 			throw new ProtocolValidationError("Response result does not match the command type");
 		}

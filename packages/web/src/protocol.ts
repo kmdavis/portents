@@ -12,12 +12,14 @@ import {
 	isResourceSegment,
 	LIKELIHOODS,
 	ORACLE_KINDS,
+	parse,
 	resourceProblems,
+	splitRepeat,
 	StorageError,
 	StorageUnavailableError,
 	WORLD_SECTIONS,
 } from "@portents/core";
-import type { Actor, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, TileSource, WorldSection } from "@portents/core";
+import type { Actor, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, Scalar, TileSource, WorldSection } from "@portents/core";
 export const PROTOCOL_VERSION = 1 as const;
 
 export type CampaignCommand =
@@ -50,6 +52,10 @@ export type Command = CampaignCommand
 	| { readonly type: "recall"; readonly campaignId: string; readonly id?: string; readonly query?: string; readonly kind?: string; readonly limit?: number }
 	| { readonly type: "remember"; readonly campaignId: string; readonly resource: RememberResourceInput }
 	| { readonly type: "guidance.get"; readonly topic: string }
+	| { readonly type: "campaign.roll.request"; readonly campaignId: string; readonly requestId: string; readonly expression: string; readonly dc?: number; readonly reason: string; readonly audience?: "gm" | "player" }
+	| { readonly type: "campaign.roll.resolve"; readonly campaignId: string; readonly requestId: string }
+	| { readonly type: "campaign.roll.decline"; readonly campaignId: string; readonly requestId: string }
+	| { readonly type: "campaign.context"; readonly campaignId: string; readonly audience: "gm" | "player" }
 	| { readonly type: "ledger.verify"; readonly campaignId: string; readonly id: string };
 
 export interface CommandRequest { readonly version: number; readonly command: Command; readonly expectedRevision?: number; readonly idempotencyKey?: string }
@@ -63,6 +69,7 @@ export type CommandResult =
 	| { readonly type: "catalog"; readonly ids: readonly string[] }
 	| { readonly type: "clock"; readonly name: string; readonly filled: number; readonly segments: number }
 	| { readonly type: "remembered"; readonly id: string; readonly name: string; readonly path: string }
+	| { readonly type: "context"; readonly audience: "gm" | "player"; readonly scene?: Readonly<Record<string, string>>; readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>> }[]; readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[]; readonly pendingRoll?: { readonly id?: string; readonly expression: string; readonly reason: string; readonly dc?: number; readonly kind?: string; readonly requestedAt: string }; readonly recentJournal?: string; readonly recentLedger: readonly LedgerReference[]; readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[] }
 	| { readonly type: "empty" };
 type TextResult = Extract<CommandResult, { readonly type: "text" }>;
 type EmptyResult = Extract<CommandResult, { readonly type: "empty" }>;
@@ -79,6 +86,8 @@ export interface CommandResultMap {
 	"campaign.journal": EmptyResult; "campaign.scene": EmptyResult; "campaign.world": TextResult | EmptyResult;
 	"campaign.setting": EmptyResult; "campaign.system": EmptyResult; "campaign.clock": ClockResult;
 	"campaign.list": CampaignsResult; "campaign.create": CampaignsResult;
+	"campaign.roll.request": EmptyResult; "campaign.roll.resolve": RollResult; "campaign.roll.decline": EmptyResult;
+	"campaign.context": Extract<CommandResult, { readonly type: "context" }>;
 	"dice.roll": RollResult; "dice.odds": TextResult; "deck.list": CatalogResult; "deck.draw": TextResult;
 	"table.list": CatalogResult; "table.roll": TextResult; "oracle.answer": TextResult;
 	"map.generate": MapResult; "map.moveActor": MapViewResult;
@@ -240,6 +249,9 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.world": ["campaignId", "section", "body"], "campaign.setting": ["campaignId", "setting"], "campaign.system": ["campaignId", "system"],
 	"campaign.clock": ["campaignId", "name", "filled", "segments"], "campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
+	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience"],
+	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
+	"campaign.context": ["campaignId", "audience"],
 	"dice.roll": ["expression", "dc", "reason", "campaignId"], "dice.odds": ["expression", "dc"],
 	"deck.list": [], "deck.draw": ["deckId", "count", "campaignId"], "table.list": [], "table.roll": ["tableId", "campaignId"],
 	"oracle.answer": ["kind", "question", "likelihood", "campaignId"],
@@ -254,14 +266,16 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"campaign.open": ["campaignId"], "campaign.load": ["campaignId"], "campaign.close": ["campaignId"], "campaign.brief": ["campaignId"],
 	"campaign.journal": ["campaignId", "heading", "body"], "campaign.scene": ["campaignId", "summary"], "campaign.world": ["campaignId"],
 	"campaign.setting": ["campaignId"], "campaign.system": ["campaignId", "system"], "campaign.clock": ["campaignId", "name"],
-	"campaign.create": ["name", "system"], "dice.roll": ["expression"], "dice.odds": ["expression"], "deck.draw": ["deckId"],
+	"campaign.create": ["name", "system"], "campaign.roll.request": ["campaignId", "requestId", "expression", "reason"],
+	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
+	"campaign.context": ["campaignId", "audience"], "dice.roll": ["expression"], "dice.odds": ["expression"], "deck.draw": ["deckId"],
 	"table.roll": ["tableId"], "oracle.answer": ["kind"], "map.moveActor": ["tile", "actors", "actorId", "x", "y"],
 	"sheet.list": ["campaignId"], "sheet.create": ["campaignId", "character"], "sheet.setMain": ["campaignId", "character"],
 	"sheet.read": ["campaignId"], "sheet.patchStatus": ["campaignId", "status"], "sheet.setSection": ["campaignId", "section", "body"],
 	"sheet.appendSection": ["campaignId", "section", "body"], "recall": ["campaignId"], "remember": ["campaignId", "resource"],
 	"guidance.get": ["topic"], "ledger.verify": ["campaignId", "id"],
 };
-const stringFields = ["campaignId", "name", "system", "heading", "body", "summary", "location", "time", "tension", "section", "setting", "settingId", "premise", "tone", "safety", "expression", "reason", "deckId", "tableId", "kind", "question", "likelihood", "seed", "actorId", "character", "concept", "id", "query", "topic"];
+const stringFields = ["campaignId", "requestId", "audience", "name", "system", "heading", "body", "summary", "location", "time", "tension", "section", "setting", "settingId", "premise", "tone", "safety", "expression", "reason", "deckId", "tableId", "kind", "question", "likelihood", "seed", "actorId", "character", "concept", "id", "query", "topic"];
 const numberFields = ["dc", "filled", "segments", "count", "rooms", "limit", "x", "y", "sightRadius"];
 
 /** Parse untrusted data, rejecting unknown fields and values outside JSON. */
@@ -299,6 +313,25 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (Object.hasOwn(c, "actors") && (!Array.isArray(c.actors) || !c.actors.every(isProtocolActor))) throw new ProtocolValidationError("actors must be valid map actors");
 	if (Object.hasOwn(c, "explored") && !numberArray(c.explored)) throw new ProtocolValidationError("explored must be an array of non-negative cell indexes");
 	if (Object.hasOwn(c, "sightRadius") && (!finite(c.sightRadius) || c.sightRadius < 0)) throw new ProtocolValidationError("sightRadius must be non-negative");
+	if (type === "campaign.roll.request") {
+		if (c.audience !== undefined && !oneOf(["gm", "player"], c.audience)) {
+			throw new ProtocolValidationError("Roll audience must be gm or player");
+		}
+		if (typeof c.expression !== "string" || !c.expression.trim() || !/^[A-Za-z0-9_-]{1,128}$/.test(String(c.requestId))) {
+			throw new ProtocolValidationError("Roll requests need a valid ID and non-empty expression");
+		}
+		try {
+			const repeated = splitRepeat(c.expression);
+			parse(repeated.expression);
+		} catch {
+			throw new ProtocolValidationError("Roll request expression is invalid");
+		}
+	} else if (type.startsWith("campaign.roll.") && !/^[A-Za-z0-9_-]{1,128}$/.test(String(c.requestId))) {
+		throw new ProtocolValidationError("Roll requests need a valid ID");
+	}
+	if (type === "campaign.context" && !oneOf(["gm", "player"], c.audience)) {
+		throw new ProtocolValidationError("Context audience must be gm or player");
+	}
 	if (type === "oracle.answer" && (!oneOf(ORACLE_KINDS, c.kind) || (c.likelihood !== undefined && !oneOf(LIKELIHOODS, c.likelihood)))) {
 		throw new ProtocolValidationError("Oracle kind or likelihood is unsupported");
 	}

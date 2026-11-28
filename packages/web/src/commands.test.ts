@@ -223,4 +223,124 @@ describe("shared gameplay commands", () => {
 			(error: unknown) => error instanceof Error && "code" in error && error.code === "NOT_FOUND",
 		);
 	});
+
+	it("rehydrates a durable roll request and resolves only its frozen request once", async () => {
+		const storage = new MemoryStorage();
+		const first = new WebSession({ storage, seed: "durable-roll" });
+		const campaign = await first.createCampaign("Durable", "generic");
+		await executeCommand(first, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "request_1",
+			expression: "1d20+5", dc: 15, reason: "open the gate", audience: "player",
+		}));
+		assert.equal(campaign.pendingRoll?.id, "request_1");
+
+		const resumed = new WebSession({ storage, seed: "durable-roll" });
+		const reopened = await resumed.loadCampaign(campaign.slug);
+		assert.equal(reopened.pendingRoll?.expression, "1d20+5");
+		const context = await executeCommand(resumed, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		assert.equal(context.type, "context");
+		if (context.type !== "context") return;
+		assert.equal(context.pendingRoll?.id, "request_1");
+		assert.equal(context.pendingRoll?.expression, "1d20+5");
+		assert.equal(context.pendingRoll?.reason, "open the gate");
+		const result = await executeCommand(resumed, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
+		}));
+		assert.equal(result.type, "roll");
+		if (result.type !== "roll") return;
+		assert.equal(result.ledger.length, 1);
+		const afterResolve = await resumed.loadCampaign(campaign.slug);
+		assert.equal(afterResolve.pendingRoll, undefined);
+		const action = await afterResolve.readRollAction("request_1");
+		assert.equal(action?.status, "completed");
+		assert.deepEqual(action?.result?.ledger, result.ledger);
+		assert.equal(afterResolve.ledger.recent(10).length, 1);
+		await assert.rejects(() => executeCommand(resumed, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
+		})));
+		assert.equal((await resumed.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+	});
+
+
+	it("omits unclassified material from player context", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Projection", "generic");
+		await campaign.setScene({ summary: "Private scene" });
+		await campaign.rememberResource({ kind: "npc", name: "Secret", body: "GM-only" });
+		for (let index = 0; index < 21; index++) {
+			await campaign.rememberResource({
+				kind: "npc",
+				name: `Aardvark ${index}`,
+				body: "GM-only",
+				audience: ["gm"],
+			});
+		}
+
+		await campaign.rememberResource({ kind: "npc", name: "Guide", body: "Safe", audience: ["all"] });
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "private_roll",
+			expression: "1d20", reason: "private", audience: "gm",
+		}));
+		const result = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		assert.equal(result.type, "context");
+		if (result.type !== "context") return;
+		assert.equal(result.scene, undefined);
+		assert.deepEqual(result.resources.map(({ name }) => name), ["Guide"]);
+		assert.deepEqual(result.recentLedger, []);
+		assert.equal(result.pendingRoll, undefined);
+	});
+	it("rejects invalid durable roll expressions before writing an action", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Invalid roll", "generic");
+		for (const expression of ["not dice", "2001d20", "51#1d20"]) {
+			await assert.rejects(() => executeCommand(session, request({
+				type: "campaign.roll.request", campaignId: campaign.slug, requestId: "valid_after_reject",
+				expression, reason: "test",
+			})), (error: unknown) => error instanceof ProtocolValidationError && error.code === "INVALID_INPUT");
+			assert.equal(campaign.pendingRoll, undefined);
+			assert.equal(await campaign.readRollAction("valid_after_reject"), undefined);
+		}
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "valid_after_reject",
+			expression: "1d20", reason: "test",
+		}));
+		assert.equal(campaign.pendingRoll?.id, "valid_after_reject");
+	});
+
+	it("preserves scalar sheet status and display names in context", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Sheet context", "generic");
+		await campaign.createCharacter({ name: "Multi Word Hero", status: { HP: 12, poisoned: true, note: "ready" } });
+		const result = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(result.type, "context");
+		if (result.type !== "context") return;
+		assert.deepEqual(result.characters, [{
+			name: "Multi Word Hero",
+			status: { HP: 12, poisoned: true, note: "ready" },
+		}]);
+	});
+
+	it("records a decline without rolling and rejects a stale widget", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "declined-roll" });
+		const campaign = await session.createCampaign("Declined", "generic");
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "decline_1",
+			expression: "1d20", reason: "wait for a signal",
+		}));
+		await executeCommand(session, request({
+			type: "campaign.roll.decline", campaignId: campaign.slug, requestId: "decline_1",
+		}));
+		assert.equal((await campaign.readRollAction("decline_1"))?.status, "declined");
+		assert.equal(campaign.ledger.recent(10).length, 0);
+		await assert.rejects(() => executeCommand(session, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "decline_1",
+		})));
+		assert.equal(campaign.ledger.recent(10).length, 0);
+	});
 });
