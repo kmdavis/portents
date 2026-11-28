@@ -49,10 +49,11 @@ function configuredHost(host?: string, fallback?: string): string {
 	return configured;
 }
 
-function configuredPort(port?: number, fallback?: number): number {
+function configuredPort(port?: number, fallback?: number, allowEphemeral = false): number {
 	const configured = port ?? (process.env.PORTENTS_PORT === undefined ? fallback ?? DEFAULT_SERVER_PORT : Number(process.env.PORTENTS_PORT));
-	if (!Number.isInteger(configured) || configured < 1 || configured > 65_535) {
-		throw new TypeError("Server port must be an integer between 1 and 65535");
+	const minimum = allowEphemeral ? 0 : 1;
+	if (!Number.isInteger(configured) || configured < minimum || configured > 65_535) {
+		throw new TypeError(`Server port must be an integer between ${minimum} and 65535`);
 	}
 	return configured;
 }
@@ -156,32 +157,35 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 	try {
 		const installation = await assertInstalled(storage);
 		const host = configuredHost(options.host, installation.host);
-		const port = configuredPort(options.port, installation.port);
-		server = serve({ fetch: createServerApp(storage).fetch, hostname: host, port });
-		if (!server.listening) {
+		const port = configuredPort(options.port, installation.port, options.port === 0);
+		const activeServer = serve({ fetch: createServerApp(storage).fetch, hostname: host, port });
+		server = activeServer;
+		if (!activeServer.listening) {
 			await new Promise<void>((resolveListening, rejectListening) => {
 				const onError = (error: Error) => {
-					server?.off("listening", onListening);
+					activeServer.off("listening", onListening);
 					rejectListening(error);
 				};
 				const onListening = () => {
-					server?.off("error", onError);
+					activeServer.off("error", onError);
 					resolveListening();
 				};
-				server?.once("error", onError);
-				server?.once("listening", onListening);
+				activeServer.once("error", onError);
+				activeServer.once("listening", onListening);
 			});
 		}
+		const address = activeServer.address();
+		if (!address || typeof address === "string") throw new Error("Could not determine the listening server address");
 		let closed = false;
 		return {
 			host,
-			port,
+			port: address.port,
 			async close() {
 				if (closed) return;
 				closed = true;
 				try {
 					await new Promise<void>((resolveClose, rejectClose) => {
-						server!.close((error) => error ? rejectClose(error) : resolveClose());
+						activeServer.close((error) => error ? rejectClose(error) : resolveClose());
 					});
 				} finally {
 					await storage.close();

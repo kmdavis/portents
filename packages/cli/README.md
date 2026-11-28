@@ -12,12 +12,64 @@ portents oracle "is the gate still guarded?" --likelihood unlikely
 portents deck crit-hits --json
 ```
 
-**This is the stateless half.** Campaigns, character sheets and the roll ledger
-live in the pi extension, which keeps state on disk. Nothing here writes to
-`~/.portents`, so a deck draw is a one-off rather than something that depletes a
-saved pile.
+Campaigns and recorded rolls use the authenticated shared server. Existing
+stateless dice, odds, map, table, deck, and oracle commands remain direct core
+library operations, preserving `--seed`, JSON output, and local PNG rendering.
 
-## Two conventions every command shares
+## Server-backed campaigns
+
+Campaign commands use the authenticated shared server. Set both
+`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for a remote server; the HTTP
+client requires HTTPS except for loopback endpoints. Run `portents config save`
+to persist that remote profile. Environment variables override saved profiles.
+
+With neither variable set, the CLI initializes a local authenticated server in
+`~/.portents`, stores its credential in a private local config, and starts it
+for each campaign command on an OS-assigned ephemeral loopback port. This local
+mode ignores `PORTENTS_HOST` and `PORTENTS_PORT`; it never exposes its listener
+on a network interface. `PORTENTS_DATA_DIR` selects a different local data
+directory.
+
+To recover a manually installed, restored, or existing local database without
+its CLI credential file, point `PORTENTS_DATA_DIR` at that installation if
+needed, unset `PORTENTS_ENDPOINT`, set `PORTENTS_CREDENTIAL` to its existing
+credential, and run `portents config save --local`. This validates the
+credential against the selected installation through a trusted ephemeral
+loopback listener, then saves local mode; future commands start that installation
+automatically. Unset `PORTENTS_CREDENTIAL` after saving so the saved profile is
+used. This does not rotate credentials.
+
+If the credential itself was lost, explicitly run
+`portents-server credential-rotate` with `PORTENTS_DATA_DIR` set to that
+installation. Rotation revokes the previous token. Set `PORTENTS_CREDENTIAL`
+to the replacement, unset `PORTENTS_ENDPOINT`, and run
+`portents config save --local`.
+
+For remote configuration, set both `PORTENTS_ENDPOINT` and
+`PORTENTS_CREDENTIAL`, then run `portents config save`. This stores remote mode;
+unset both variables afterward to use the saved profile.
+
+```sh
+portents config save
+portents config save --local
+```
+
+```sh
+portents campaign create "Greywater" --system dnd5e --json
+portents campaign list
+portents campaign roll <campaign-id> "2d20kh1+5" --dc 15
+```
+
+`campaign roll` is server-random and recorded atomically; `--seed` remains
+available for stateless commands. Mutations retry once with the exact same
+idempotency key after an ambiguous failure. If no valid response is received,
+the CLI prints replay instructions with the original key and, for a roll, the
+original `--expected-revision`. Use both values to retry a roll; supplying a
+key without its original revision is rejected because it could target a newer
+campaign state. JSON output includes the committed revision.
+
+**`--seed`.** Stateless commands are reproducible locally. Campaign rolls use
+server-owned randomness and ledger identity.
 
 **`--json`.** A dice roller is exactly the sort of thing people script against,
 so every command has a machine-readable form:
@@ -70,3 +122,4 @@ an unresolved module. A text-only install does not pay for a compiler.
 Colour when a terminal is attached, plain when the output is piped, and never
 when `NO_COLOR` is set. Nothing writes escape codes into a stream another program
 is reading.
+

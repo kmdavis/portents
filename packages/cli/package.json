@@ -36,12 +36,14 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "node --conditions=development --test 'src/**/*.test.ts'",
+    "test": "node --conditions=development --test src/cli.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@portents/content": "workspace:*",
-    "@portents/core": "workspace:*"
+    "@portents/core": "workspace:*",
+    "@portents/server": "workspace:*",
+    "@portents/web": "workspace:*"
   },
   "optionalDependencies": {
     "@resvg/resvg-js": "^2.6.2"
