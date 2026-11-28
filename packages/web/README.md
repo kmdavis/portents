@@ -54,6 +54,28 @@ server revision; use a fresh idempotency key for each distinct request and reuse
 the original key and revision on retry. `createHttpCommandClient` provides the
 HTTP binding and sends the bearer credential in an Authorization header:
 
+## Durable roll requests and resumed context
+
+For a player-facing roll, commit `campaign.roll.request` with a caller-generated
+stable `requestId`, frozen expression/reason/DC, expected revision and
+idempotency key before displaying confirmation. `campaign.roll.resolve` and
+`campaign.roll.decline` accept only that request ID; resolution cannot replace
+the expression. The server commits terminal action state, roll ledger entry,
+counter and cleared pending state in one campaign transaction. Reuse the same
+idempotency key to replay a committed response after a lost reply. Disconnects
+leave requests pending; they are never resolved automatically.
+
+`campaign.context` rehydrates structured campaign state. Its `audience` is
+explicit: GM context includes private campaign material, while player context
+omits unclassified scene/clock/journal/ledger data and includes only sheets and
+resources explicitly marked `audience: player`. The UI is not an authorization
+boundary; server authentication and ownership checks still apply.
+
+Durable action JSON files are part of campaign archives, preserving pending,
+completed and declined requests and their canonical ledger references across export/import.
+Legacy campaigns with an id-less `pendingRoll` remain readable, but can be bound
+to a request ID only by re-requesting the exact stored expression, reason and DC.
+
 ```ts
 import { createHttpCommandClient } from "@portents/web";
 

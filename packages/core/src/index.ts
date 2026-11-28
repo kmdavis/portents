@@ -428,6 +428,7 @@ export {
 	type ParsedSystem,
 	parseSystem,
 	type PendingRoll,
+	type DurableRollAction,
 	type RememberResourceInput,
 	resolveEdition,
 	resolveSystemLine,

@@ -223,4 +223,79 @@ describe("shared gameplay commands", () => {
 			(error: unknown) => error instanceof Error && "code" in error && error.code === "NOT_FOUND",
 		);
 	});
+
+	it("rehydrates a durable roll request and resolves only its frozen request once", async () => {
+		const storage = new MemoryStorage();
+		const first = new WebSession({ storage, seed: "durable-roll" });
+		const campaign = await first.createCampaign("Durable", "generic");
+		await executeCommand(first, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "request_1",
+			expression: "1d20+5", dc: 15, reason: "open the gate",
+		}));
+		assert.equal(campaign.pendingRoll?.id, "request_1");
+
+		const resumed = new WebSession({ storage, seed: "durable-roll" });
+		const reopened = await resumed.loadCampaign(campaign.slug);
+		assert.equal(reopened.pendingRoll?.expression, "1d20+5");
+		const result = await executeCommand(resumed, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
+		}));
+		assert.equal(result.type, "roll");
+		if (result.type !== "roll") return;
+		assert.equal(result.ledger.length, 1);
+		const afterResolve = await resumed.loadCampaign(campaign.slug);
+		assert.equal(afterResolve.pendingRoll, undefined);
+		const action = await afterResolve.readRollAction("request_1");
+		assert.equal(action?.status, "completed");
+		assert.deepEqual(action?.result?.ledger, result.ledger);
+		assert.equal(afterResolve.ledger.recent(10).length, 1);
+		await assert.rejects(() => executeCommand(resumed, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
+		})));
+		assert.equal((await resumed.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+	});
+
+
+	it("omits unclassified material from player context", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Projection", "generic");
+		await campaign.setScene({ summary: "Private scene" });
+		await campaign.rememberResource({ kind: "npc", name: "Secret", body: "GM-only" });
+		for (let index = 0; index < 21; index++) {
+			await campaign.rememberResource({
+				kind: "npc",
+				name: `Aardvark ${index}`,
+				body: "GM-only",
+				audience: ["gm"],
+			});
+		}
+
+		await campaign.rememberResource({ kind: "npc", name: "Guide", body: "Safe", audience: ["all"] });
+		const result = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		assert.equal(result.type, "context");
+		if (result.type !== "context") return;
+		assert.equal(result.scene, undefined);
+		assert.deepEqual(result.resources.map(({ name }) => name), ["Guide"]);
+		assert.deepEqual(result.recentLedger, []);
+	});
+
+	it("records a decline without rolling and rejects a stale widget", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "declined-roll" });
+		const campaign = await session.createCampaign("Declined", "generic");
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "decline_1",
+			expression: "1d20", reason: "wait for a signal",
+		}));
+		await executeCommand(session, request({
+			type: "campaign.roll.decline", campaignId: campaign.slug, requestId: "decline_1",
+		}));
+		assert.equal((await campaign.readRollAction("decline_1"))?.status, "declined");
+		assert.equal(campaign.ledger.recent(10).length, 0);
+		await assert.rejects(() => executeCommand(session, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "decline_1",
+		})));
+		assert.equal(campaign.ledger.recent(10).length, 0);
+	});
 });

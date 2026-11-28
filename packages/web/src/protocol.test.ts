@@ -35,6 +35,33 @@ describe("typed gameplay protocol", () => {
 		);
 	});
 
+	it("validates identity-bound roll lifecycle and context operations", () => {
+		const request = {
+			version: PROTOCOL_VERSION,
+			command: {
+				type: "campaign.roll.request",
+				campaignId: "outer-id",
+				requestId: "roll_1",
+				expression: "1d20+5",
+				dc: 15,
+				reason: "open the gate",
+			},
+		};
+		assert.deepEqual(parseCommandRequest(request), request);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION,
+			command: { ...request.command, requestId: "../invalid" },
+		}), ProtocolValidationError);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION,
+			command: { type: "campaign.roll.resolve", campaignId: "outer-id", requestId: "roll_1", expression: "2d20" },
+		}), ProtocolValidationError);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION,
+			command: { type: "campaign.context", campaignId: "outer-id", audience: "unknown" },
+		}), ProtocolValidationError);
+	});
+
 	it("rejects non-JSON values and non-finite numeric arguments", () => {
 		const cycle: { version: number; command: Record<string, unknown> } = {
 			version: PROTOCOL_VERSION,

@@ -214,6 +214,9 @@ function campaignMutation(command: Command): boolean {
 		case "campaign.setting":
 		case "campaign.system":
 		case "campaign.clock":
+		case "campaign.roll.request":
+		case "campaign.roll.resolve":
+		case "campaign.roll.decline":
 		case "sheet.create":
 		case "sheet.setMain":
 		case "sheet.patchStatus":
@@ -476,10 +479,29 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 				typeof pending.expression !== "string" || !pending.expression.trim() ||
 				typeof pending.reason !== "string" ||
 				typeof pending.requestedAt !== "string" || Number.isNaN(Date.parse(pending.requestedAt)) ||
+				(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
 				(pending.kind !== undefined && typeof pending.kind !== "string") ||
 				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
 			)) invalidCampaignArchiveData();
 		}
+		const pendingRecord = archiveRecord(pending) ? pending : undefined;
+		const pendingId = pendingRecord?.id;
+		const actionPrefix = `${campaign.keys.dir}/actions/`;
+		let pendingActionId: string | undefined;
+		for (const key of await storage.list(actionPrefix)) {
+			const match = /^([A-Za-z0-9_-]{1,128})\.json$/.exec(key.slice(actionPrefix.length));
+			if (!match) invalidCampaignArchiveData();
+			const actionId = match[1]!;
+			const action = await campaign.readRollAction(actionId);
+			if (!action || action.id !== actionId) invalidCampaignArchiveData();
+			if (action.status === "pending") {
+				if (pendingActionId !== undefined || typeof pendingId !== "string" || pendingId !== actionId ||
+					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
+					action.dc !== pendingRecord?.dc) invalidCampaignArchiveData();
+				pendingActionId = actionId;
+			}
+		}
+		if (typeof pendingId === "string" && pendingActionId !== pendingId) invalidCampaignArchiveData();
 
 		if (!(await session.listCampaigns()).some((summary) => summary.slug === slug)) invalidCampaignArchiveData();
 		if (campaign.ledger.problems().length > 0) invalidCampaignArchiveData();

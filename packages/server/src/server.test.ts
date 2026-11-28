@@ -73,6 +73,21 @@ function replaceCampaignDocument(archive: CampaignArchiveV1, contents: string): 
 	};
 	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
 }
+function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: string): CampaignArchiveV1 {
+	const files = [
+		...archive.files.filter((file) => file.path !== path),
+		{ path, contents, sha256: archiveDigest(contents) },
+	].sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+	const payload = {
+		format: archive.format,
+		version: archive.version,
+		campaignSlug: archive.campaignSlug,
+		packVersions: archive.packVersions,
+		files,
+	};
+	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
+}
+
 
 
 async function availablePort(): Promise<number> {
@@ -161,6 +176,87 @@ describe("local and self-hosted command server", () => {
 			assert.deepEqual(listed.body.result.campaigns, [{ id: campaignId!, name: "Greywater", system: "5e (2024)" }]);
 		} finally {
 			await restartedStorage.close();
+		}
+	});
+
+	it("commits durable roll resolution once and replays the original result after restart", async () => {
+		const directory = temporaryDirectory();
+		let storage = new SqliteStorage(join(directory, DATABASE_FILENAME));
+		try {
+			const owner = await new LocalCredentialProvider(storage).issue("roll-owner");
+			const app = createServerApp(storage);
+			const created = await postCommand(app, owner.credential, { type: "campaign.create", name: "Roll Resume", system: "5e" }, { idempotencyKey: "roll-create" });
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const request = { type: "campaign.roll.request", campaignId, requestId: "roll_1", expression: "1d20+5", dc: 15, reason: "open the gate" };
+			const requested = await postCommand(app, owner.credential, request, { expectedRevision: 0, idempotencyKey: "roll-request" });
+			assert.equal(requested.body.revision, 1);
+
+			const resolution = { type: "campaign.roll.resolve", campaignId, requestId: "roll_1" };
+			const first = await postCommand(app, owner.credential, resolution, { expectedRevision: 1, idempotencyKey: "roll-resolve" });
+			assert.equal(first.body.result?.type, "roll");
+			assert.equal(first.body.revision, 2);
+			await storage.close();
+			storage = new SqliteStorage(join(directory, DATABASE_FILENAME));
+			const restartedApp = createServerApp(storage);
+			const retry = await postCommand(restartedApp, owner.credential, resolution, { expectedRevision: 1, idempotencyKey: "roll-resolve" });
+			assert.deepEqual(retry.body, first.body);
+			const changed = await postCommand(restartedApp, owner.credential, {
+				type: "campaign.roll.decline", campaignId, requestId: "roll_1",
+			}, { expectedRevision: 1, idempotencyKey: "roll-resolve" });
+			assert.equal(changed.body.error?.code, "IDEMPOTENCY_CONFLICT");
+			const stale = await postCommand(restartedApp, owner.credential, resolution, { expectedRevision: 2, idempotencyKey: "roll-resolve-again" });
+			const reusedId = await postCommand(restartedApp, owner.credential, {
+				...request, expression: "2d20", reason: "changed",
+			}, { expectedRevision: 2, idempotencyKey: "roll-reuse" });
+			assert.equal(reusedId.body.error?.code, "IDEMPOTENCY_CONFLICT");
+			assert.equal(stale.body.error?.code, "STALE_REVISION");
+
+			const root = `campaigns/${campaignId}/campaigns/roll-resume`;
+			const action = JSON.parse((await storage.read(`${root}/actions/roll_1.json`))!);
+			assert.equal(action.status, "completed");
+			const ledger = await storage.read(`${root}/rolls.jsonl`);
+			assert.equal((ledger?.match(/"kind":"roll"/g) ?? []).length, 1);
+		} finally {
+			await storage.close();
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	it("serves a structured player-safe context without leaking unclassified campaign data", async () => {
+		const directory = temporaryDirectory();
+		const storage = new SqliteStorage(join(directory, DATABASE_FILENAME));
+		try {
+			const owner = await new LocalCredentialProvider(storage).issue("context-owner");
+			const app = createServerApp(storage);
+			const created = await postCommand(app, owner.credential, { type: "campaign.create", name: "Context", system: "5e" }, { idempotencyKey: "context-create" });
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const scene = await postCommand(app, owner.credential, {
+				type: "campaign.scene", campaignId, summary: "Unclassified scene",
+			}, { expectedRevision: 0, idempotencyKey: "context-scene" });
+			assert.equal(scene.body.revision, 1);
+			const privateResource = await postCommand(app, owner.credential, {
+				type: "remember", campaignId, resource: { kind: "npc", name: "Secret", body: "GM-only" },
+			}, { expectedRevision: 1, idempotencyKey: "context-secret" });
+			assert.equal(privateResource.body.revision, 2);
+			await postCommand(app, owner.credential, {
+				type: "remember", campaignId, resource: { kind: "npc", name: "Guide", body: "Public", audience: ["all"] },
+			}, { expectedRevision: 2, idempotencyKey: "context-public" });
+
+			const player = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "player" });
+			assert.equal(player.body.result?.type, "context");
+			if (player.body.result?.type !== "context") throw new Error("campaign.context returned no projection");
+			assert.equal(player.body.result.scene, undefined);
+			assert.deepEqual(player.body.result.resources.map(({ name }) => name), ["Guide"]);
+			const gm = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(gm.body.result?.type, "context");
+			if (gm.body.result?.type !== "context") throw new Error("campaign.context returned no GM projection");
+			assert.equal(gm.body.result.scene?.summary, "Unclassified scene");
+			assert.deepEqual(gm.body.result.resources.map(({ name }) => name), ["Guide", "Secret"]);
+		} finally {
+			await storage.close();
+			rmSync(directory, { recursive: true, force: true });
 		}
 	});
 
@@ -546,6 +642,51 @@ describe("local and self-hosted command server", () => {
 			parseCampaignArchive(invalidCampaignArchive);
 			const invalidImport = await importRequest(recipient.credential, "archive-import-1", invalidCampaignArchive);
 			assert.equal(invalidImport.status, 400);
+			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
+
+			const pendingWithId = replaceCampaignDocument(archive, [
+				"---",
+				"name: Archive Source",
+				"slug: archive-source",
+				"system: 5e (2024)",
+				"createdAt: 2025-01-01T00:00:00.000Z",
+				"updatedAt: 2025-01-01T00:00:00.000Z",
+				"counters:",
+				"  sessions: 0",
+				"  rolls: 1",
+				"  draws: 0",
+				"pendingRoll:",
+				"  id: pending_1",
+				"  expression: 1d20+5",
+				"  reason: archive check",
+				"  requestedAt: 2025-01-01T00:00:00.000Z",
+				"---",
+				"# Archive Source",
+				"",
+			].join("\n"));
+			parseCampaignArchive(pendingWithId);
+			const missingActionImport = await importRequest(recipient.credential, "archive-pending-missing-action", pendingWithId);
+			assert.equal(missingActionImport.status, 400);
+			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
+
+			const mismatchedAction = replaceArchiveFile(
+				pendingWithId,
+				"actions/pending_1.json",
+				`${JSON.stringify({ id: "pending_1", expression: "1d20", reason: "different", status: "pending" })}\n`,
+			);
+			parseCampaignArchive(mismatchedAction);
+			const mismatchedActionImport = await importRequest(recipient.credential, "archive-pending-mismatched-action", mismatchedAction);
+			assert.equal(mismatchedActionImport.status, 400);
+			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
+
+			const malformedCompletedAction = replaceArchiveFile(
+				archive,
+				"actions/completed_1.json",
+				`${JSON.stringify({ id: "completed_1", expression: "1d20", reason: "completed roll", status: "completed" })}\n`,
+			);
+			parseCampaignArchive(malformedCompletedAction);
+			const malformedActionImport = await importRequest(recipient.credential, "archive-malformed-action", malformedCompletedAction);
+			assert.equal(malformedActionImport.status, 400);
 			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
 			const recipientBeforeImport = await postCommand(app, recipient.credential, { type: "campaign.list" });
 			assert.equal(recipientBeforeImport.body.result?.type, "campaigns");

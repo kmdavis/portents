@@ -176,6 +176,7 @@ function assertCampaignPath(path: unknown): asserts path is string {
 	if (typeof path !== "string") throw new TypeError("Invalid campaign file path");
 	try { assertValidKey(path); } catch { throw new TypeError("Invalid campaign file path"); }
 	if (["campaign.md", "journal.md", "world.md", "rolls.jsonl", "piles.json"].includes(path)) return;
+	if (/^actions\/[A-Za-z0-9_-]{1,128}\.json$/.test(path)) return;
 	if (/^characters\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(path) || /^maps\/[a-z0-9]+(?:-[a-z0-9]+)*\.txt$/.test(path)) return;
 	if (path.startsWith("world/")) {
 		try { assertCampaignResourcePath(path.slice("world/".length)); return; } catch { /* reject below */ }
