@@ -184,6 +184,23 @@ describe("typed gameplay protocol", () => {
 			ProtocolValidationError,
 		);
 	});
+	it("binds context responses to the requested audience and validates player projections", async () => {
+		const command = { type: "campaign.context" as const, campaignId: "campaign", audience: "player" as const };
+		const context = {
+			type: "context",
+			audience: "player",
+			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true } }],
+			clocks: [],
+			pendingRoll: { id: "request_1", expression: "1d20", reason: "test", requestedAt: "2026-01-01T00:00:00.000Z" },
+			recentLedger: [],
+			resources: [],
+		};
+		const clientFor = (result: unknown) => createCommandClient(async () => ({ version: PROTOCOL_VERSION, result }));
+		await assert.rejects(() => clientFor({ ...context, audience: "gm" }).execute(command), ProtocolValidationError);
+		await assert.rejects(() => clientFor({ ...context, scene: { summary: "private" } }).execute(command), ProtocolValidationError);
+		await assert.rejects(() => clientFor({ ...context, pendingRoll: { ...context.pendingRoll, kind: 12 } }).execute(command), ProtocolValidationError);
+		assert.deepEqual(await clientFor(context).execute(command), context);
+	});
 	it("rejects inherited command names and malformed domain inputs", () => {
 		for (const type of ["constructor", "toString", "__proto__"]) {
 			assert.throws(

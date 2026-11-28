@@ -622,6 +622,18 @@ describe("the world", () => {
 		);
 	});
 });
+describe("durable roll actions", () => {
+	it("rejects non-string and unknown statuses while reading an action", async () => {
+		const { campaign, d } = await fresh();
+		for (const [id, status] of [["array", ["pending"]], ["object", { value: "pending" }], ["unknown", "waiting"]] as const) {
+			await d.storage.write(`${campaign.keys.dir}/actions/${id}.json`, JSON.stringify({
+				id, expression: "1d20", reason: "test", status,
+			}));
+			await assert.rejects(() => campaign.readRollAction(id), /corrupt/);
+		}
+	});
+});
+
 
 describe("characters", () => {
 	it("creates, lists and reads a sheet", async () => {

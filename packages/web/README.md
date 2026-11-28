@@ -57,19 +57,34 @@ HTTP binding and sends the bearer credential in an Authorization header:
 ## Durable roll requests and resumed context
 
 For a player-facing roll, commit `campaign.roll.request` with a caller-generated
-stable `requestId`, frozen expression/reason/DC, expected revision and
-idempotency key before displaying confirmation. `campaign.roll.resolve` and
-`campaign.roll.decline` accept only that request ID; resolution cannot replace
-the expression. The server commits terminal action state, roll ledger entry,
-counter and cleared pending state in one campaign transaction. Reuse the same
-idempotency key to replay a committed response after a lost reply. Disconnects
-leave requests pending; they are never resolved automatically.
+stable `requestId`, frozen expression/reason/DC, `audience: "player"`, expected
+revision and idempotency key before displaying confirmation. Requests without an
+audience marker default to GM-only and are never returned by player context.
+`campaign.roll.resolve` and `campaign.roll.decline` accept only that request ID;
+resolution cannot replace the expression. The server commits terminal action
+state, roll ledger entry, counter and cleared pending state in one campaign
+transaction. Reuse the same idempotency key to replay a committed response after
+a lost reply. Disconnects leave requests pending; they are never resolved
+automatically. A restarted player can use `campaign.context` to recover an
+explicitly player-visible pending request, including its ID and frozen details.
 
 `campaign.context` rehydrates structured campaign state. Its `audience` is
 explicit: GM context includes private campaign material, while player context
-omits unclassified scene/clock/journal/ledger data and includes only sheets and
-resources explicitly marked `audience: player`. The UI is not an authorization
+omits unclassified scene/clock/journal/ledger data, includes only sheets whose
+frontmatter has `audience: all`, resources whose audience includes `"all"`,
+and pending rolls explicitly requested with `audience: "player"`. The command
+protocol does not currently offer a sheet audience field on `sheet.create`;
+new sheets are unclassified and stay out of player context unless their
+frontmatter audience is explicitly set to `all`. The UI is not an authorization
 boundary; server authentication and ownership checks still apply.
+
+Example public resource marker:
+
+```ts
+{ type: "remember", campaignId, resource: {
+  kind: "npc", name: "Guide", body: "A public guide.", audience: ["all"],
+} }
+```
 
 Durable action JSON files are part of campaign archives, preserving pending,
 completed and declined requests and their canonical ledger references across export/import.

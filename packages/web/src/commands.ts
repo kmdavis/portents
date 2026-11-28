@@ -7,6 +7,7 @@ import {
 	stringifySheet,
 	type Campaign,
 	type MapView,
+	type Scalar,
 } from "@portents/core";
 import {
 	ProtocolValidationError,
@@ -213,6 +214,7 @@ export async function executeCommand(
 					expression: command.expression,
 					reason: command.reason,
 					...(command.dc === undefined ? {} : { dc: command.dc }),
+					...(command.audience === undefined ? {} : { audience: command.audience }),
 					status: "pending" as const,
 				};
 				await campaign.writeRollAction(action);
@@ -245,16 +247,17 @@ export async function executeCommand(
 			case "campaign.context": {
 				const campaign = await getCampaign(command.campaignId);
 				const gm = command.audience === "gm";
-				const characters: { name: string; status: Record<string, string> }[] = [];
+				const characters: { name: string; status: Record<string, Scalar> }[] = [];
 				for (const name of await campaign.listCharacters()) {
 					const sheet = await campaign.readCharacter(name);
-					if (!sheet || (!gm && sheet.data.audience !== "all" &&
+					if (!sheet || typeof sheet.data.name !== "string" || (!gm && sheet.data.audience !== "all" &&
 						!(Array.isArray(sheet.data.audience) && sheet.data.audience.includes("all")))) continue;
 					const rawStatus = sheet.data.status;
 					const status = rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
-						? Object.fromEntries(Object.entries(rawStatus).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+						? Object.fromEntries(Object.entries(rawStatus).filter(([, value]) =>
+							typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)))) as Record<string, Scalar>
 						: {};
-					characters.push({ name, status });
+					characters.push({ name: sheet.data.name, status });
 				}
 				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 }))
 					.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
@@ -264,7 +267,10 @@ export async function executeCommand(
 					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
 					characters,
 					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],
-					...(gm && campaign.pendingRoll ? { pendingRoll: campaign.pendingRoll } : {}),
+					...(gm && campaign.pendingRoll ? { pendingRoll: campaign.pendingRoll } :
+						!gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
+							? { pendingRoll: campaign.pendingRoll }
+							: {}),
 					...(gm ? { recentJournal: await campaign.recentJournal(3) } : {}),
 					recentLedger: gm ? campaign.ledger.recent(10).map(({ id, kind }) => ({ id, kind })) : [],
 					resources,

@@ -5,8 +5,10 @@ import {
 	deckSize,
 	executeCampaignCommand,
 	IdempotencyConflictError,
+	parse,
 	parseDocument,
 	pileMatchesDeck,
+	splitRepeat,
 	type Pile,
 	type JsonValue,
 	readCampaignRevision,
@@ -483,22 +485,65 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 				(pending.kind !== undefined && typeof pending.kind !== "string") ||
 				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
 			)) invalidCampaignArchiveData();
+			if (fields.length > 0) {
+				try {
+					const repeated = splitRepeat(pending.expression as string);
+					parse(repeated.expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+			}
 		}
 		const pendingRecord = archiveRecord(pending) ? pending : undefined;
 		const pendingId = pendingRecord?.id;
 		const actionPrefix = `${campaign.keys.dir}/actions/`;
 		let pendingActionId: string | undefined;
+		const referencedLedgerIds = new Set<string>();
 		for (const key of await storage.list(actionPrefix)) {
 			const match = /^([A-Za-z0-9_-]{1,128})\.json$/.exec(key.slice(actionPrefix.length));
 			if (!match) invalidCampaignArchiveData();
 			const actionId = match[1]!;
 			const action = await campaign.readRollAction(actionId);
 			if (!action || action.id !== actionId) invalidCampaignArchiveData();
+			if (action.status !== "completed") {
+				try {
+					parse(splitRepeat(action.expression).expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+			}
 			if (action.status === "pending") {
 				if (pendingActionId !== undefined || typeof pendingId !== "string" || pendingId !== actionId ||
 					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
 					action.dc !== pendingRecord?.dc) invalidCampaignArchiveData();
 				pendingActionId = actionId;
+			}
+			if (action.status === "completed") {
+				let repeated: ReturnType<typeof splitRepeat>;
+				try {
+					repeated = splitRepeat(action.expression);
+					parse(repeated.expression);
+				} catch {
+					invalidCampaignArchiveData();
+				}
+				const refs = action.result!.ledger;
+				const entries = campaign.ledger.entries;
+				if (refs.length !== repeated.times || action.result!.totals.length !== repeated.times) invalidCampaignArchiveData();
+				for (let index = 0; index < refs.length; index++) {
+					const reference = refs[index]!;
+					const entry = entries.find((candidate) => candidate.id === reference.id);
+					const total = action.result!.totals[index];
+					const line = action.result!.lines[index];
+					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== "roll" ||
+						entry.kind !== reference.kind || entry.total !== total ||
+						(entry.request !== undefined && splitRepeat(entry.request).expression !== repeated.expression) ||
+						(entry.reason !== undefined && entry.reason !== action.reason) ||
+						(entry.dc !== undefined && entry.dc !== action.dc) ||
+						line !== `${entry.id}  ${entry.result}${action.dc === undefined ? "" : entry.total! >= action.dc ? " — success" : " — failure"}`) {
+						invalidCampaignArchiveData();
+					}
+					referencedLedgerIds.add(reference.id);
+				}
 			}
 		}
 		if (typeof pendingId === "string" && pendingActionId !== pendingId) invalidCampaignArchiveData();

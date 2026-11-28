@@ -12,12 +12,14 @@ import {
 	isResourceSegment,
 	LIKELIHOODS,
 	ORACLE_KINDS,
+	parse,
 	resourceProblems,
+	splitRepeat,
 	StorageError,
 	StorageUnavailableError,
 	WORLD_SECTIONS,
 } from "@portents/core";
-import type { Actor, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, TileSource, WorldSection } from "@portents/core";
+import type { Actor, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, Scalar, TileSource, WorldSection } from "@portents/core";
 export const PROTOCOL_VERSION = 1 as const;
 
 export type CampaignCommand =
@@ -50,7 +52,7 @@ export type Command = CampaignCommand
 	| { readonly type: "recall"; readonly campaignId: string; readonly id?: string; readonly query?: string; readonly kind?: string; readonly limit?: number }
 	| { readonly type: "remember"; readonly campaignId: string; readonly resource: RememberResourceInput }
 	| { readonly type: "guidance.get"; readonly topic: string }
-	| { readonly type: "campaign.roll.request"; readonly campaignId: string; readonly requestId: string; readonly expression: string; readonly dc?: number; readonly reason: string }
+	| { readonly type: "campaign.roll.request"; readonly campaignId: string; readonly requestId: string; readonly expression: string; readonly dc?: number; readonly reason: string; readonly audience?: "gm" | "player" }
 	| { readonly type: "campaign.roll.resolve"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.roll.decline"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.context"; readonly campaignId: string; readonly audience: "gm" | "player" }
@@ -67,7 +69,7 @@ export type CommandResult =
 	| { readonly type: "catalog"; readonly ids: readonly string[] }
 	| { readonly type: "clock"; readonly name: string; readonly filled: number; readonly segments: number }
 	| { readonly type: "remembered"; readonly id: string; readonly name: string; readonly path: string }
-	| { readonly type: "context"; readonly audience: "gm" | "player"; readonly scene?: Readonly<Record<string, string>>; readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, string>> }[]; readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[]; readonly pendingRoll?: { readonly id?: string; readonly expression: string; readonly reason: string; readonly dc?: number }; readonly recentJournal?: string; readonly recentLedger: readonly LedgerReference[]; readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[] }
+	| { readonly type: "context"; readonly audience: "gm" | "player"; readonly scene?: Readonly<Record<string, string>>; readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>> }[]; readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[]; readonly pendingRoll?: { readonly id?: string; readonly expression: string; readonly reason: string; readonly dc?: number; readonly kind?: string; readonly requestedAt: string }; readonly recentJournal?: string; readonly recentLedger: readonly LedgerReference[]; readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[] }
 	| { readonly type: "empty" };
 type TextResult = Extract<CommandResult, { readonly type: "text" }>;
 type EmptyResult = Extract<CommandResult, { readonly type: "empty" }>;
@@ -82,7 +84,7 @@ type RememberedResult = Extract<CommandResult, { readonly type: "remembered" }>;
 export interface CommandResultMap {
 	"campaign.open": TextResult; "campaign.load": TextResult; "campaign.close": EmptyResult; "campaign.brief": TextResult;
 	"campaign.journal": EmptyResult; "campaign.scene": EmptyResult; "campaign.world": TextResult | EmptyResult;
-	"campaign.setting": EmptyResult; "campaign.system": TextResult | EmptyResult; "campaign.clock": ClockResult;
+	"campaign.setting": EmptyResult; "campaign.system": EmptyResult; "campaign.clock": ClockResult;
 	"campaign.list": CampaignsResult; "campaign.create": CampaignsResult;
 	"campaign.roll.request": EmptyResult; "campaign.roll.resolve": RollResult; "campaign.roll.decline": EmptyResult;
 	"campaign.context": Extract<CommandResult, { readonly type: "context" }>;
@@ -247,7 +249,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.world": ["campaignId", "section", "body"], "campaign.setting": ["campaignId", "setting"], "campaign.system": ["campaignId", "system"],
 	"campaign.clock": ["campaignId", "name", "filled", "segments"], "campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
-	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason"],
+	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience"],
 	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
 	"campaign.context": ["campaignId", "audience"],
 	"dice.roll": ["expression", "dc", "reason", "campaignId"], "dice.odds": ["expression", "dc"],
@@ -311,8 +313,21 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (Object.hasOwn(c, "actors") && (!Array.isArray(c.actors) || !c.actors.every(isProtocolActor))) throw new ProtocolValidationError("actors must be valid map actors");
 	if (Object.hasOwn(c, "explored") && !numberArray(c.explored)) throw new ProtocolValidationError("explored must be an array of non-negative cell indexes");
 	if (Object.hasOwn(c, "sightRadius") && (!finite(c.sightRadius) || c.sightRadius < 0)) throw new ProtocolValidationError("sightRadius must be non-negative");
-	if (type.startsWith("campaign.roll.") && (!/^[A-Za-z0-9_-]{1,128}$/.test(String(c.requestId)) || (type === "campaign.roll.request" && (typeof c.expression !== "string" || c.expression.trim().length === 0)))) {
-		throw new ProtocolValidationError("Roll requests need a valid ID and non-empty expression");
+	if (type === "campaign.roll.request") {
+		if (c.audience !== undefined && !oneOf(["gm", "player"], c.audience)) {
+			throw new ProtocolValidationError("Roll audience must be gm or player");
+		}
+		if (typeof c.expression !== "string" || !c.expression.trim() || !/^[A-Za-z0-9_-]{1,128}$/.test(String(c.requestId))) {
+			throw new ProtocolValidationError("Roll requests need a valid ID and non-empty expression");
+		}
+		try {
+			const repeated = splitRepeat(c.expression);
+			parse(repeated.expression);
+		} catch {
+			throw new ProtocolValidationError("Roll request expression is invalid");
+		}
+	} else if (type.startsWith("campaign.roll.") && !/^[A-Za-z0-9_-]{1,128}$/.test(String(c.requestId))) {
+		throw new ProtocolValidationError("Roll requests need a valid ID");
 	}
 	if (type === "campaign.context" && !oneOf(["gm", "player"], c.audience)) {
 		throw new ProtocolValidationError("Context audience must be gm or player");

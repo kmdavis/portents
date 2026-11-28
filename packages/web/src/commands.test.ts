@@ -230,13 +230,21 @@ describe("shared gameplay commands", () => {
 		const campaign = await first.createCampaign("Durable", "generic");
 		await executeCommand(first, request({
 			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "request_1",
-			expression: "1d20+5", dc: 15, reason: "open the gate",
+			expression: "1d20+5", dc: 15, reason: "open the gate", audience: "player",
 		}));
 		assert.equal(campaign.pendingRoll?.id, "request_1");
 
 		const resumed = new WebSession({ storage, seed: "durable-roll" });
 		const reopened = await resumed.loadCampaign(campaign.slug);
 		assert.equal(reopened.pendingRoll?.expression, "1d20+5");
+		const context = await executeCommand(resumed, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		assert.equal(context.type, "context");
+		if (context.type !== "context") return;
+		assert.equal(context.pendingRoll?.id, "request_1");
+		assert.equal(context.pendingRoll?.expression, "1d20+5");
+		assert.equal(context.pendingRoll?.reason, "open the gate");
 		const result = await executeCommand(resumed, request({
 			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
 		}));
@@ -271,6 +279,10 @@ describe("shared gameplay commands", () => {
 		}
 
 		await campaign.rememberResource({ kind: "npc", name: "Guide", body: "Safe", audience: ["all"] });
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "private_roll",
+			expression: "1d20", reason: "private", audience: "gm",
+		}));
 		const result = await executeCommand(session, request({
 			type: "campaign.context", campaignId: campaign.slug, audience: "player",
 		}));
@@ -279,6 +291,39 @@ describe("shared gameplay commands", () => {
 		assert.equal(result.scene, undefined);
 		assert.deepEqual(result.resources.map(({ name }) => name), ["Guide"]);
 		assert.deepEqual(result.recentLedger, []);
+		assert.equal(result.pendingRoll, undefined);
+	});
+	it("rejects invalid durable roll expressions before writing an action", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Invalid roll", "generic");
+		for (const expression of ["not dice", "2001d20", "51#1d20"]) {
+			await assert.rejects(() => executeCommand(session, request({
+				type: "campaign.roll.request", campaignId: campaign.slug, requestId: "valid_after_reject",
+				expression, reason: "test",
+			})), (error: unknown) => error instanceof ProtocolValidationError && error.code === "INVALID_INPUT");
+			assert.equal(campaign.pendingRoll, undefined);
+			assert.equal(await campaign.readRollAction("valid_after_reject"), undefined);
+		}
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "valid_after_reject",
+			expression: "1d20", reason: "test",
+		}));
+		assert.equal(campaign.pendingRoll?.id, "valid_after_reject");
+	});
+
+	it("preserves scalar sheet status and display names in context", async () => {
+		const session = new WebSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Sheet context", "generic");
+		await campaign.createCharacter({ name: "Multi Word Hero", status: { HP: 12, poisoned: true, note: "ready" } });
+		const result = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(result.type, "context");
+		if (result.type !== "context") return;
+		assert.deepEqual(result.characters, [{
+			name: "Multi Word Hero",
+			status: { HP: 12, poisoned: true, note: "ready" },
+		}]);
 	});
 
 	it("records a decline without rolling and rejects a stale widget", async () => {

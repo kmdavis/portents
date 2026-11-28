@@ -202,6 +202,8 @@ export interface DurableRollAction {
 	readonly expression: string;
 	readonly reason: string;
 	readonly dc?: number;
+	/** Only explicitly player-visible requests are returned to player context. */
+	readonly audience?: "gm" | "player";
 	readonly status: "pending" | "completed" | "declined";
 	readonly result?: {
 		readonly lines: readonly string[];
@@ -664,7 +666,8 @@ export class Campaign {
 		if (record.id !== id || typeof record.expression !== "string" || !record.expression.trim() ||
 			typeof record.reason !== "string" ||
 			(record.dc !== undefined && (typeof record.dc !== "number" || !Number.isFinite(record.dc))) ||
-			!["pending", "completed", "declined"].includes(String(record.status))) {
+			(typeof record.audience !== "undefined" && record.audience !== "gm" && record.audience !== "player") ||
+			typeof record.status !== "string" || !["pending", "completed", "declined"].includes(record.status)) {
 			throw new CampaignError(`Roll action ${id} is corrupt`);
 		}
 		if (record.status === "completed") {
