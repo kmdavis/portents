@@ -44,6 +44,15 @@ chanceOf(dist, 15, "atLeast"); // 0.55, exact where the maths allows
 simulation for anything with keep, drop, reroll or explode; the returned
 `isSimulated` flag says which you got.
 
+## Dice computation limits
+
+The engine bounds parser input to 4,096 characters, 512 tokens, 64 nested constructs and 64 modifiers; each expression may contain at most 2,000 dice, each with at most 1,000,000 sides. A roll also has a cumulative work budget of 50,000,000 estimated operations, at most 1,000,000 retained die values, and at most 1,000,000 estimated formatted characters. Repeated rolls are preflighted as a batch before the first die is rolled.
+
+Exact analysis is used only when its estimated convolution work is at most 2,000,000 operations and support at most 100,000 totals. Otherwise the engine tries its bounded 50,000-iteration simulation, also limited by the cumulative roll-work budget. The `isSimulated` result flag distinguishes estimates from exact distributions. `DiceComputationLimitError` (`DICE_BUDGET_EXCEEDED`) rejects over-budget work before rolling, map allocation or formatting. `MAX_ANALYSIS_ITERATIONS` allows a smaller explicit simulation but not an unbounded request.
+
+These fixed ceilings allow ordinary notation and modifiers while bounding untrusted parsing, result sizes and probability analysis. They are resource guarantees, not latency thresholds; do not raise them without measuring representative workloads.
+
+
 ## Map tiles
 
 A tile is authored as ASCII art. The art is the source of truth: it is parsed

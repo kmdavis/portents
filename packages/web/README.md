@@ -58,6 +58,9 @@ and backend messages never cross the protocol. The web executor and server use
 the same mapping for failures inside or outside command execution. Unexpected
 errors become a sanitized `INTERNAL_ERROR`.
 
+Dice parsing, rolls, and odds use shared deterministic core budgets;
+over-budget requests preserve the `DICE_BUDGET_EXCEEDED` protocol error.
+
 Remote clients can pass `{ expectedRevision, idempotencyKey }` to `execute` for a
 persistent mutation. `executeWithRevision` returns both the typed result and the
 server revision; use a fresh idempotency key for each distinct request and reuse

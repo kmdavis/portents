@@ -66,13 +66,12 @@ export const MAX_REPEATS = 50;
  * explode modifier `x` only ever appears after a die group.
  */
 export function splitRepeat(input: string): RepeatedExpression {
+	if (input.length > MAX_EXPRESSION_LENGTH) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
 	const match = input.match(/^\s*(\d{1,3})\s*[#x]\s*(?=[^\s#])(.*)$/i);
 	if (!match) return { times: 1, expression: input.trim() };
 	const times = Number.parseInt(match[1], 10);
 	if (times < 1) throw new Error(`Repeat count must be at least 1: ${input}`);
-	if (times > MAX_REPEATS) {
-		throw new Error(`Refusing to repeat ${times} times (limit ${MAX_REPEATS}): ${input}`);
-	}
+	if (times > MAX_REPEATS) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_REPEATS} repeats`);
 	return { times, expression: match[2].trim() };
 }
 
@@ -135,9 +134,34 @@ export interface Distribution {
 	isSimulated: boolean;
 }
 
+export class DiceComputationLimitError extends Error {
+	readonly code = "DICE_BUDGET_EXCEEDED";
+
+	constructor(message: string) {
+		super(message);
+		this.name = "DiceComputationLimitError";
+	}
+}
+
+export const MAX_EXPRESSION_LENGTH = 4096;
+export const MAX_EXPRESSION_TOKENS = 512;
+export const MAX_PARSE_DEPTH = 64;
+export const MAX_MODIFIERS = 64;
+export const MAX_ANALYSIS_ITERATIONS = 50_000;
+export const MAX_EXACT_WORK = 2_000_000;
+export const MAX_EXACT_SUPPORT = 100_000;
+export const MAX_ROLL_WORK = 50_000_000;
+export const MAX_ROLL_OUTPUT_CHARS = 1_000_000;
+const MAX_ROLL_RETAINED_VALUES = 1_000_000;
 const MAX_DICE = 2000;
 const MAX_SIDES = 1_000_000;
 const EXPLODE_SAFETY = 100;
+
+function parseSafeInteger(value: string): number {
+	const parsed = Number.parseInt(value, 10);
+	if (!Number.isSafeInteger(parsed)) throw new DiceComputationLimitError("Dice expression contains an integer outside the safe range");
+	return parsed;
+}
 
 // ── Tokenizer ────────────────────────────────────────────────────────────────
 
@@ -156,7 +180,7 @@ function parseCondition(text: string): Condition | undefined {
 	if (!text) return undefined;
 	const m = text.match(/^(>=|<=|>|<|=)?(\d+)$/);
 	if (!m) return undefined;
-	return { operator: (m[1] || "=") as Condition["operator"], value: Number.parseInt(m[2], 10) };
+	return { operator: (m[1] || "=") as Condition["operator"], value: parseSafeInteger(m[2]) };
 }
 
 /** Parse the modifier tail of a die group. Returns mods plus chars consumed. */
@@ -169,10 +193,10 @@ function parseModifiers(text: string): { mods: Modifier[]; consumed: number } {
 		if ((m = rest.match(/^(kh|kl|dh|dl)(\d*)/i))) {
 			mods.push({
 				type: m[1].toLowerCase() as ModifierType,
-				count: m[2] ? Number.parseInt(m[2], 10) : 1,
+				count: m[2] ? parseSafeInteger(m[2]) : 1,
 			});
 		} else if ((m = rest.match(/^(min|max)(\d+)/i))) {
-			mods.push({ type: m[1].toLowerCase() as ModifierType, count: Number.parseInt(m[2], 10) });
+			mods.push({ type: m[1].toLowerCase() as ModifierType, count: parseSafeInteger(m[2]) });
 		} else if ((m = rest.match(/^(rr|r)(>=|<=|>|<|=)?(\d+)?/i))) {
 			const cond = parseCondition((m[2] || "") + (m[3] || "1")) ?? { operator: "=" as const, value: 1 };
 			mods.push({ type: m[1].toLowerCase() as ModifierType, condition: cond });
@@ -193,11 +217,19 @@ function parseModifiers(text: string): { mods: Modifier[]; consumed: number } {
 }
 
 function tokenize(input: string): { tokens: Token[]; label?: string } {
+	if (input.length > MAX_EXPRESSION_LENGTH) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
 	const hash = input.indexOf("#");
 	const label = hash >= 0 ? input.slice(hash + 1).trim() || undefined : undefined;
 	const body = (hash >= 0 ? input.slice(0, hash) : input).trim();
 
 	const tokens: Token[] = [];
+	let modifierCount = 0;
+	const addToken = (token: Token): void => {
+		if (tokens.length >= MAX_EXPRESSION_TOKENS) {
+			throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_TOKENS} tokens`);
+		}
+		tokens.push(token);
+	};
 	let i = 0;
 	while (i < body.length) {
 		const ch = body[i];
@@ -206,22 +238,22 @@ function tokenize(input: string): { tokens: Token[]; label?: string } {
 			continue;
 		}
 		if (ch === "(") {
-			tokens.push({ k: "lparen", text: "(" });
+			addToken({ k: "lparen", text: "(" });
 			i++;
 			continue;
 		}
 		if (ch === ")") {
-			tokens.push({ k: "rparen", text: ")" });
+			addToken({ k: "rparen", text: ")" });
 			i++;
 			continue;
 		}
 		if (ch === ",") {
-			tokens.push({ k: "comma", text: "," });
+			addToken({ k: "comma", text: "," });
 			i++;
 			continue;
 		}
 		if ("+-*/".includes(ch)) {
-			tokens.push({ k: "op", v: ch as "+" | "-" | "*" | "/", text: ch });
+			addToken({ k: "op", v: ch as "+" | "-" | "*" | "/", text: ch });
 			i++;
 			continue;
 		}
@@ -235,7 +267,7 @@ function tokenize(input: string): { tokens: Token[]; label?: string } {
 			if (!FN_NAMES.includes(name as FnName)) {
 				throw new Error(`Unknown function "${fn[1]}" in: ${input}`);
 			}
-			tokens.push({ k: "fn", v: name as FnName, text: name });
+			addToken({ k: "fn", v: name as FnName, text: name });
 			i += fn[1].length;
 			continue;
 		}
@@ -243,15 +275,18 @@ function tokenize(input: string): { tokens: Token[]; label?: string } {
 		// Die group: [count]d(sides|%|F)[modifiers]
 		const die = slice.match(/^(\d*)d(%|f(?:udge)?|\d+)/i);
 		if (die) {
-			const count = die[1] ? Number.parseInt(die[1], 10) : 1;
+			const count = die[1] ? parseSafeInteger(die[1]) : 1;
 			const facesText = die[2].toLowerCase();
 			const fudge = facesText.startsWith("f");
-			const sides = fudge ? 3 : facesText === "%" ? 100 : Number.parseInt(facesText, 10);
+			const sides = fudge ? 3 : facesText === "%" ? 100 : parseSafeInteger(facesText);
 			if (count < 1) throw new Error(`Die count must be at least 1 in: ${die[0]}`);
-			if (count > MAX_DICE) throw new Error(`Refusing to roll ${count} dice (limit ${MAX_DICE})`);
-			if (sides < 1 || sides > MAX_SIDES) throw new Error(`Bad die size in: ${die[0]}`);
+			if (count > MAX_DICE) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_DICE} dice`);
+			if (sides < 1) throw new Error(`Bad die size in: ${die[0]}`);
+			if (sides > MAX_SIDES) throw new DiceComputationLimitError(`Dice are limited to ${MAX_SIDES} sides`);
 			const { mods, consumed } = parseModifiers(slice.slice(die[0].length));
-			tokens.push({
+			modifierCount += mods.length;
+			if (modifierCount > MAX_MODIFIERS) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_MODIFIERS} modifiers`);
+			addToken({
 				k: "die",
 				count,
 				sides,
@@ -266,14 +301,16 @@ function tokenize(input: string): { tokens: Token[]; label?: string } {
 		// Plain number (integer or decimal).
 		const num = slice.match(/^\d+(\.\d+)?/);
 		if (num) {
-			tokens.push({ k: "num", v: Number.parseFloat(num[0]), text: num[0] });
+			const value = Number.parseFloat(num[0]);
+			if (!Number.isFinite(value)) throw new Error("Number is outside the supported range in dice expression");
+			addToken({ k: "num", v: value, text: num[0] });
 			i += num[0].length;
 			continue;
 		}
 
 		// `%` only reaches here as the modulo operator.
 		if (ch === "%") {
-			tokens.push({ k: "op", v: "%", text: "%" });
+			addToken({ k: "op", v: "%", text: "%" });
 			i++;
 			continue;
 		}
@@ -290,6 +327,16 @@ export function parse(input: string): ParsedExpression {
 	if (tokens.length === 0) throw new Error(`Empty dice expression: ${input}`);
 
 	const dice: Array<Extract<Expr, { t: "die" }>> = [];
+	let nestedDepth = 0;
+	function withParseDepth<T>(parseNested: () => T): T {
+		if (nestedDepth >= MAX_PARSE_DEPTH) throw new DiceComputationLimitError(`Dice expression nesting is limited to ${MAX_PARSE_DEPTH}`);
+		nestedDepth++;
+		try {
+			return parseNested();
+		} finally {
+			nestedDepth--;
+		}
+	}
 	let pos = 0;
 
 	const peek = () => tokens[pos];
@@ -325,7 +372,7 @@ export function parse(input: string): ParsedExpression {
 		const tok = peek();
 		if (tok?.k === "op" && (tok.v === "-" || tok.v === "+")) {
 			next();
-			const inner = parseUnary();
+			const inner = withParseDepth(parseUnary);
 			return tok.v === "-" ? { t: "neg", e: inner } : inner;
 		}
 		return parseAtom();
@@ -349,7 +396,7 @@ export function parse(input: string): ParsedExpression {
 			return node;
 		}
 		if (tok.k === "lparen") {
-			const inner = parseExpr();
+			const inner = withParseDepth(parseExpr);
 			const close = next();
 			if (close?.k !== "rparen") throw new Error(`Missing ")" in dice expression: ${input}`);
 			return inner;
@@ -357,12 +404,12 @@ export function parse(input: string): ParsedExpression {
 		if (tok.k === "fn") {
 			const open = next();
 			if (open?.k !== "lparen") throw new Error(`Expected "(" after ${tok.v} in: ${input}`);
-			const args: Expr[] = [parseExpr()];
+			const args: Expr[] = [withParseDepth(parseExpr)];
 			for (;;) {
 				const sep = peek();
 				if (sep?.k === "comma") {
 					next();
-					args.push(parseExpr());
+					args.push(withParseDepth(parseExpr));
 					continue;
 				}
 				break;
@@ -385,9 +432,282 @@ export function parse(input: string): ParsedExpression {
 		// Pure arithmetic is allowed (e.g. `/roll 7+3`) but flag nonsense early.
 	}
 	const totalDice = dice.reduce((sum, d) => sum + d.count, 0);
-	if (totalDice > MAX_DICE) throw new Error(`Refusing to roll ${totalDice} dice (limit ${MAX_DICE})`);
+	if (totalDice > MAX_DICE) throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_DICE} dice`);
 
 	return { ast, dice, raw: input.trim(), label };
+}
+
+interface RollPlan {
+	work: number;
+	outputValues: number;
+	retainedValues: number;
+}
+
+interface ExactPlan {
+	min: number;
+	max: number;
+	support: number;
+	peakSupport: number;
+	work: number;
+}
+
+function boundedAdd(left: number, right: number, limit: number): number {
+	return Math.min(limit, left + right);
+}
+
+function boundedMultiply(left: number, right: number, limit: number): number {
+	return left === 0 || right === 0 ? 0 : Math.min(limit, left * right);
+}
+
+function planRoll(node: Expr): RollPlan {
+	const workLimit = MAX_ROLL_WORK + 1;
+	const valueLimit = MAX_ROLL_RETAINED_VALUES + 1;
+	switch (node.t) {
+		case "num":
+			return { work: 1, outputValues: 0, retainedValues: 0 };
+		case "die": {
+			if (
+				!Number.isSafeInteger(node.count) ||
+				node.count < 1 ||
+				node.count > MAX_DICE ||
+				!Number.isSafeInteger(node.sides) ||
+				node.sides < 1 ||
+				node.sides > MAX_SIDES ||
+				!Array.isArray(node.mods) ||
+				node.mods.length > MAX_MODIFIERS
+			) {
+				throw new DiceComputationLimitError("Dice expression contains an invalid or over-budget die group");
+			}
+			let rolls = node.count;
+			let rerolled = 0;
+			let work = rolls;
+			let keepDropModifiers = 0;
+			for (const mod of node.mods) {
+				const current = rolls;
+				switch (mod.type) {
+					case "r":
+						work = boundedAdd(work, boundedMultiply(current, 3, workLimit), workLimit);
+						rerolled = boundedAdd(rerolled, current, valueLimit);
+						break;
+					case "rr":
+						work = boundedAdd(work, boundedMultiply(current, 4 * EXPLODE_SAFETY + 3, workLimit), workLimit);
+						rerolled = boundedAdd(rerolled, boundedMultiply(current, EXPLODE_SAFETY, valueLimit), valueLimit);
+						break;
+					case "x":
+						work = boundedAdd(work, boundedMultiply(current, 4 * EXPLODE_SAFETY + 5, workLimit), workLimit);
+						rolls = boundedMultiply(current, EXPLODE_SAFETY + 2, valueLimit);
+						break;
+					case "xo":
+						work = boundedAdd(work, boundedMultiply(current, 5, workLimit), workLimit);
+						rolls = boundedMultiply(current, 2, valueLimit);
+						break;
+					case "min":
+					case "max":
+						work = boundedAdd(work, current, workLimit);
+						break;
+					case "kh":
+					case "kl":
+					case "dh":
+					case "dl":
+						keepDropModifiers++;
+						break;
+					case "cs":
+					case "cf":
+						work = boundedAdd(work, current, workLimit);
+						break;
+				}
+			}
+			if (keepDropModifiers > 0) {
+				const keepDropWork = boundedAdd(boundedMultiply(rolls, rolls, workLimit), boundedMultiply(rolls, 4, workLimit), workLimit);
+				work = boundedAdd(work, boundedMultiply(keepDropWork, keepDropModifiers, workLimit), workLimit);
+			}
+			// Account for the linear retained-value matching and rendering pass.
+			work = boundedAdd(work, boundedMultiply(rolls, 4, workLimit), workLimit);
+			return {
+				work,
+				outputValues: rolls,
+				retainedValues: boundedAdd(boundedMultiply(rolls, 3, valueLimit), rerolled, valueLimit),
+			};
+		}
+		case "neg": {
+			const inner = planRoll(node.e);
+			return { ...inner, work: boundedAdd(inner.work, 1, workLimit) };
+		}
+		case "bin": {
+			const left = planRoll(node.l);
+			const right = planRoll(node.r);
+			return {
+				work: boundedAdd(boundedAdd(left.work, right.work, workLimit), 1, workLimit),
+				outputValues: boundedAdd(left.outputValues, right.outputValues, valueLimit),
+				retainedValues: boundedAdd(left.retainedValues, right.retainedValues, valueLimit),
+			};
+		}
+		case "fn": {
+			let work = 1;
+			let outputValues = 0;
+			let retainedValues = 0;
+			for (const arg of node.args) {
+				const plan = planRoll(arg);
+				work = boundedAdd(work, plan.work, workLimit);
+				outputValues = boundedAdd(outputValues, plan.outputValues, valueLimit);
+				retainedValues = boundedAdd(retainedValues, plan.retainedValues, valueLimit);
+			}
+			return { work, outputValues, retainedValues };
+		}
+	}
+}
+
+export function assertRollBudget(input: string | ParsedExpression, repetitions = 1): ParsedExpression {
+	const expr = typeof input === "string" ? parse(input) : input;
+	if (expr.raw.length > MAX_EXPRESSION_LENGTH) {
+		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
+	}
+	if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > MAX_REPEATS) {
+		throw new DiceComputationLimitError(`Dice rolls are limited to ${MAX_REPEATS} repeats`);
+	}
+	const plan = planRoll(expr.ast);
+	const work = boundedMultiply(plan.work, repetitions, MAX_ROLL_WORK + 1);
+	const retainedValues = boundedMultiply(plan.retainedValues, repetitions, MAX_ROLL_RETAINED_VALUES + 1);
+	const outputValues = boundedMultiply(plan.outputValues, repetitions, MAX_ROLL_OUTPUT_CHARS + 1);
+	const outputChars = boundedAdd(
+		boundedMultiply(outputValues, 64, MAX_ROLL_OUTPUT_CHARS + 1),
+		boundedMultiply(expr.raw.length + expr.dice.length * 64 + 64, repetitions, MAX_ROLL_OUTPUT_CHARS + 1),
+		MAX_ROLL_OUTPUT_CHARS + 1,
+	);
+	if (work > MAX_ROLL_WORK || retainedValues > MAX_ROLL_RETAINED_VALUES || outputChars > MAX_ROLL_OUTPUT_CHARS) {
+		throw new DiceComputationLimitError("Dice roll exceeds the bounded work, result-memory, or formatted-output budget");
+	}
+	return expr;
+}
+
+function exactPlan(node: Expr): ExactPlan | null {
+	const supportLimit = MAX_EXACT_SUPPORT + 1;
+	const workLimit = MAX_EXACT_WORK + 1;
+	const supportForRange = (min: number, max: number): number => Math.min(supportLimit, Math.max(1, max - min + 1));
+	switch (node.t) {
+		case "num":
+			return Number.isInteger(node.v) ? { min: node.v, max: node.v, support: 1, peakSupport: 1, work: 1 } : null;
+		case "die": {
+			if (
+				!Array.isArray(node.mods) ||
+				node.mods.length > MAX_MODIFIERS ||
+				node.mods.length > 0 ||
+				!Number.isSafeInteger(node.count) ||
+				node.count < 1 ||
+				node.count > MAX_DICE ||
+				!Number.isSafeInteger(node.sides) ||
+				node.sides < 1 ||
+				node.sides > MAX_SIDES
+			) {
+				return null;
+			}
+			const sides = node.fudge ? 3 : node.sides;
+			const faceMin = node.fudge ? -1 : 1;
+			const faceMax = node.fudge ? 1 : node.sides;
+			let support = 1;
+			let peakSupport = 1;
+			let work = 0;
+			for (let index = 0; index < node.count; index++) {
+				work = boundedAdd(work, sides, workLimit);
+				if (index > 0) {
+					work = boundedAdd(work, boundedMultiply(support, sides, workLimit), workLimit);
+					support = Math.min(boundedMultiply(support, sides, supportLimit), supportForRange((index + 1) * faceMin, (index + 1) * faceMax));
+				} else {
+					support = sides;
+				}
+				peakSupport = Math.max(peakSupport, support);
+			}
+			return { min: node.count * faceMin, max: node.count * faceMax, support, peakSupport, work };
+		}
+		case "neg": {
+			const inner = exactPlan(node.e);
+			return inner
+				? {
+						min: -inner.max,
+						max: -inner.min,
+						support: inner.support,
+						peakSupport: inner.peakSupport,
+						work: boundedAdd(inner.work, inner.support, workLimit),
+					}
+				: null;
+		}
+		case "bin": {
+			const left = exactPlan(node.l);
+			const right = exactPlan(node.r);
+			if (!left || !right) return null;
+			if (node.op === "+" || node.op === "-") {
+				const min = node.op === "+" ? left.min + right.min : left.min - right.max;
+				const max = node.op === "+" ? left.max + right.max : left.max - right.min;
+				const support = Math.min(boundedMultiply(left.support, right.support, supportLimit), supportForRange(min, max));
+				const pairWork = boundedMultiply(left.support, right.support, workLimit);
+				const scaleWork = node.op === "-" ? right.support : 0;
+				const work = boundedAdd(boundedAdd(boundedAdd(left.work, right.work, workLimit), pairWork, workLimit), scaleWork, workLimit);
+				return {
+					min,
+					max,
+					support,
+					peakSupport: Math.max(left.peakSupport, right.peakSupport, support),
+					work,
+				};
+			}
+			if (node.op === "*") {
+				if (left.support !== 1 && right.support !== 1) return null;
+				const constant = left.support === 1 ? left.min : right.min;
+				const values = left.support === 1 ? right : left;
+				const first = values.min * constant;
+				const second = values.max * constant;
+				const min = Math.min(first, second);
+				const max = Math.max(first, second);
+				const support = supportForRange(min, max);
+				return {
+					min,
+					max,
+					support,
+					peakSupport: Math.max(left.peakSupport, right.peakSupport, support),
+					work: boundedAdd(boundedAdd(left.work, right.work, workLimit), values.support, workLimit),
+				};
+			}
+			return null;
+		}
+		case "fn":
+			return null;
+	}
+}
+
+function exactPlanFits(plan: ExactPlan | null): plan is ExactPlan {
+	return (
+		plan !== null &&
+		plan.support <= MAX_EXACT_SUPPORT &&
+		plan.peakSupport <= MAX_EXACT_SUPPORT &&
+		boundedAdd(plan.work, plan.support, MAX_EXACT_WORK + 1) <= MAX_EXACT_WORK
+	);
+}
+
+function assertAnalysisIterations(iterations: number): void {
+	if (!Number.isSafeInteger(iterations) || iterations < 1) throw new RangeError("Analysis iterations must be a positive safe integer");
+	if (iterations > MAX_ANALYSIS_ITERATIONS) {
+		throw new DiceComputationLimitError(`Dice analysis is limited to ${MAX_ANALYSIS_ITERATIONS} simulation iterations`);
+	}
+}
+
+function assertSimulationBudget(expr: ParsedExpression, iterations: number): void {
+	const plan = planRoll(expr.ast);
+	if (plan.retainedValues > MAX_ROLL_RETAINED_VALUES) {
+		throw new DiceComputationLimitError("Dice analysis exceeds the per-roll retained-value budget");
+	}
+	if (boundedMultiply(plan.work, iterations, MAX_ROLL_WORK + 1) > MAX_ROLL_WORK) {
+		throw new DiceComputationLimitError("Dice analysis exceeds the bounded cumulative simulation-work budget");
+	}
+}
+
+export function assertAnalysisBudget(input: string | ParsedExpression, iterations = MAX_ANALYSIS_ITERATIONS): ParsedExpression {
+	const expr = typeof input === "string" ? parse(input) : input;
+	if (expr.raw.length > MAX_EXPRESSION_LENGTH) {
+		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
+	}
+	assertAnalysisIterations(iterations);
+	if (!exactPlanFits(exactPlan(expr.ast))) assertSimulationBudget(expr, iterations);
+	return expr;
 }
 
 // ── Evaluation ───────────────────────────────────────────────────────────────
@@ -455,7 +775,7 @@ function rollGroup(die: Extract<Expr, { t: "die" }>, rng: RandomSource): RolledG
 					}
 				}
 			}
-			rolls.push(...extra);
+			for (const value of extra) rolls.push(value);
 		} else if (mod.type === "min") {
 			rolls = rolls.map((r) => Math.max(r, mod.count!));
 		} else if (mod.type === "max") {
@@ -534,9 +854,9 @@ function evaluate(node: Expr, groups: RolledGroup[], rng: RandomSource): number 
 				case "abs":
 					return Math.abs(args[0]);
 				case "min":
-					return Math.min(...args);
+					return args.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY);
 				case "max":
-					return Math.max(...args);
+					return args.reduce((max, value) => Math.max(max, value), Number.NEGATIVE_INFINITY);
 			}
 		}
 	}
@@ -547,7 +867,7 @@ export interface RollOptions {
 	rng?: RandomSource;
 }
 
-export function rollExpression(expr: ParsedExpression, opts: RollOptions = {}): RollResult {
+function rollExpressionUnchecked(expr: ParsedExpression, opts: RollOptions = {}): RollResult {
 	const rng = opts.rng ?? defaultRandomSource();
 	const groups: RolledGroup[] = [];
 	const total = evaluate(expr.ast, groups, rng);
@@ -555,6 +875,10 @@ export function rollExpression(expr: ParsedExpression, opts: RollOptions = {}): 
 	const hasMax = filled.some((g) => g.kept.some((v) => v === maxFace(g.die)));
 	const hasMin = filled.some((g) => g.kept.some((v) => v === minFace(g.die)));
 	return { total, groups: filled, expression: expr, hasMax, hasMin };
+}
+
+export function rollExpression(expr: ParsedExpression, opts: RollOptions = {}): RollResult {
+	return rollExpressionUnchecked(assertRollBudget(expr), opts);
 }
 
 /** Parse and roll in one step. */
@@ -579,17 +903,15 @@ function modifierText(mods: Modifier[]): string {
 }
 
 function groupText(group: RolledGroup): string {
-	// Rebuild kept indices for display by matching values greedily.
-	const keptSet = new Set<number>();
-	const remaining = [...group.kept];
-	group.rolls.forEach((value, i) => {
-		const at = remaining.indexOf(value);
-		if (at !== -1) {
-			remaining.splice(at, 1);
-			keptSet.add(i);
-		}
+	const keptCounts = new Map<number, number>();
+	for (const value of group.kept) keptCounts.set(value, (keptCounts.get(value) ?? 0) + 1);
+	const rendered = group.rolls.map((value) => {
+		const count = keptCounts.get(value) ?? 0;
+		if (count === 0) return `~~${value}~~`;
+		if (count === 1) keptCounts.delete(value);
+		else keptCounts.set(value, count - 1);
+		return String(value);
 	});
-	const rendered = group.rolls.map((value, i) => (keptSet.has(i) ? String(value) : `~~${value}~~`));
 	const counter = group.die.mods.find((m) => m.type === "cs" || m.type === "cf");
 	const suffix = counter ? ` → ${group.value} ${group.value === 1 ? "success" : "successes"}` : "";
 	return `[${rendered.join(", ")}]${suffix}`;
@@ -691,8 +1013,8 @@ function exactDist(node: Expr): Map<number, number> | null {
 			if (node.op === "-") return convolve(l, scaleDist(r, -1));
 			if (node.op === "*") {
 				// Only constant × distribution is exact here.
-				const lConst = l.size === 1 ? [...l.keys()][0] : null;
-				const rConst = r.size === 1 ? [...r.keys()][0] : null;
+				const lConst = l.size === 1 ? (l.keys().next().value ?? null) : null;
+				const rConst = r.size === 1 ? (r.keys().next().value ?? null) : null;
 				if (rConst !== null) return scaleDist(l, rConst);
 				if (lConst !== null) return scaleDist(r, lConst);
 			}
@@ -704,16 +1026,22 @@ function exactDist(node: Expr): Map<number, number> | null {
 }
 
 function statsOf(probabilities: Map<number, number>, isSimulated: boolean): Distribution {
+	if (probabilities.size === 0 || probabilities.size > MAX_EXACT_SUPPORT) {
+		throw new DiceComputationLimitError(`Dice distribution support is limited to ${MAX_EXACT_SUPPORT} outcomes`);
+	}
 	let mean = 0;
 	let meanSq = 0;
-	for (const [v, p] of probabilities) {
-		mean += v * p;
-		meanSq += v * v * p;
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	for (const [value, probability] of probabilities) {
+		mean += value * probability;
+		meanSq += value * value * probability;
+		min = Math.min(min, value);
+		max = Math.max(max, value);
 	}
-	const keys = [...probabilities.keys()];
 	return {
-		min: Math.min(...keys),
-		max: Math.max(...keys),
+		min,
+		max,
 		probabilities,
 		mean,
 		stdDev: Math.sqrt(Math.max(0, meanSq - mean * mean)),
@@ -721,21 +1049,28 @@ function statsOf(probabilities: Map<number, number>, isSimulated: boolean): Dist
 	};
 }
 
-export function analyze(input: string | ParsedExpression, iterations = 50_000): Distribution {
+export function analyze(input: string | ParsedExpression, iterations = MAX_ANALYSIS_ITERATIONS): Distribution {
 	const expr = typeof input === "string" ? parse(input) : input;
-	const exact = exactDist(expr.ast);
-	if (exact) return statsOf(exact, false);
+	if (expr.raw.length > MAX_EXPRESSION_LENGTH) {
+		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
+	}
+	assertAnalysisIterations(iterations);
+	const exact = exactPlan(expr.ast);
+	if (exactPlanFits(exact)) {
+		const probabilities = exactDist(expr.ast);
+		if (probabilities) return statsOf(probabilities, false);
+	}
 
+	assertSimulationBudget(expr, iterations);
 	const counts = new Map<number, number>();
 	for (let i = 0; i < iterations; i++) {
-		const total = rollExpression(expr).total;
+		const total = rollExpressionUnchecked(expr).total;
 		counts.set(total, (counts.get(total) ?? 0) + 1);
 	}
 	const probabilities = new Map<number, number>();
-	for (const [v, c] of counts) probabilities.set(v, c / iterations);
+	for (const [value, count] of counts) probabilities.set(value, count / iterations);
 	return statsOf(probabilities, true);
 }
-
 /** Chance the expression meets a target, e.g. "at least 15". */
 export function chanceOf(dist: Distribution, target: number, mode: "atLeast" | "atMost" | "exactly"): number {
 	let p = 0;
@@ -762,32 +1097,39 @@ export function percentileOf(dist: Distribution, total: number): number {
 }
 
 export function formatDistribution(dist: Distribution, expression: string): string {
+	if (dist.probabilities.size === 0 || dist.probabilities.size > MAX_EXACT_SUPPORT) {
+		throw new DiceComputationLimitError(`Dice distribution support is limited to ${MAX_EXACT_SUPPORT} outcomes`);
+	}
+	if (expression.length > MAX_EXPRESSION_LENGTH) {
+		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
+	}
 	const lines = [
 		`**${expression}**`,
 		`Range ${tidy(dist.min)}–${tidy(dist.max)} · mean ${dist.mean.toFixed(2)} · σ ${dist.stdDev.toFixed(2)} ${dist.isSimulated ? "(simulated)" : "(exact)"}`,
 	];
 
 	const sorted = [...dist.probabilities.entries()].sort((a, b) => a[0] - b[0]);
-	const peak = Math.max(...sorted.map(([, p]) => p));
+	let peak = 0;
+	for (const [, probability] of sorted) peak = Math.max(peak, probability);
 	const width = 28;
 	const rows = sorted.length <= 32 ? sorted : null;
 
 	if (rows) {
 		lines.push("");
-		for (const [v, p] of rows) {
-			const bar = "█".repeat(Math.max(p > 0 ? 1 : 0, Math.round((p / peak) * width)));
-			lines.push(`${String(v).padStart(4)} ${(p * 100).toFixed(1).padStart(5)}%  ${bar}`);
+		for (const [value, probability] of rows) {
+			const bar = "█".repeat(Math.max(probability > 0 ? 1 : 0, Math.round((probability / peak) * width)));
+			lines.push(`${String(value).padStart(4)} ${(probability * 100).toFixed(1).padStart(5)}%  ${bar}`);
 		}
 	} else {
 		const targets = [10, 25, 50, 75, 90];
 		let cumulative = 0;
-		let ti = 0;
+		let targetIndex = 0;
 		const marks: string[] = [];
-		for (const [v, p] of sorted) {
-			cumulative += p;
-			while (ti < targets.length && cumulative * 100 >= targets[ti]) {
-				marks.push(`P${targets[ti]} ≤${v}`);
-				ti++;
+		for (const [value, probability] of sorted) {
+			cumulative += probability;
+			while (targetIndex < targets.length && cumulative * 100 >= targets[targetIndex]) {
+				marks.push(`P${targets[targetIndex]} ≤${value}`);
+				targetIndex++;
 			}
 		}
 		lines.push(marks.join(" · "));

@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyze, chanceOf, diceSummary, formatRoll, MAX_REPEATS, parse, percentileOf, roll, rollExpression, splitRepeat } from "./index.ts";
+import {
+	analyze,
+	assertAnalysisBudget,
+	assertRollBudget,
+	chanceOf,
+	DiceComputationLimitError,
+	diceSummary,
+	formatRoll,
+	MAX_PARSE_DEPTH,
+	MAX_REPEATS,
+	parse,
+	percentileOf,
+	roll,
+	rollExpression,
+	splitRepeat,
+} from "./index.ts";
 import { seededRandomSource } from "../ports/random.ts";
 
 /** Roller that returns a fixed queue of faces, then cycles. */
@@ -50,7 +65,22 @@ describe("parse", () => {
 	});
 
 	it("refuses absurd dice pools", () => {
-		assert.throws(() => parse("99999d6"), /Refusing to roll/);
+		assert.throws(
+			() => parse("99999d6"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
+	it("bounds expression length and recursive parser depth with a typed error", () => {
+		assert.throws(
+			() => parse("1".repeat(4097)),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		const nesting = MAX_PARSE_DEPTH + 1;
+		assert.throws(
+			() => parse(`${"(".repeat(nesting)}1d6${")".repeat(nesting)}`),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 	});
 });
 
@@ -208,7 +238,10 @@ describe("splitRepeat", () => {
 	});
 
 	it("refuses an absurd repeat count", () => {
-		assert.throws(() => splitRepeat("999#1d6"), /Refusing to repeat/);
+		assert.throws(
+			() => splitRepeat("999#1d6"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 		assert.throws(() => splitRepeat("0#1d6"), /at least 1/);
 	});
 
@@ -240,6 +273,15 @@ describe("formatting", () => {
 	it("keeps a single die terse", () => {
 		const result = rollExpression(parse("1d20"), { rng: fixedRng([14]) });
 		assert.equal(formatRoll(result), "1d20: [14] = **14**");
+	});
+
+	it("formats a bounded all-kept explosion without quadratic matching", () => {
+		const result = rollExpression(parse("150d1x"), { rng: fixedRng([1]) });
+		assert.equal(result.groups[0].rolls.length, 15_300);
+		const formatted = formatRoll(result);
+		assert.ok(formatted.startsWith("150d1x: [1, 1"));
+		assert.ok(formatted.endsWith("] = **15300**"));
+		assert.equal([...formatted.matchAll(/, /g)].length, 15_299);
 	});
 
 	it("includes the label", () => {
@@ -283,6 +325,64 @@ describe("analyze", () => {
 		const dist = analyze("2d6");
 		assert.ok(percentileOf(dist, 7) > 40 && percentileOf(dist, 7) < 60);
 		assert.ok(percentileOf(dist, 12) > 95);
+	});
+
+	it("switches over-budget exact support to a bounded labeled simulation", () => {
+		const distribution = analyze("2d1000000", 100);
+		assert.equal(distribution.isSimulated, true);
+		assert.ok(distribution.probabilities.size <= 100);
+	});
+
+	it("preflights repeated explosion output and cumulative analysis work", () => {
+		let randomCalls = 0;
+		const expression = parse(`1d6${"xo1".repeat(16)}`);
+		assert.throws(
+			() =>
+				rollExpression(expression, {
+					rng: {
+						int: (min, max) => {
+							randomCalls++;
+							return min <= 1 && max >= 1 ? 1 : min;
+						},
+						float: () => 0,
+						pick: <T>(items: readonly T[]) => items[0],
+						shuffle: <T>(items: readonly T[]) => [...items],
+						weighted: <T>(items: readonly T[]) => items[0],
+					},
+				}),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.equal(randomCalls, 0);
+		assert.throws(
+			() => assertAnalysisBudget(parse("2000d6kh1")),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => assertRollBudget(parse("2000d6"), 50),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
+	it("preflights retained-value and intermediate exact-support limits", () => {
+		const expressions = [
+			[`1d1${"xo1".repeat(28)}`, 1],
+			["(1d900000+0)*0+1001d1", undefined],
+			["1d100000+10d1rr1", undefined],
+			[`1d1${"kh999".repeat(30)}x`, undefined],
+		] as const;
+		for (const [expression, iterations] of expressions) {
+			assert.throws(
+				() => (iterations === undefined ? assertAnalysisBudget(parse(expression)) : assertAnalysisBudget(parse(expression), iterations)),
+				(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+			);
+		}
+	});
+
+	it("rejects simulations above the explicit iteration ceiling before sampling", () => {
+		assert.throws(
+			() => analyze("4d6kh3", 50_001),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 	});
 });
 

@@ -133,6 +133,10 @@ describe("local and self-hosted command server", () => {
 			assert.equal(unauthenticated.status, 401);
 			assert.equal(unauthenticated.body.error?.code, "UNAUTHENTICATED");
 
+			const rejectedOdds = await postCommand(app, owner.credential, { type: "dice.odds", expression: "2000d6kh1" });
+			assert.equal(rejectedOdds.status, 400);
+			assert.equal(rejectedOdds.body.error?.code, "DICE_BUDGET_EXCEEDED");
+
 			const createRequest = { type: "campaign.create", name: "Greywater", system: "5e" };
 			const firstCreate = await postCommand(app, owner.credential, createRequest, { idempotencyKey: "create-1" });
 			assert.equal(firstCreate.status, 200);
@@ -626,7 +630,7 @@ describe("local and self-hosted command server", () => {
 			const cases = [
 				{ command: { type: "map.generate", rooms: 101 }, code: "INVALID_INPUT" },
 				{ command: { type: "deck.draw", deckId: "ordinary", count: 51 }, code: "INVALID_INPUT" },
-				{ command: { type: "dice.roll", expression: "x".repeat(4097) }, code: "INVALID_INPUT" },
+				{ command: { type: "dice.roll", expression: "x".repeat(4097) }, code: "DICE_BUDGET_EXCEEDED" },
 			] as const;
 			for (const { command, code } of cases) {
 				const result = await postCommand(app, owner.credential, command);

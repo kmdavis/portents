@@ -7,6 +7,9 @@
  */
 import {
 	ActorNotFoundError,
+	assertAnalysisBudget,
+	assertRollBudget,
+	DiceComputationLimitError,
 	EntityNotFoundError,
 	InvalidKeyError,
 	isResourceSegment,
@@ -305,6 +308,7 @@ export type ResultFor<C extends Command> = CommandResultMap[C["type"]];
 export const PROTOCOL_ERROR_CODES = [
 	"INVALID_INPUT",
 	"UNSUPPORTED_VERSION",
+	"DICE_BUDGET_EXCEEDED",
 	"UNAUTHENTICATED",
 	"UNAUTHORIZED",
 	"NOT_FOUND",
@@ -341,6 +345,9 @@ export class ProtocolValidationError extends Error {
 /** Convert typed core failures to safe, stable protocol failures. */
 export function normalizeProtocolError(error: unknown): ProtocolValidationError {
 	if (error instanceof ProtocolValidationError) return error;
+	if (error instanceof DiceComputationLimitError) {
+		return new ProtocolValidationError(error.message, error.code);
+	}
 	if (error instanceof EntityNotFoundError || error instanceof ActorNotFoundError) {
 		return new ProtocolValidationError("Requested resource was not found", "NOT_FOUND", {
 			entity: error.entity,
@@ -361,6 +368,19 @@ export function normalizeProtocolError(error: unknown): ProtocolValidationError 
 	return new ProtocolValidationError("Unexpected command failure", "INTERNAL_ERROR");
 }
 
+function validateDiceExpression(expression: string, purpose: "roll" | "analysis"): void {
+	try {
+		if (purpose === "roll") {
+			const repeated = splitRepeat(expression);
+			assertRollBudget(parse(repeated.expression), repeated.times);
+		} else {
+			assertAnalysisBudget(parse(expression));
+		}
+	} catch (error) {
+		if (error instanceof DiceComputationLimitError) throw normalizeProtocolError(error);
+		throw new ProtocolValidationError("Dice expression is invalid");
+	}
+}
 export const isProtocolRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const string = (value: unknown): value is string => typeof value === "string";
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -655,6 +675,9 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if ((type === "dice.roll" || type === "campaign.roll.request") && c.actor !== undefined && (typeof c.actor !== "string" || !c.actor.trim())) {
 		throw new ProtocolValidationError("Roll actor must not be empty");
 	}
+	if ((type === "dice.roll" || type === "dice.odds") && typeof c.expression === "string") {
+		validateDiceExpression(c.expression, type === "dice.roll" ? "roll" : "analysis");
+	}
 	if (type === "campaign.roll.request") {
 		if (c.audience !== undefined && !oneOf(["gm", "player"], c.audience)) {
 			throw new ProtocolValidationError("Roll audience must be gm or player");
@@ -662,12 +685,7 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 		if (typeof c.expression !== "string" || !c.expression.trim() || typeof c.requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(c.requestId)) {
 			throw new ProtocolValidationError("Roll requests need a valid ID and non-empty expression");
 		}
-		try {
-			const repeated = splitRepeat(c.expression);
-			parse(repeated.expression);
-		} catch {
-			throw new ProtocolValidationError("Roll request expression is invalid");
-		}
+		validateDiceExpression(c.expression, "roll");
 	} else if (type.startsWith("campaign.roll.") && (typeof c.requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(c.requestId))) {
 		throw new ProtocolValidationError("Roll requests need a valid ID");
 	}

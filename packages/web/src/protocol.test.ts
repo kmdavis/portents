@@ -142,6 +142,13 @@ describe("typed gameplay protocol", () => {
 			ProtocolValidationError,
 		);
 	});
+
+	it("rejects over-budget dice operations with the stable typed protocol code", () => {
+		assert.throws(
+			() => parseCommandRequest({ version: PROTOCOL_VERSION, command: { type: "dice.odds", expression: "2000d6kh1" } }),
+			(error: unknown) => error instanceof ProtocolValidationError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
 	it("validates command metadata and returns committed revisions", async () => {
 		const request = { type: "dice.roll" as const, expression: "1d20" };
 		const client = createCommandClient(async (body) => {
