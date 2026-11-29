@@ -19,6 +19,7 @@
 
 import {
 	analyze,
+	assertRollBudget,
 	Campaign,
 	type CampaignDeps,
 	chanceOf,
@@ -39,7 +40,7 @@ import {
 	renderAsciiView,
 	renderSvg,
 	revealAll,
-	roll,
+	rollExpression,
 	rollTable,
 	formatTableResult,
 	type EventKind,
@@ -189,13 +190,15 @@ export class WebSession {
 		options: { dc?: number; reason?: string; kind?: EventKind; actor?: string; record?: boolean; campaign?: Campaign } = {},
 	): Promise<RollOutcome> {
 		const { times, expression } = splitRepeat(input);
+		const parsed = assertRollBudget(expression, times);
 		const lines: string[] = [];
 		const totals: number[] = [];
 		const ids: string[] = [];
 		const campaign = options.record === false ? undefined : (options.campaign ?? this.#campaign);
 
 		for (let i = 0; i < times; i++) {
-			const result = roll(expression, { rng: this.#deps.random });
+			const result = rollExpression(parsed, { rng: this.#deps.random });
+			const formatted = formatRoll(result);
 			totals.push(result.total);
 			const verdict = options.dc === undefined ? "" : result.total >= options.dc ? " — success" : " — failure";
 			if (campaign) {
@@ -204,16 +207,16 @@ export class WebSession {
 					request: expression,
 					...(options.reason ? { reason: options.reason } : {}),
 					...(options.actor ? { actor: options.actor } : {}),
-					result: formatRoll(result),
+					result: formatted,
 					total: result.total,
 					...(options.dc === undefined ? {} : { dc: options.dc }),
 					...(options.dc === undefined ? {} : { outcome: result.total >= options.dc ? ("success" as const) : ("failure" as const) }),
 				});
 				ids.push(entry.id);
 				await campaign.bumpCounter("rolls");
-				lines.push(`${entry.id}  ${formatRoll(result)}${verdict}`);
+				lines.push(`${entry.id}  ${formatted}${verdict}`);
 			} else {
-				lines.push(`${formatRoll(result)}${verdict}`);
+				lines.push(`${formatted}${verdict}`);
 			}
 		}
 		return { lines, totals, ids };

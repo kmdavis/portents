@@ -769,10 +769,14 @@ describe("shared gameplay commands", () => {
 		assert.equal(result.campaign.draws, undefined);
 		assert.equal(result.campaign.sessions, undefined);
 	});
-	it("rejects invalid durable roll expressions before writing an action", async () => {
+	it("rejects invalid and over-budget durable roll expressions before writing an action", async () => {
 		const session = new WebSession({ storage: new MemoryStorage() });
 		const campaign = await session.createCampaign("Invalid roll", "generic");
-		for (const expression of ["not dice", "2001d20", "51#1d20"]) {
+		for (const [expression, code, reason] of [
+			["not dice", "INVALID_INPUT", undefined],
+			["2001d20", "INVALID_INPUT", "DICE_BUDGET_EXCEEDED"],
+			["51#1d20", "INVALID_INPUT", "DICE_BUDGET_EXCEEDED"],
+		] as const) {
 			await assert.rejects(
 				() =>
 					executeCommand(
@@ -785,7 +789,7 @@ describe("shared gameplay commands", () => {
 							reason: "test",
 						}),
 					),
-				(error: unknown) => error instanceof ProtocolValidationError && error.code === "INVALID_INPUT",
+				(error: unknown) => error instanceof ProtocolValidationError && error.code === code && error.details?.reason === reason,
 			);
 			assert.equal(campaign.pendingRoll, undefined);
 			assert.equal(await campaign.readRollAction("valid_after_reject"), undefined);

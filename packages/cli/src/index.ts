@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import {
 	analyze,
+	assertRollBudget,
 	chanceOf,
 	createPile,
 	createRegistry,
@@ -33,11 +34,12 @@ import {
 	oracleAnswer,
 	ORACLE_KINDS,
 	type OracleKind,
+	parse,
 	parseTileSet,
 	type RandomSource,
 	renderAsciiView,
 	renderSvg,
-	roll,
+	rollExpression,
 	rollTable,
 	seededRandomSource,
 	splitRepeat,
@@ -102,7 +104,8 @@ function cmdRoll(argv: readonly string[]): RunResult {
 	const { times: prefixed, expression } = splitRepeat(input);
 	const times = intFlag(flags, "times", { min: 1, max: MAX_REPEATS }) ?? prefixed;
 
-	const results = Array.from({ length: times }, () => roll(expression, { rng }));
+	const parsed = assertRollBudget(parse(expression), times);
+	const results = Array.from({ length: times }, () => rollExpression(parsed, { rng }));
 
 	if (flags.json) {
 		return json({

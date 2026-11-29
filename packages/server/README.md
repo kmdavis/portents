@@ -29,6 +29,11 @@ failures to `STORAGE_FAILURE`; only a `StorageUnavailableError`'s stable
 operation is exposed. Storage keys, causes, and backend messages are never
 returned to HTTP clients.
 
+Dice parsing, rolls, and odds share deterministic core computation budgets.
+Over-budget authenticated commands return `INVALID_INPUT` with
+`details.reason: "DICE_BUDGET_EXCEEDED"` and HTTP 400 for compatibility with
+existing protocol clients.
+
 `backup` uses SQLite's online backup API and includes campaign data, credentials, ownership records, and idempotency receipts. It refuses to overwrite an existing destination. On POSIX, the destination is created as mode `0600` from creation. Protect backups like the live database.
 
 ```sh
@@ -95,6 +100,12 @@ content packs. Import rejects unsupported formats, unsafe or unexpected file
 paths, checksum failures, and missing or changed content packs. It also parses
 the campaign, ledger, character sheets, resources and piles before publishing
 ownership; malformed domain data is rejected without a partial import.
+
+Archive import parses pending and recorded roll expressions under the current
+dice computation limits. Completed and acknowledged result cardinality must
+match the expression's repeat count. This intentionally provides no
+compatibility guarantee for archives predating the #45 limits: archives with
+over-limit expressions may be rejected.
 Credential, ownership, and idempotency records are outside the campaign
 namespace and are never exported. Pack-owned image assets remain references to
 the versioned pack; text-only campaign storage has no binary assets to copy.

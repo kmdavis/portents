@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyze, chanceOf, diceSummary, formatRoll, MAX_REPEATS, parse, percentileOf, roll, rollExpression, splitRepeat } from "./index.ts";
+import {
+	analyze,
+	assertAnalysisBudget,
+	assertRollBudget,
+	chanceOf,
+	DiceComputationLimitError,
+	diceSummary,
+	formatDistribution,
+	formatRoll,
+	MAX_PARSE_DEPTH,
+	MAX_REPEATS,
+	parse,
+	percentileOf,
+	roll,
+	rollExpression,
+	splitRepeat,
+} from "./index.ts";
 import { seededRandomSource } from "../ports/random.ts";
 
 /** Roller that returns a fixed queue of faces, then cycles. */
@@ -50,7 +66,22 @@ describe("parse", () => {
 	});
 
 	it("refuses absurd dice pools", () => {
-		assert.throws(() => parse("99999d6"), /Refusing to roll/);
+		assert.throws(
+			() => parse("99999d6"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
+	it("bounds expression length and recursive parser depth with a typed error", () => {
+		assert.throws(
+			() => parse("1".repeat(4097)),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		const nesting = MAX_PARSE_DEPTH + 1;
+		assert.throws(
+			() => parse(`${"(".repeat(nesting)}1d6${")".repeat(nesting)}`),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 	});
 });
 
@@ -208,7 +239,10 @@ describe("splitRepeat", () => {
 	});
 
 	it("refuses an absurd repeat count", () => {
-		assert.throws(() => splitRepeat("999#1d6"), /Refusing to repeat/);
+		assert.throws(
+			() => splitRepeat("999#1d6"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 		assert.throws(() => splitRepeat("0#1d6"), /at least 1/);
 	});
 
@@ -242,6 +276,15 @@ describe("formatting", () => {
 		assert.equal(formatRoll(result), "1d20: [14] = **14**");
 	});
 
+	it("formats a bounded all-kept explosion without quadratic matching", () => {
+		const result = rollExpression(parse("150d1x"), { rng: fixedRng([1]) });
+		assert.equal(result.groups[0].rolls.length, 15_300);
+		const formatted = formatRoll(result);
+		assert.ok(formatted.startsWith("150d1x: [1, 1"));
+		assert.ok(formatted.endsWith("] = **15300**"));
+		assert.equal([...formatted.matchAll(/, /g)].length, 15_299);
+	});
+
 	it("includes the label", () => {
 		const result = rollExpression(parse("1d20+5 # stealth"), { rng: fixedRng([9]) });
 		assert.equal(formatRoll(result), "1d20+5 # stealth (stealth): [9] + 5 = **14**");
@@ -253,8 +296,9 @@ describe("formatting", () => {
 });
 
 describe("analyze", () => {
-	it("computes 2d6 exactly", () => {
-		const dist = analyze("2d6");
+	it("computes 2d6 exactly regardless of requested simulation count", () => {
+		const dist = analyze("2d6", 1);
+		assert.doesNotThrow(() => assertAnalysisBudget("2d6", 1));
 		assert.equal(dist.isSimulated, false);
 		assert.equal(dist.min, 2);
 		assert.equal(dist.max, 12);
@@ -274,6 +318,39 @@ describe("analyze", () => {
 		assert.ok(Math.abs(dist.mean - 12.24) < 0.15, `mean was ${dist.mean}`);
 	});
 
+	it("analyzes default exploding and reroll odds within the work budget", () => {
+		for (const expression of ["4d6x", "4d6rr<3"]) {
+			assert.doesNotThrow(() => assertAnalysisBudget(expression));
+			const dist = analyze(expression);
+			assert.equal(dist.isSimulated, true);
+			assert.ok(dist.sampleCount !== undefined && dist.sampleCount >= 1_000 && dist.sampleCount <= 50_000);
+			assert.ok(Math.abs([...dist.probabilities.values()].reduce((a, b) => a + b, 0) - 1) < 1e-9);
+		}
+	});
+
+	it("reduces Monte Carlo samples to the same preflighted work budget and reports the count", () => {
+		const expression = "60d6x";
+		assert.doesNotThrow(() => assertAnalysisBudget(expression));
+		const dist = analyze(expression);
+		assert.equal(dist.sampleCount, 1_023);
+		assert.match(formatDistribution(dist, expression), /1023 samples \(approximate\)/);
+	});
+
+	it("rejects only when the minimum safe analysis cannot fit", () => {
+		assert.throws(
+			() => assertAnalysisBudget("2000d6rr<7"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => analyze("2000d6rr<7"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => analyze("4d6kh3", 999),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
 	it("computes hit chance against a DC", () => {
 		const dist = analyze("1d20+5");
 		assert.ok(Math.abs(chanceOf(dist, 15, "atLeast") - 0.55) < 1e-9);
@@ -283,6 +360,61 @@ describe("analyze", () => {
 		const dist = analyze("2d6");
 		assert.ok(percentileOf(dist, 7) > 40 && percentileOf(dist, 7) < 60);
 		assert.ok(percentileOf(dist, 12) > 95);
+	});
+
+	it("switches over-budget exact support to a bounded labeled simulation", () => {
+		const distribution = analyze("2d1000000", 1_000);
+		assert.equal(distribution.isSimulated, true);
+		assert.equal(distribution.sampleCount, 1_000);
+		assert.ok(distribution.probabilities.size <= 1_000);
+	});
+
+	it("preflights repeated explosion output and cumulative analysis work", () => {
+		let randomCalls = 0;
+		const expression = parse(`1d6${"xo1".repeat(16)}`);
+		assert.throws(
+			() =>
+				rollExpression(expression, {
+					rng: {
+						int: (min, max) => {
+							randomCalls++;
+							return min <= 1 && max >= 1 ? 1 : min;
+						},
+						float: () => 0,
+						pick: <T>(items: readonly T[]) => items[0],
+						shuffle: <T>(items: readonly T[]) => [...items],
+						weighted: <T>(items: readonly T[]) => items[0],
+					},
+				}),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.equal(randomCalls, 0);
+		assert.throws(
+			() => assertAnalysisBudget(parse("2000d6kh1")),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => assertRollBudget(parse("2000d6"), 50),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
+	it("preflights retained values and simulates affordable intermediate support", () => {
+		const overflowing = parse(`1d1${"xo1".repeat(28)}`);
+		assert.throws(
+			() => assertAnalysisBudget(overflowing),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		const distribution = analyze("(1d900000+0)*0+1001d1", 1_000);
+		assert.equal(distribution.isSimulated, true);
+		assert.equal(distribution.sampleCount, 1_000);
+	});
+
+	it("rejects simulations above the explicit iteration ceiling before sampling", () => {
+		assert.throws(
+			() => analyze("4d6kh3", 50_001),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
 	});
 });
 

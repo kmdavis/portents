@@ -40,9 +40,21 @@ chanceOf(dist, 15, "atLeast"); // 0.55, exact where the maths allows
 | `8d6 # fireball` | text after `#` is a label |
 | `6#4d6kh3` | repeat the whole expression six independent times (`6x` also works) |
 
-`analyze` is exact for additive expressions and falls back to a 50,000-iteration
-simulation for anything with keep, drop, reroll or explode; the returned
-`isSimulated` flag says which you got.
+`analyze` is exact for additive expressions and uses Monte Carlo for expressions
+with keep, drop, reroll or explode modifiers. Simulation defaults to 50,000
+samples and is reduced deterministically when necessary to stay within the
+cumulative work budget. It never falls below 1,000 samples; if even that minimum
+cannot fit, analysis is rejected before sampling. Simulated distributions expose
+their actual `sampleCount`, and formatted results identify that count as approximate.
+
+## Dice computation limits
+
+The engine bounds parser input to 4,096 characters, 512 tokens, 64 nested constructs and 64 modifiers; each expression may contain at most 2,000 dice, each with at most 1,000,000 sides. A roll also has a cumulative work budget of 50,000,000 estimated operations, at most 1,000,000 retained die values, and at most 1,000,000 estimated formatted characters. Repeated rolls are preflighted as a batch before the first die is rolled.
+
+Exact analysis is used only when its estimated convolution work is at most 2,000,000 operations and support at most 100,000 totals. Otherwise the engine plans a bounded Monte Carlo simulation against the cumulative roll-work budget, reducing the sample count as needed but never below 1,000. Preflight and execution share this plan. The `isSimulated` result flag distinguishes estimates from exact distributions, and `sampleCount` records the samples actually used. `DiceComputationLimitError` (`DICE_BUDGET_EXCEEDED`) rejects work that cannot fit even at the minimum before sampling, rolling, map allocation or formatting. `MAX_ANALYSIS_ITERATIONS` allows a smaller explicit simulation but not an unbounded request.
+
+These fixed ceilings allow ordinary notation and modifiers while bounding untrusted parsing, result sizes and probability analysis. They are resource guarantees, not latency thresholds; do not raise them without measuring representative workloads.
+
 
 ## Map tiles
 
