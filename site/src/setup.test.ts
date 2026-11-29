@@ -9,17 +9,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-	clearSettings,
-	detectProvider,
-	loadSettings,
-	MODELS,
-	modelsFor,
-	saveSettings,
-	settingsProblems,
-	SHOPIFY_BASE_URL,
-	defaultModelFor,
-} from "./setup.ts";
+import { clearSettings, detectProvider, loadSettings, MODELS, modelsFor, saveSettings, settingsProblems, SHOPIFY_BASE_URL, defaultModelFor } from "./setup.ts";
 import { reasoningOptions } from "./agent.ts";
 
 /** A localStorage stand-in. Node has no DOM. */
@@ -96,8 +86,14 @@ describe("model catalogue", () => {
 	it("offers each vendor only its own models", () => {
 		const openai = modelsFor(detectProvider("sk-abc"));
 		const anthropic = modelsFor(detectProvider("sk-ant-abc"));
-		assert.ok(openai.every((model) => model.wire === "openai"), "an Anthropic model was offered to OpenAI");
-		assert.ok(anthropic.every((model) => model.wire === "anthropic"), "an OpenAI model was offered to Anthropic");
+		assert.ok(
+			openai.every((model) => model.wire === "openai"),
+			"an Anthropic model was offered to OpenAI",
+		);
+		assert.ok(
+			anthropic.every((model) => model.wire === "anthropic"),
+			"an OpenAI model was offered to Anthropic",
+		);
 		assert.ok(openai.length >= 3);
 		assert.ok(anthropic.length >= 2);
 	});
@@ -190,7 +186,10 @@ describe("validation", () => {
 
 	it("asks for a base URL when the key shape is unfamiliar", () => {
 		const problems = settingsProblems({ apiKey: "hunter2", model: "m" });
-		assert.ok(problems.some((p) => p.includes("base URL")), problems.join(" | "));
+		assert.ok(
+			problems.some((p) => p.includes("base URL")),
+			problems.join(" | "),
+		);
 		// ...and stops asking once one is supplied.
 		assert.deepEqual(settingsProblems({ apiKey: "hunter2", model: "m", baseUrl: "https://x.example" }), []);
 	});

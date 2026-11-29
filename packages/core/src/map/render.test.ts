@@ -85,15 +85,11 @@ describe("fog of war", () => {
 		for (const cell of cells) {
 			assert.notEqual(cell.state, "unknown");
 			assert.ok(
-				view.visible.has(cellKey(cell.x, cell.y, twoRooms.width)) ||
-					view.explored.has(cellKey(cell.x, cell.y, twoRooms.width)),
+				view.visible.has(cellKey(cell.x, cell.y, twoRooms.width)) || view.explored.has(cellKey(cell.x, cell.y, twoRooms.width)),
 				`(${cell.x},${cell.y}) was drawn but is not known`,
 			);
 		}
-		assert.ok(
-			!cells.some((cell) => cell.x === 6 && cell.y === 2),
-			"the room behind a closed door should not be drawn at all",
-		);
+		assert.ok(!cells.some((cell) => cell.x === 6 && cell.y === 2), "the room behind a closed door should not be drawn at all");
 	});
 
 	it("dims an explored cell and marks its state", () => {
@@ -120,9 +116,7 @@ describe("fog of war", () => {
 
 	it("composes with a viewport", () => {
 		const view = withActors(createView(twoRooms), [pc]);
-		const cells = readSvgCells(
-			renderSvg(twoRooms, { visibility: mask(view), viewport: { x: 4, y: 0, width: 5, height: 5 } }),
-		);
+		const cells = readSvgCells(renderSvg(twoRooms, { visibility: mask(view), viewport: { x: 4, y: 0, width: 5, height: 5 } }));
 		// The crop covers the far room, which is unknown, so almost nothing is drawn.
 		assert.ok(cells.length < 10, `expected little to be visible, drew ${cells.length}`);
 		assert.ok(cells.every((cell) => cell.x >= 4));
@@ -147,7 +141,10 @@ describe("tokens", () => {
 	});
 
 	it("does not draw a creature standing in an explored but unseen cell", () => {
-		let view = withActors(createView(twoRooms), [{ ...pc, x: 6, y: 2 }, { ...foe, x: 7, y: 1 }]);
+		let view = withActors(createView(twoRooms), [
+			{ ...pc, x: 6, y: 2 },
+			{ ...foe, x: 7, y: 1 },
+		]);
 		view = moveActor(view, "brannoc", { x: 2, y: 2 });
 		const tokens = readSvgTokens(renderSvg(twoRooms, { visibility: mask(view), tokens: view.actors }));
 		assert.deepEqual(
@@ -164,10 +161,11 @@ describe("tokens", () => {
 
 	it("omits a token outside the viewport", () => {
 		const view = createView(twoRooms, { revealAll: true });
-		const tokens = readSvgTokens(
-			renderSvg(twoRooms, { tokens: [pc, foe], visibility: mask(view), viewport: { x: 0, y: 0, width: 4, height: 5 } }),
+		const tokens = readSvgTokens(renderSvg(twoRooms, { tokens: [pc, foe], visibility: mask(view), viewport: { x: 0, y: 0, width: 4, height: 5 } }));
+		assert.deepEqual(
+			tokens.map((token) => token.id),
+			["brannoc"],
 		);
-		assert.deepEqual(tokens.map((token) => token.id), ["brannoc"]);
 	});
 
 	it("labels a token with the initial of its name, battle-map style", () => {
@@ -190,7 +188,7 @@ describe("tokens", () => {
 	});
 
 	it("escapes a hostile token name", () => {
-		const svg = renderSvg(twoRooms, { tokens: [{ ...pc, id: 'a"b', name: '<script>' }] });
+		const svg = renderSvg(twoRooms, { tokens: [{ ...pc, id: 'a"b', name: "<script>" }] });
 		assert.match(svg, /&lt;script&gt;/);
 		assert.ok(!svg.includes('data-token="a"b"'));
 	});

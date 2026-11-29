@@ -89,10 +89,7 @@ export interface ComposedMap extends Tile {
  * renderSvg(map);    // the same dungeon as vectors
  * ```
  */
-export function composeTiles(
-	lattice: readonly (readonly (Tile | null)[])[],
-	options: ComposeOptions = {},
-): ComposedMap {
+export function composeTiles(lattice: readonly (readonly (Tile | null)[])[], options: ComposeOptions = {}): ComposedMap {
 	const size = options.size ?? STANDARD_TILE_SIZE;
 	const overlap = options.overlap ?? 1;
 
@@ -121,9 +118,7 @@ export function composeTiles(
 	const width = cols * stride + overlap;
 	const height = rows * stride + overlap;
 
-	const cells: CellKind[][] = Array.from({ length: height }, () =>
-		Array.from({ length: width }, (): CellKind => "void"),
-	);
+	const cells: CellKind[][] = Array.from({ length: height }, () => Array.from({ length: width }, (): CellKind => "void"));
 
 	for (const [row, tiles] of lattice.entries()) {
 		for (const [col, tile] of tiles.entries()) {
@@ -150,9 +145,7 @@ export function composeTiles(
 		cells: cells.map((row) => Object.freeze(row)),
 		cols,
 		rows,
-		placement: lattice.map((row) =>
-			Object.freeze(Array.from({ length: cols }, (_, col) => row[col]?.id ?? null)),
-		),
+		placement: lattice.map((row) => Object.freeze(Array.from({ length: cols }, (_, col) => row[col]?.id ?? null))),
 		tileSize: size,
 		overlap,
 	};

@@ -52,7 +52,7 @@ function configuredHost(host?: string, fallback?: string): string {
 }
 
 function configuredPort(port?: number, fallback?: number, allowEphemeral = false): number {
-	const configured = port ?? (process.env.PORTENTS_PORT === undefined ? fallback ?? DEFAULT_SERVER_PORT : Number(process.env.PORTENTS_PORT));
+	const configured = port ?? (process.env.PORTENTS_PORT === undefined ? (fallback ?? DEFAULT_SERVER_PORT) : Number(process.env.PORTENTS_PORT));
 	const minimum = allowEphemeral ? 0 : 1;
 	if (!Number.isInteger(configured) || configured < minimum || configured > 65_535) {
 		throw new TypeError(`Server port must be an integer between ${minimum} and 65535`);
@@ -69,11 +69,24 @@ async function assertInstalled(storage: Pick<SqliteStorage, "read">): Promise<In
 	} catch {
 		throw new Error("Portents installation metadata is corrupt");
 	}
-	if (typeof installation !== "object" || installation === null || !("version" in installation) || installation.version !== 1 ||
-		!("principalId" in installation) || typeof installation.principalId !== "string" || !/^local-[0-9a-f-]{36}$/.test(installation.principalId) ||
-		!("host" in installation) || typeof installation.host !== "string" || !installation.host.trim() ||
-		!("port" in installation) || typeof installation.port !== "number" || !Number.isInteger(installation.port) || installation.port < 1 || installation.port > 65_535 ||
-		("credentialId" in installation && typeof installation.credentialId !== "string")) {
+	if (
+		typeof installation !== "object" ||
+		installation === null ||
+		!("version" in installation) ||
+		installation.version !== 1 ||
+		!("principalId" in installation) ||
+		typeof installation.principalId !== "string" ||
+		!/^local-[0-9a-f-]{36}$/.test(installation.principalId) ||
+		!("host" in installation) ||
+		typeof installation.host !== "string" ||
+		!installation.host.trim() ||
+		!("port" in installation) ||
+		typeof installation.port !== "number" ||
+		!Number.isInteger(installation.port) ||
+		installation.port < 1 ||
+		installation.port > 65_535 ||
+		("credentialId" in installation && typeof installation.credentialId !== "string")
+	) {
 		throw new Error("Portents installation metadata is corrupt");
 	}
 	return {
@@ -121,17 +134,16 @@ export async function installLocalServer(options: ServerRuntimeOptions = {}): Pr
 	const storage = new SqliteStorage(databasePath);
 	await protectSQLiteFiles(databasePath);
 	try {
-		if (await storage.read(installKey) !== undefined) throw new Error("Portents is already installed in this data directory");
+		if ((await storage.read(installKey)) !== undefined) throw new Error("Portents is already installed in this data directory");
 		const principalId = `local-${randomUUID()}`;
 		const installed = await storage.transaction(async (transaction) => {
-			if (await transaction.read(installKey) !== undefined) throw new Error("Portents is already installed in this data directory");
+			if ((await transaction.read(installKey)) !== undefined) throw new Error("Portents is already installed in this data directory");
 			const credentials = new LocalCredentialProvider(storage.credentialsFor(transaction));
 			const issued = await credentials.issue(principalId);
 			await transaction.write(installKey, JSON.stringify({ version: 1, principalId, credentialId: issued.id, host, port }));
 			return issued;
 		});
 		return { dataDir: directory, principalId, credential: installed.credential, endpoint: endpoint(host, port) };
-		
 	} finally {
 		await storage.close();
 	}
@@ -187,7 +199,7 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 				closed = true;
 				try {
 					await new Promise<void>((resolveClose, rejectClose) => {
-						activeServer.close((error) => error ? rejectClose(error) : resolveClose());
+						activeServer.close((error) => (error ? rejectClose(error) : resolveClose()));
 					});
 				} finally {
 					await storage.close();
@@ -240,7 +252,11 @@ export async function restoreServer(backup: string, dataDir: string | undefined)
 	const sourcePath = resolve(backup);
 	await ensurePrivateDatabase(sourcePath);
 	const source = new SqliteStorage(sourcePath);
-	try { await assertInstalled(source); } finally { await source.close(); }
+	try {
+		await assertInstalled(source);
+	} finally {
+		await source.close();
+	}
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	await copyFile(sourcePath, databasePath, 1);
 	if (process.platform !== "win32") await chmod(databasePath, 0o600);
@@ -259,11 +275,19 @@ export async function rotateLocalCredential(dataDir?: string): Promise<{ princip
 				throw new Error("Installed credential record is missing; credential rotation was not applied");
 			}
 			const replacement = await credentials.issue(installation.principalId);
-			await transaction.write(installKey, JSON.stringify({
-				version: 1, principalId: installation.principalId, credentialId: replacement.id,
-				host: installation.host, port: installation.port,
-			}));
+			await transaction.write(
+				installKey,
+				JSON.stringify({
+					version: 1,
+					principalId: installation.principalId,
+					credentialId: replacement.id,
+					host: installation.host,
+					port: installation.port,
+				}),
+			);
 			return { principalId: installation.principalId, credential: replacement.credential };
 		});
-	} finally { await storage.close(); }
+	} finally {
+		await storage.close();
+	}
 }

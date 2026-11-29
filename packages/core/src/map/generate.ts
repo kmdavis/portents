@@ -127,9 +127,7 @@ export function indexBySignature(tiles: readonly Tile[], size = STANDARD_TILE_SI
 	for (const tile of withRotations(tiles)) {
 		const problems = standardTileProblems(tile, { size });
 		if (problems.length > 0) {
-			throw new GenerationError(
-				`Tile "${tile.id}" cannot be used for generation: ${problems.join("; ")}`,
-			);
+			throw new GenerationError(`Tile "${tile.id}" cannot be used for generation: ${problems.join("; ")}`);
 		}
 		const signature = tileSignature(tile, size);
 		const bucket = index.get(signature);
@@ -161,9 +159,7 @@ export function generateDungeon(tiles: readonly Tile[], options: GenerateOptions
 	const index = indexBySignature(tiles, size);
 
 	// ── 1. Decide which cells exist ──────────────────────────────────────────
-	const present: boolean[][] = Array.from({ length: rows }, () =>
-		Array.from({ length: cols }, () => true),
-	);
+	const present: boolean[][] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => true));
 	if (gapChance > 0) {
 		for (let row = 0; row < rows; row++) {
 			for (let col = 0; col < cols; col++) {
@@ -181,9 +177,7 @@ export function generateDungeon(tiles: readonly Tile[], options: GenerateOptions
 	}
 
 	// ── 2. Spanning tree over the present cells ──────────────────────────────
-	const open: Array<Array<Set<Edge>>> = Array.from({ length: rows }, () =>
-		Array.from({ length: cols }, () => new Set<Edge>()),
-	);
+	const open: Array<Array<Set<Edge>>> = Array.from({ length: rows }, () => Array.from({ length: cols }, () => new Set<Edge>()));
 	const visited: boolean[][] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => false));
 
 	const start = firstPresent(present, cols, rows)!;
@@ -196,9 +190,7 @@ export function generateDungeon(tiles: readonly Tile[], options: GenerateOptions
 			const [dx, dy] = STEP[edge];
 			const nc = col + dx;
 			const nr = row + dy;
-			return (
-				nc >= 0 && nr >= 0 && nc < cols && nr < rows && present[nr][nc] && !visited[nr][nc]
-			);
+			return nc >= 0 && nr >= 0 && nc < cols && nr < rows && present[nr][nc] && !visited[nr][nc];
 		});
 
 		if (candidates.length === 0) {

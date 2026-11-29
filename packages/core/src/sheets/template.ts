@@ -74,17 +74,19 @@ export interface SheetTemplate {
 
 /** Lower-case, collapse whitespace, drop punctuation people vary on. */
 export function normaliseSystem(system: string): string {
-	return system
-		.toLowerCase()
-		// "&" becomes "n" rather than being dropped, so the two spellings people
-		// actually type collapse to the same thing: "D&D" and "dnd" both give "dnd".
-		// Dropping it gave "dd", which matched neither.
-		.replace(/&/g, "n")
-		.replace(/\./g, "")
-		.replace(/[()[\]]/g, " ")
-		.replace(/[-_/]/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
+	return (
+		system
+			.toLowerCase()
+			// "&" becomes "n" rather than being dropped, so the two spellings people
+			// actually type collapse to the same thing: "D&D" and "dnd" both give "dnd".
+			// Dropping it gave "dd", which matched neither.
+			.replace(/&/g, "n")
+			.replace(/\./g, "")
+			.replace(/[()[\]]/g, " ")
+			.replace(/[-_/]/g, " ")
+			.replace(/\s+/g, " ")
+			.trim()
+	);
 }
 
 /**
@@ -96,10 +98,7 @@ export function normaliseSystem(system: string): string {
  * implicitly: a caller that wants that asks for it, so the fallback is a visible
  * decision rather than a silent one.
  */
-export function matchSheet(
-	templates: readonly SheetTemplate[],
-	system: string,
-): SheetTemplate | undefined {
+export function matchSheet(templates: readonly SheetTemplate[], system: string): SheetTemplate | undefined {
 	return matchBySystemAlias(
 		templates.filter((template) => !template.generic),
 		system,
@@ -116,10 +115,7 @@ export function matchSheet(
  * Alias-only, never similarity. A system nobody claimed gets nothing back rather
  * than a guess.
  */
-export function matchBySystemAlias<T extends { readonly aliases: readonly string[] }>(
-	candidates: readonly T[],
-	system: string,
-): T | undefined {
+export function matchBySystemAlias<T extends { readonly aliases: readonly string[] }>(candidates: readonly T[], system: string): T | undefined {
 	const full = normaliseSystem(system);
 	if (!full) return undefined;
 	// "5e 2024" -> also try "5e", so a system-level entry catches a printing nobody
@@ -156,10 +152,7 @@ export function templateProblems(template: SheetTemplate): string[] {
 	const headings = template.sections.map((section) => (typeof section === "string" ? section : section.heading));
 	for (const reserved of ["Status", "Ability Scores"]) {
 		if (headings.some((heading) => heading.toLowerCase() === reserved.toLowerCase())) {
-			problems.push(
-				`template "${template.id}" declares a "${reserved}" section, but that one is generated from ` +
-					"frontmatter and would be overwritten",
-			);
+			problems.push(`template "${template.id}" declares a "${reserved}" section, but that one is generated from ` + "frontmatter and would be overwritten");
 		}
 	}
 	const seen = new Set<string>();

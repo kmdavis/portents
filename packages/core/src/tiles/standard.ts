@@ -78,20 +78,14 @@ export function standardTileProblems(tile: Tile, options: StandardTileOptions = 
 		for (const y of [0, size - 1]) {
 			if (!connects(tile.cells[y][x]) || x === centre) continue;
 			const edge = y === 0 ? "north" : "south";
-			problems.push(
-				`has a ${tile.cells[y][x]} at (${x},${y}) on the ${edge} edge; ` +
-					`connectors must be at the edge centre, x=${centre}`,
-			);
+			problems.push(`has a ${tile.cells[y][x]} at (${x},${y}) on the ${edge} edge; ` + `connectors must be at the edge centre, x=${centre}`);
 		}
 	}
 	for (let y = 0; y < size; y++) {
 		for (const x of [0, size - 1]) {
 			if (!connects(tile.cells[y][x]) || y === centre) continue;
 			const edge = x === 0 ? "west" : "east";
-			problems.push(
-				`has a ${tile.cells[y][x]} at (${x},${y}) on the ${edge} edge; ` +
-					`connectors must be at the edge centre, y=${centre}`,
-			);
+			problems.push(`has a ${tile.cells[y][x]} at (${x},${y}) on the ${edge} edge; ` + `connectors must be at the edge centre, y=${centre}`);
 		}
 	}
 

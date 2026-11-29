@@ -764,9 +764,7 @@ export function percentileOf(dist: Distribution, total: number): number {
 export function formatDistribution(dist: Distribution, expression: string): string {
 	const lines = [
 		`**${expression}**`,
-		`Range ${tidy(dist.min)}–${tidy(dist.max)} · mean ${dist.mean.toFixed(2)} · σ ${dist.stdDev.toFixed(2)} ${
-			dist.isSimulated ? "(simulated)" : "(exact)"
-		}`,
+		`Range ${tidy(dist.min)}–${tidy(dist.max)} · mean ${dist.mean.toFixed(2)} · σ ${dist.stdDev.toFixed(2)} ${dist.isSimulated ? "(simulated)" : "(exact)"}`,
 	];
 
 	const sorted = [...dist.probabilities.entries()].sort((a, b) => a[0] - b[0]);

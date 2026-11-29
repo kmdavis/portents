@@ -8,7 +8,8 @@ import type { Table } from "@portents/core";
 export const gmMoves = {
 	id: "gm-moves",
 	name: "GM Moves",
-	description: "What the world does when the player fails a roll, hesitates, or does something the GM has no plan for. Pick or roll; never leave a failure as 'nothing happens'.",
+	description:
+		"What the world does when the player fails a roll, hesitates, or does something the GM has no plan for. Pick or roll; never leave a failure as 'nothing happens'.",
 	provenance: {
 		source: "original writing for Portents",
 		license: "CC0-1.0",

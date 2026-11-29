@@ -79,9 +79,7 @@ async function executeWithRetry<T>(operation: () => Promise<T>, retryInstruction
 	try {
 		return await operation();
 	} catch {
-		throw new Error(
-			`No valid response after one retry; the mutation may have committed. Repeat the exact command with ${retryInstructions}.`,
-		);
+		throw new Error(`No valid response after one retry; the mutation may have committed. Repeat the exact command with ${retryInstructions}.`);
 	}
 }
 
@@ -133,14 +131,7 @@ function cmdRoll(argv: readonly string[]): RunResult {
 	});
 	if (times > 1) {
 		const totals = results.map((result) => result.total);
-		lines.push(
-			"",
-			dim(
-				`Totals: ${totals.join(", ")} · sum ${totals.reduce((a, b) => a + b, 0)} · sorted ${[...totals]
-					.sort((a, b) => b - a)
-					.join(", ")}`,
-			),
-		);
+		lines.push("", dim(`Totals: ${totals.join(", ")} · sum ${totals.reduce((a, b) => a + b, 0)} · sorted ${[...totals].sort((a, b) => b - a).join(", ")}`));
 	}
 	if (seed) lines.push(dim(`Seed: ${seed}`));
 	return ok(lines.join("\n"));
@@ -293,23 +284,16 @@ function cmdTable(argv: readonly string[]): RunResult {
 
 	if (flags.list || !id) {
 		if (flags.json) return json(tables.map((entry) => ({ id: entry.id, name: entry.name })));
-		return ok(
-			[bold("Tables"), table(tables.map((entry) => [entry.id, entry.name] as const))].join("\n"),
-		);
+		return ok([bold("Tables"), table(tables.map((entry) => [entry.id, entry.name] as const))].join("\n"));
 	}
 
 	const found = tables.find((entry) => entry.id === id);
 	if (!found) {
-		return fail(
-			`Unknown table ${JSON.stringify(id)}.\nAvailable: ${tables.map((entry) => entry.id).join(", ")}`,
-			2,
-		);
+		return fail(`Unknown table ${JSON.stringify(id)}.\nAvailable: ${tables.map((entry) => entry.id).join(", ")}`, 2);
 	}
 	const { rng, seed } = sourceFor(stringFlag(flags, "seed"));
 	const count = intFlag(flags, "count", { min: 1, max: 20, default: 1 })!;
-	const results = Array.from({ length: count }, () =>
-		formatTableResult(rollTable(found, { rng, registry })),
-	);
+	const results = Array.from({ length: count }, () => formatTableResult(rollTable(found, { rng, registry })));
 	if (flags.json) return json({ table: found.id, seed, results });
 	return ok(results.map((result) => `- ${plain(result)}`).join("\n") + (seed ? `\n${dim(`Seed: ${seed}`)}` : ""));
 }
@@ -336,9 +320,7 @@ function cmdDeck(argv: readonly string[]): RunResult {
 	if (flags.json) {
 		return json({ deck: deck.id, seed, cards: result.cards.map((card) => ({ name: card.name, text: card.text })) });
 	}
-	return ok(
-		result.cards.map((card) => plain(formatCard(card))).join("\n\n") + (seed ? `\n\n${dim(`Seed: ${seed}`)}` : ""),
-	);
+	return ok(result.cards.map((card) => plain(formatCard(card))).join("\n\n") + (seed ? `\n\n${dim(`Seed: ${seed}`)}` : ""));
 }
 
 function cmdOracle(argv: readonly string[]): RunResult {
@@ -428,9 +410,7 @@ async function cmdCampaign(argv: readonly string[], injected?: ConfiguredCommand
 				`--idempotency-key ${JSON.stringify(idempotencyKey)}`,
 			);
 			const campaign = result.campaigns[0]!;
-			return flags.json
-				? json({ ...campaign, revision })
-				: ok(`Created campaign ${campaign.name} (${campaign.id}).`);
+			return flags.json ? json({ ...campaign, revision }) : ok(`Created campaign ${campaign.name} (${campaign.id}).`);
 		}, injected);
 	}
 	if (action === "roll") {
@@ -457,13 +437,17 @@ async function cmdCampaign(argv: readonly string[], injected?: ConfiguredCommand
 				if (revision === undefined) throw new Error("Server response did not include the campaign revision");
 			}
 			const rolled = await executeWithRetry(
-				() => client.executeWithRevision({
-					type: "dice.roll",
-					campaignId,
-					expression,
-					...(dc === undefined ? {} : { dc }),
-					...(reason === undefined ? {} : { reason }),
-				}, { expectedRevision: revision, idempotencyKey }),
+				() =>
+					client.executeWithRevision(
+						{
+							type: "dice.roll",
+							campaignId,
+							expression,
+							...(dc === undefined ? {} : { dc }),
+							...(reason === undefined ? {} : { reason }),
+						},
+						{ expectedRevision: revision, idempotencyKey },
+					),
 				`--idempotency-key ${JSON.stringify(idempotencyKey)} --expected-revision ${revision}`,
 			);
 			return flags.json
@@ -565,8 +549,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
 				return await cmdConfig(rest);
 			default:
 				return fail(
-					`Unknown command ${JSON.stringify(command)}.\n` +
-						"Commands: roll, odds, map, table, deck, oracle, campaign, config. Try `portents help`.",
+					`Unknown command ${JSON.stringify(command)}.\n` + "Commands: roll, odds, map, table, deck, oracle, campaign, config. Try `portents help`.",
 					2,
 				);
 		}

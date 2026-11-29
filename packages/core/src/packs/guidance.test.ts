@@ -19,9 +19,7 @@ const entry = (id: string, aliases: string[], body = "# Heading\n\nbody text"): 
 
 describe("guidance in the registry", () => {
 	it("matches a system line by alias", () => {
-		const registry = createRegistry([
-			{ id: "p", guidance: [entry("fifth-2024", ["5e", "5e (2024)"])] } satisfies ContentPack,
-		]);
+		const registry = createRegistry([{ id: "p", guidance: [entry("fifth-2024", ["5e", "5e (2024)"])] } satisfies ContentPack]);
 		assert.equal(registry.guidanceFor("5e")?.id, "fifth-2024");
 		assert.equal(registry.guidanceFor("5e (2024)")?.id, "fifth-2024");
 	});
@@ -58,12 +56,15 @@ describe("guidance in the registry", () => {
 	it("rejects an undeclared collision, naming both packs", () => {
 		const a: ContentPack = { id: "pack-a", guidance: [entry("five", ["5e"])] };
 		const b: ContentPack = { id: "pack-b", guidance: [entry("five", ["5e"])] };
-		assert.throws(() => createRegistry([a, b]), (error: unknown) => {
-			assert.ok(error instanceof DuplicateContentError);
-			assert.match(error.message, /pack-a/);
-			assert.match(error.message, /pack-b/);
-			return true;
-		});
+		assert.throws(
+			() => createRegistry([a, b]),
+			(error: unknown) => {
+				assert.ok(error instanceof DuplicateContentError);
+				assert.match(error.message, /pack-a/);
+				assert.match(error.message, /pack-b/);
+				return true;
+			},
+		);
 	});
 
 	it("rejects a stale override declaration", () => {
@@ -76,9 +77,7 @@ describe("guidance in the registry", () => {
 	});
 
 	it("lists ids sorted", () => {
-		const registry = createRegistry([
-			{ id: "p", guidance: [entry("zeta", ["z"]), entry("alpha", ["a"])] } satisfies ContentPack,
-		]);
+		const registry = createRegistry([{ id: "p", guidance: [entry("zeta", ["z"]), entry("alpha", ["a"])] } satisfies ContentPack]);
 		assert.deepEqual(registry.guidanceIds(), ["alpha", "zeta"]);
 	});
 

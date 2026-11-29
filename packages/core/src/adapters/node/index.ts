@@ -56,9 +56,7 @@ export class NodeStorage implements Storage {
 			// the Storage contract requires that a reader never see a partial value,
 			// and an option to violate the contract is just a footgun.
 			// A unique suffix so two writers cannot collide on the temp file itself.
-			const temp = `${path}.${process.pid.toString(36)}${Date.now().toString(36)}${Math.random()
-				.toString(36)
-				.slice(2, 8)}.tmp`;
+			const temp = `${path}.${process.pid.toString(36)}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.tmp`;
 			try {
 				await writeFile(temp, contents, "utf8");
 				await rename(temp, path);
@@ -142,12 +140,7 @@ function isMissing(error: unknown): boolean {
 	return (error as { code?: string })?.code === "ENOENT";
 }
 
-function wrap(
-	error: unknown,
-	what: string,
-	operation: "read" | "write" | "append" | "exists" | "list" | "remove",
-	key?: string,
-): Error {
+function wrap(error: unknown, what: string, operation: "read" | "write" | "append" | "exists" | "list" | "remove", key?: string): Error {
 	if (error instanceof StorageUnavailableError) {
 		return new StorageUnavailableError(error.message, error, {
 			operation,

@@ -79,7 +79,6 @@ export function isRollEventKind(value: string): value is RollEventKind {
 	return (ROLL_EVENT_KINDS as readonly string[]).includes(value);
 }
 
-
 /**
  * Kinds whose results must not be shown to the player.
  *
@@ -100,7 +99,6 @@ const ID_PATTERN = /^([a-z])-(\d+)([a-z])?$/;
 export function isEventKind(value: string): value is EventKind {
 	return BY_KIND.has(value);
 }
-
 
 export function kindLabel(kind: EventKind): string {
 	return BY_KIND.get(kind)?.label ?? kind;
@@ -239,9 +237,7 @@ export function verifyId(entries: readonly LedgerEntry[], id: string): VerifyRes
 	const parsed = parseId(id);
 	if (!parsed) return { status: "not-an-id" };
 
-	const matches = entries.filter(
-		(entry) => entry.seq === parsed.seq && (entry.writer ?? "") === (parsed.writer ?? ""),
-	);
+	const matches = entries.filter((entry) => entry.seq === parsed.seq && (entry.writer ?? "") === (parsed.writer ?? ""));
 	if (matches.length === 0) {
 		return { status: "missing", seq: parsed.seq, highest: nextSequence(entries) - 1 };
 	}
@@ -252,9 +248,7 @@ export function verifyId(entries: readonly LedgerEntry[], id: string): VerifyRes
 		return {
 			status: "found",
 			entry,
-			note:
-				`cited as ${kindLabel(parsed.kind)} but recorded as ${kindLabel(entry.kind)}; ` +
-				`the real id is ${entry.id}`,
+			note: `cited as ${kindLabel(parsed.kind)} but recorded as ${kindLabel(entry.kind)}; ` + `the real id is ${entry.id}`,
 		};
 	}
 	return { status: "found", entry };
@@ -303,10 +297,7 @@ export function ledgerProblems(entries: readonly LedgerEntry[], badLines: readon
 	}
 	for (const [key, group] of bySeq) {
 		if (group.length > 1) {
-			problems.push(
-				`${group.length} entries share sequence ${key} (${group.map((e) => e.id).join(", ")}); ` +
-					"citations of it are ambiguous",
-			);
+			problems.push(`${group.length} entries share sequence ${key} (${group.map((e) => e.id).join(", ")}); ` + "citations of it are ambiguous");
 		}
 	}
 

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**/*.{js,mjs,cjs,ts,tsx,json,jsonc}",
+      "!!docs/**",
+      "!**/*.generated.ts",
+      "!manual/index.html",
+      "!manual/omp-tern-spike.ts",
+      "!packages/guidance/src/generated.ts",
+      "!packages/setting-greywater/src/resources.generated.ts"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "tab",
+    "lineWidth": 160,
+    "lineEnding": "auto"
+  },
+  "json": {
+    "formatter": {
+      "indentStyle": "space",
+      "indentWidth": 2
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnusedImports": "error"
+      },
+      "suspicious": {
+        "noControlCharactersInRegex": "error"
+      }
+    }
+  },
+  "assist": {
+    "enabled": false
+  }
+}

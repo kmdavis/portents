@@ -8,7 +8,8 @@ import type { Deck } from "@portents/core";
 export const wildMagic = {
 	id: "wild-magic",
 	name: "Wild Magic Deck",
-	description: "Draw when magic goes wrong: a wild sorcerer's surge, a botched ritual, a cursed scroll, or a spell cast in a place where magic is unstable. Effects last a minute unless stated.",
+	description:
+		"Draw when magic goes wrong: a wild sorcerer's surge, a botched ritual, a cursed scroll, or a spell cast in a place where magic is unstable. Effects last a minute unless stated.",
 	provenance: {
 		source: "original writing for Portents",
 		license: "CC0-1.0",

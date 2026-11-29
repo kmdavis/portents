@@ -77,17 +77,13 @@ export class TableError extends Error {
 
 const REFERENCE = /\{\{(table|roll|pick|deck):([^}]+)\}\}/g;
 
-function selectEntry(
-	table: Table,
-	rng: RandomSource,
-): { entry: TableEntry; rolled?: { expression: string; total: number } } {
+function selectEntry(table: Table, rng: RandomSource): { entry: TableEntry; rolled?: { expression: string; total: number } } {
 	if (table.dice) {
 		const total = roll(table.dice, { rng }).total;
 		const entry = table.entries.find((e) => e.range && total >= e.range[0] && total <= e.range[1]);
 		if (!entry) {
 			throw new TableError(
-				`Table ${JSON.stringify(table.id)} has no entry for ${table.dice} = ${total}. ` +
-					"Its ranges do not cover its dice; run tableProblems on it.",
+				`Table ${JSON.stringify(table.id)} has no entry for ${table.dice} = ${total}. ` + "Its ranges do not cover its dice; run tableProblems on it.",
 			);
 		}
 		return { entry, rolled: { expression: table.dice, total } };
@@ -96,14 +92,7 @@ function selectEntry(
 	return { entry: rng.weighted(table.entries, (e) => e.weight ?? 1) };
 }
 
-function interpolate(
-	text: string,
-	rng: RandomSource,
-	registry: ContentRegistry,
-	nested: string[],
-	depth: number,
-	maxDepth: number,
-): string {
+function interpolate(text: string, rng: RandomSource, registry: ContentRegistry, nested: string[], depth: number, maxDepth: number): string {
 	// `depth` counts substitutions already done, so maxDepth is the number of
 	// rounds rather than one more than it.
 	if (depth >= maxDepth) return text;
@@ -128,9 +117,7 @@ function interpolate(
 			}
 			const sub = registry.requireTable(arg);
 			const picked = selectEntry(sub, rng);
-			nested.push(
-				`table ${sub.id}${picked.rolled ? ` ${picked.rolled.expression} = ${picked.rolled.total}` : ""}`,
-			);
+			nested.push(`table ${sub.id}${picked.rolled ? ` ${picked.rolled.expression} = ${picked.rolled.total}` : ""}`);
 			return interpolate(picked.entry.text, rng, registry, nested, depth + 1, maxDepth);
 		} catch (error) {
 			// A broken reference must be visible in the output, not silently dropped:
@@ -209,11 +196,7 @@ export function tableProblems(table: Table): string[] {
 		if (i === 0) continue;
 		const previous = ranges[i - 1][1];
 		if (range[0] === previous + 1) continue;
-		problems.push(
-			range[0] <= previous
-				? `ranges overlap between ${previous} and ${range[0]}`
-				: `gap in ranges between ${previous} and ${range[0]}`,
-		);
+		problems.push(range[0] <= previous ? `ranges overlap between ${previous} and ${range[0]}` : `gap in ranges between ${previous} and ${range[0]}`);
 	}
 
 	// A simple NdX table should cover exactly N to N*X.

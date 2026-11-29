@@ -7,12 +7,7 @@
  */
 
 import type { Provenance } from "../packs/attribution.ts";
-import {
-	type Frontmatter,
-	type FrontmatterValue,
-	parseDocument,
-	stringifyDocument,
-} from "../sheets/frontmatter.ts";
+import { type Frontmatter, type FrontmatterValue, parseDocument, stringifyDocument } from "../sheets/frontmatter.ts";
 
 export const RESOURCE_SCHEMA_VERSION = 1 as const;
 export const MAX_RESOURCE_CHARACTERS = 200_000;
@@ -203,18 +198,7 @@ export function assertResource(resource: ResourceDocument): ResourceDocument {
 	return resource;
 }
 
-const ENVELOPE_KEYS = [
-	"schemaVersion",
-	"id",
-	"settingId",
-	"kind",
-	"name",
-	"aliases",
-	"tags",
-	"links",
-	"audience",
-	"supersedes",
-] as const;
+const ENVELOPE_KEYS = ["schemaVersion", "id", "settingId", "kind", "name", "aliases", "tags", "links", "audience", "supersedes"] as const;
 
 function parsedString(data: Frontmatter, key: string): string | undefined {
 	const value = data[key];
@@ -232,9 +216,7 @@ function parsedStrings(data: Frontmatter, key: string): string[] | undefined {
 /** Parse one campaign or source-package Markdown resource. */
 export function parseResourceDocument(markdown: string): ResourceDocument {
 	if (markdown.length > MAX_RESOURCE_CHARACTERS) {
-		throw new ResourceContractError("Invalid resource file", [
-			`file exceeds ${MAX_RESOURCE_CHARACTERS} characters; split it into smaller topics`,
-		]);
+		throw new ResourceContractError("Invalid resource file", [`file exceeds ${MAX_RESOURCE_CHARACTERS} characters; split it into smaller topics`]);
 	}
 	const parsed = parseDocument(markdown);
 	const metadata: Frontmatter = {};
@@ -294,7 +276,10 @@ export interface ResourceQuery {
 }
 
 function normalized(value: string): string {
-	return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+	return value
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase();
 }
 
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
@@ -361,13 +346,7 @@ export function formatResourceList(records: readonly ResourceRecord[]): string {
 export function formatResourceRecord(record: ResourceRecord): string {
 	const resource = record.resource;
 	const origin = record.origin === "pack" ? `pack ${record.packId}` : `campaign file ${record.path}`;
-	const lines = [
-		`# ${resource.name}`,
-		"",
-		`- **ID:** \`${resource.id}\``,
-		`- **Kind:** ${resource.kind}`,
-		`- **Origin:** ${origin}`,
-	];
+	const lines = [`# ${resource.name}`, "", `- **ID:** \`${resource.id}\``, `- **Kind:** ${resource.kind}`, `- **Origin:** ${origin}`];
 	if (resource.aliases?.length) lines.push(`- **Aliases:** ${resource.aliases.join(", ")}`);
 	if (resource.tags?.length) lines.push(`- **Tags:** ${resource.tags.join(", ")}`);
 	if (resource.links?.length) lines.push(`- **Links:** ${resource.links.map((id) => `\`${id}\``).join(", ")}`);

@@ -217,11 +217,7 @@ const TOKEN_COLOURS: Record<string, string> = {
 };
 
 function escapeXml(text: string): string {
-	return text
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
+	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /** The SVG symbol id for a cell kind. The one place this string is built. */
@@ -296,8 +292,7 @@ export function renderSvg(tile: Tile, opts: SvgOptions = {}): string {
 			const spec = specOf(kind);
 			const paint = { ...theme.tones[spec.tone], ink: theme.ink };
 			return (
-				`<symbol id="${symbolId(kind)}" viewBox="0 0 100 100" data-kind="${kind}" data-label="${escapeXml(spec.label)}">` +
-				`${SHAPES[kind](paint)}</symbol>`
+				`<symbol id="${symbolId(kind)}" viewBox="0 0 100 100" data-kind="${kind}" data-label="${escapeXml(spec.label)}">` + `${SHAPES[kind](paint)}</symbol>`
 			);
 		})
 		.join("");
@@ -333,14 +328,8 @@ export function renderSvg(tile: Tile, opts: SvgOptions = {}): string {
 
 	const gridLines = opts.grid
 		? `<g stroke="${theme.ink}" stroke-width="0.5" opacity="0.18">${[
-				...Array.from(
-					{ length: cols + 1 },
-					(_, i) => `<line x1="${i * cell}" y1="0" x2="${i * cell}" y2="${gridHeight}"/>`,
-				),
-				...Array.from(
-					{ length: rows + 1 },
-					(_, i) => `<line x1="0" y1="${i * cell}" x2="${gridWidth}" y2="${i * cell}"/>`,
-				),
+				...Array.from({ length: cols + 1 }, (_, i) => `<line x1="${i * cell}" y1="0" x2="${i * cell}" y2="${gridHeight}"/>`),
+				...Array.from({ length: rows + 1 }, (_, i) => `<line x1="0" y1="${i * cell}" x2="${gridWidth}" y2="${i * cell}"/>`),
 			].join("")}</g>`
 		: "";
 
@@ -380,9 +369,7 @@ export function renderSvg(tile: Tile, opts: SvgOptions = {}): string {
  * this, and compares against the grid. It is a deliberately dumb scan, not an
  * XML parser, so it cannot accidentally repair malformed output.
  */
-export function readSvgCells(
-	svg: string,
-): Array<{ x: number; y: number; kind: string; href: string; state: string }> {
+export function readSvgCells(svg: string): Array<{ x: number; y: number; kind: string; href: string; state: string }> {
 	const out: Array<{ x: number; y: number; kind: string; href: string; state: string }> = [];
 	const pattern = /<use\s+href="([^"]+)"[^>]*?data-x="(\d+)"\s+data-y="(\d+)"\s+data-kind="([^"]+)"([^>]*)\/>/g;
 	for (const match of svg.matchAll(pattern)) {

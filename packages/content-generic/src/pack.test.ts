@@ -52,7 +52,6 @@ describe("the pack loads", () => {
 			assert.ok(item.provenance?.source, `${item.id} has no provenance.source`);
 		}
 	});
-
 });
 
 // The licence rules now come from @portents/core/testing, so a fork publishing its
@@ -65,14 +64,14 @@ const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.
 
 describe("licence conformance", () => {
 	for (const check of licenceConformanceCases({
-	packageName: "@portents/content-generic",
-	packs: [genericContent],
-	// Original writing only. A third-party licence appearing here should fail:
-	// adapted content belongs in a package that exists to carry it.
-	allow: ["CC0-1.0", "public domain"],
-	declaredLicense: manifest.license,
-	noticeExists: existsSync(noticePath),
-	notice: existsSync(noticePath) ? readFileSync(noticePath, "utf8") : undefined,
+		packageName: "@portents/content-generic",
+		packs: [genericContent],
+		// Original writing only. A third-party licence appearing here should fail:
+		// adapted content belongs in a package that exists to carry it.
+		allow: ["CC0-1.0", "public domain"],
+		declaredLicense: manifest.license,
+		noticeExists: existsSync(noticePath),
+		notice: existsSync(noticePath) ? readFileSync(noticePath, "utf8") : undefined,
 	})) {
 		it(check.name, check.run);
 	}

@@ -247,10 +247,7 @@ export interface RegistryOptions {
  * replacing a generic table is a reviewable line of code while two packs that
  * both happen to define `traps` is still an error.
  */
-export function createRegistry(
-	packs: readonly ContentPack[],
-	options: RegistryOptions = {},
-): ContentRegistry {
+export function createRegistry(packs: readonly ContentPack[], options: RegistryOptions = {}): ContentRegistry {
 	const decks = new Map<string, Deck>();
 	const tables = new Map<string, Table>();
 	const sheets = new Map<string, SheetTemplate>();
@@ -262,12 +259,7 @@ export function createRegistry(
 	const packSnapshot = Object.freeze(packs.map((pack) => Object.freeze({ ...pack })));
 	const applied: AppliedOverride[] = [];
 
-	const store = <T extends { id: string }>(
-		kind: ContentKind,
-		map: Map<string, T>,
-		pack: ContentPack,
-		item: T,
-	) => {
+	const store = <T extends { id: string }>(kind: ContentKind, map: Map<string, T>, pack: ContentPack, item: T) => {
 		const key = `${kind}:${item.id}`;
 		const previous = owners.get(key);
 		if (previous !== undefined) {
@@ -361,9 +353,7 @@ export function createRegistry(
 			return found;
 		},
 		resourceIds: () => [...resources.keys()].sort(),
-		resourcesForSetting: (settingId) => [...resources.values()]
-			.filter((resource) => resource.settingId === settingId)
-			.sort(compareId),
+		resourcesForSetting: (settingId) => [...resources.values()].filter((resource) => resource.settingId === settingId).sort(compareId),
 		imageMap: (id) => imageMaps.get(id),
 		requireImageMap(id) {
 			const found = imageMaps.get(id);
@@ -371,9 +361,7 @@ export function createRegistry(
 			return found;
 		},
 		imageMapIds: () => [...imageMaps.keys()].sort(),
-		imageMapsForSetting: (settingId) => [...imageMaps.values()]
-			.filter((map) => map.settingId === settingId)
-			.sort(compareId),
+		imageMapsForSetting: (settingId) => [...imageMaps.values()].filter((map) => map.settingId === settingId).sort(compareId),
 		ownerOf: (kind, id) => owners.get(`${kind}:${id}`),
 		sheetIds: () => [...sheets.keys()].sort(),
 		// Later packs are checked first, so a system template beats the generic one.

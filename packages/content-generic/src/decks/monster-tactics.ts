@@ -8,7 +8,8 @@ import type { Deck } from "@portents/core";
 export const monsterTactics = {
 	id: "monster-tactics",
 	name: "Monster Tactics Deck",
-	description: "Draw at the start of a fight to decide how the enemy actually behaves. Stops every combat being 'they walk up and attack'. Draw again if the fight turns and the enemy has a reason to change plan.",
+	description:
+		"Draw at the start of a fight to decide how the enemy actually behaves. Stops every combat being 'they walk up and attack'. Draw again if the fight turns and the enemy has a reason to change plan.",
 	provenance: {
 		source: "original writing for Portents",
 		license: "CC0-1.0",

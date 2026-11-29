@@ -60,7 +60,10 @@ function targetSize(source: Dimensions, options: RasterOptions): Dimensions {
 	return { width: Math.round(source.width * scale), height: Math.round(source.height * scale) };
 }
 
-function makeCanvas(width: number, height: number): {
+function makeCanvas(
+	width: number,
+	height: number,
+): {
 	canvas: OffscreenCanvas | HTMLCanvasElement;
 	context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 } {
@@ -73,10 +76,7 @@ function makeCanvas(width: number, height: number): {
 	}
 	const doc = (globalThis as { document?: Document }).document;
 	if (!doc) {
-		throw new Error(
-			"No canvas available. svgToPng needs a browser context; in Node, rasterise the SVG with a " +
-				"library such as @resvg/resvg-js instead.",
-		);
+		throw new Error("No canvas available. svgToPng needs a browser context; in Node, rasterise the SVG with a " + "library such as @resvg/resvg-js instead.");
 	}
 	const canvas = doc.createElement("canvas");
 	canvas.width = width;
@@ -139,11 +139,7 @@ export async function svgToPngBlob(svg: string, options: RasterOptions = {}): Pr
 		return canvas.convertToBlob({ type, quality: options.quality });
 	}
 	return new Promise<Blob>((resolve, reject) => {
-		(canvas as HTMLCanvasElement).toBlob(
-			(blob) => (blob ? resolve(blob) : reject(new Error("Canvas produced no blob"))),
-			type,
-			options.quality,
-		);
+		(canvas as HTMLCanvasElement).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Canvas produced no blob"))), type, options.quality);
 	});
 }
 

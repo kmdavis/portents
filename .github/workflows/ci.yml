@@ -21,6 +21,8 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - name: Check formatting and lint
+        run: pnpm check:quality
       - name: Check generated guidance is current
         run: node scripts/build-guidance.mjs --check
 

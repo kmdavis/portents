@@ -87,10 +87,7 @@ export interface CitationProblem {
  *   reported as a caution rather than an error, but it is exactly the shape of a
  *   fabricated resolution and the player deserves to see it.
  */
-export function checkCitations(
-	prose: string,
-	options: { readonly thisTurn: readonly string[]; readonly known: readonly string[] },
-): CitationProblem[] {
+export function checkCitations(prose: string, options: { readonly thisTurn: readonly string[]; readonly known: readonly string[] }): CitationProblem[] {
 	const thisTurn = new Set(options.thisTurn);
 	const known = new Set(options.known);
 	const problems: CitationProblem[] = [];
@@ -113,14 +110,10 @@ export function describeCitations(problems: readonly CitationProblem[]): string 
 
 	const lines: string[] = [];
 	if (unknown.length > 0) {
-		lines.push(
-			`Cited ${unknown.join(", ")}, which is not in the ledger. That number was not rolled — ask the GM to roll it.`,
-		);
+		lines.push(`Cited ${unknown.join(", ")}, which is not in the ledger. That number was not rolled — ask the GM to roll it.`);
 	}
 	if (stale.length > 0) {
-		lines.push(
-			`Cited ${stale.join(", ")}, which is real but was not rolled this turn. If the GM is reporting it as a new result, it is not one.`,
-		);
+		lines.push(`Cited ${stale.join(", ")}, which is real but was not rolled this turn. If the GM is reporting it as a new result, it is not one.`);
 	}
 	return lines.join("\n");
 }

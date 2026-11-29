@@ -17,22 +17,9 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CELL_SPECS, type CellKind, glyphOf, knownGlyphs, legendFor, specOf, specOfGlyph } from "./cells.ts";
+import { CELL_SPECS, type CellKind, glyphOf, knownGlyphs, legendFor, specOfGlyph } from "./cells.ts";
 import { readSvgCells, readSvgSymbols, renderSvg, slateTheme, symbolId } from "./svg.ts";
-import {
-	census,
-	edgesOf,
-	exitsOf,
-	kindsIn,
-	legendOf,
-	MAX_TILE_SIZE,
-	parseTile,
-	parseTileSet,
-	renderAscii,
-	type Tile,
-	TileParseError,
-	type TileSource,
-} from "./tile.ts";
+import { census, edgesOf, exitsOf, MAX_TILE_SIZE, parseTile, parseTileSet, renderAscii, type Tile, TileParseError, type TileSource } from "./tile.ts";
 
 /**
  * Fixtures authored here rather than imported from @portents/content: the engine
@@ -64,7 +51,6 @@ const FIXTURES: readonly TileSource[] = [
 ];
 
 const tiles = parseTileSet(FIXTURES);
-
 
 describe("cell registry", () => {
 	it("maps glyphs to kinds bijectively", () => {
@@ -104,10 +90,7 @@ describe("cell registry", () => {
 		for (const entry of legend) {
 			assert.ok(specOfGlyph(entry.glyph), `legend mentions unparseable ${JSON.stringify(entry.glyph)}`);
 		}
-		assert.ok(
-			!legend.some((entry) => entry.glyph === " "),
-			"void should not appear in a legend",
-		);
+		assert.ok(!legend.some((entry) => entry.glyph === " "), "void should not appear in a legend");
 	});
 });
 
@@ -160,10 +143,7 @@ describe("parseTile", () => {
 	it("rejects an empty or oversized tile", () => {
 		assert.throws(() => parseTile({ id: "t", name: "T", art: [] }), /art is empty/);
 		assert.throws(() => parseTile({ id: "t", name: "T", art: ["   "] }), /art is empty/);
-		assert.throws(
-			() => parseTile({ id: "t", name: "T", art: ["#".repeat(MAX_TILE_SIZE + 1)] }),
-			/larger than the 64 limit/,
-		);
+		assert.throws(() => parseTile({ id: "t", name: "T", art: ["#".repeat(MAX_TILE_SIZE + 1)] }), /larger than the 64 limit/);
 	});
 
 	it("requires an id and a name", () => {
@@ -211,9 +191,7 @@ describe("ASCII projection", () => {
 		for (const source of FIXTURES) {
 			const tile = parseTile(source);
 			const rendered = renderAscii(tile).split("\n");
-			const authored = source.art.filter(
-				(row, i, all) => !((i === 0 || i === all.length - 1) && row.trim() === ""),
-			);
+			const authored = source.art.filter((row, i, all) => !((i === 0 || i === all.length - 1) && row.trim() === ""));
 			assert.equal(rendered.length, authored.length, `${source.id} changed row count`);
 			for (const [i, row] of authored.entries()) {
 				assert.ok(
@@ -244,18 +222,10 @@ describe("SVG projection", () => {
 
 			assert.equal(drawn.length, expected.length, `${tile.id}: drew ${drawn.length} cells, grid has ${expected.length}`);
 			for (const [i, cell] of expected.entries()) {
-				assert.deepEqual(
-					{ x: drawn[i].x, y: drawn[i].y, kind: drawn[i].kind },
-					cell,
-					`${tile.id}: cell ${i} disagrees with the grid`,
-				);
+				assert.deepEqual({ x: drawn[i].x, y: drawn[i].y, kind: drawn[i].kind }, cell, `${tile.id}: cell ${i} disagrees with the grid`);
 				// The symbol actually referenced is derived from the kind, so this
 				// checks the visual choice and not merely a label claiming one.
-				assert.equal(
-					drawn[i].href,
-					`#${symbolId(cell.kind)}`,
-					`${tile.id}: cell (${cell.x},${cell.y}) is a ${cell.kind} but draws ${drawn[i].href}`,
-				);
+				assert.equal(drawn[i].href, `#${symbolId(cell.kind)}`, `${tile.id}: cell (${cell.x},${cell.y}) is a ${cell.kind} but draws ${drawn[i].href}`);
 			}
 		}
 	});
@@ -276,11 +246,7 @@ describe("SVG projection", () => {
 			for (const id of referenced) {
 				assert.ok(defined.has(id), `${tile.id} references undefined symbol ${id}`);
 			}
-			assert.deepEqual(
-				[...defined].sort(),
-				[...referenced].sort(),
-				`${tile.id} defines symbols it does not use`,
-			);
+			assert.deepEqual([...defined].sort(), [...referenced].sort(), `${tile.id} defines symbols it does not use`);
 		}
 	});
 
@@ -292,9 +258,7 @@ describe("SVG projection", () => {
 				.split("\n")
 				.map((row) => [...row].map((glyph) => specOfGlyph(glyph)!.kind));
 
-			const fromSvg: CellKind[][] = Array.from({ length: tile.height }, () =>
-				Array.from({ length: tile.width }, (): CellKind => "void"),
-			);
+			const fromSvg: CellKind[][] = Array.from({ length: tile.height }, () => Array.from({ length: tile.width }, (): CellKind => "void"));
 			for (const cell of readSvgCells(renderSvg(tile))) {
 				fromSvg[cell.y][cell.x] = cell.kind as CellKind;
 			}
@@ -388,13 +352,7 @@ describe("a tile authored by hand", () => {
 		name: "Example",
 		tags: ["room"],
 		note: "Used in the README, so it must keep working.",
-		art: [
-			"#####+#####",
-			"#.O.....O.#",
-			"+.........+",
-			"#....T....#",
-			"#####+#####",
-		],
+		art: ["#####+#####", "#.O.....O.#", "+.........+", "#....T....#", "#####+#####"],
 	});
 
 	it("parses to the shape the art describes", () => {

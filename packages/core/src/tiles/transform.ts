@@ -37,9 +37,7 @@ export function rotateTile(tile: Tile, turns: number): Tile {
 	const newWidth = quarter % 2 === 1 ? height : width;
 	const newHeight = quarter % 2 === 1 ? width : height;
 
-	const cells: CellKind[][] = Array.from({ length: newHeight }, () =>
-		Array.from({ length: newWidth }, (): CellKind => "void"),
-	);
+	const cells: CellKind[][] = Array.from({ length: newHeight }, () => Array.from({ length: newWidth }, (): CellKind => "void"));
 
 	for (let y = 0; y < height; y++) {
 		for (let x = 0; x < width; x++) {
@@ -60,13 +58,7 @@ export function rotateTile(tile: Tile, turns: number): Tile {
 }
 
 /** Where `(x, y)` lands after `turns` clockwise quarter turns of a `width × height` grid. */
-export function rotatePoint(
-	x: number,
-	y: number,
-	width: number,
-	height: number,
-	turns: number,
-): { x: number; y: number } {
+export function rotatePoint(x: number, y: number, width: number, height: number, turns: number): { x: number; y: number } {
 	switch (normaliseTurns(turns)) {
 		case 0:
 			return { x, y };

@@ -73,10 +73,7 @@ const VALID_KEY = /^[A-Za-z_][A-Za-z0-9_ -]*$/;
 
 function assertValidKey(key: string, where: string): void {
 	if (!VALID_KEY.test(key) || key !== key.trim()) {
-		throw new FrontmatterError(
-			`invalid ${where} ${JSON.stringify(key)}; use letters, digits, spaces, _ and -, ` +
-				"and no leading or trailing space",
-		);
+		throw new FrontmatterError(`invalid ${where} ${JSON.stringify(key)}; use letters, digits, spaces, _ and -, ` + "and no leading or trailing space");
 	}
 }
 
@@ -209,10 +206,7 @@ export function parseDocument(text: string): MarkdownDocument {
 			// "key: value" would silently mean something different from what the
 			// author wrote, so refuse it and say how to write it literally.
 			if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:(\s|$)/.test(item)) {
-				throw new FrontmatterError(
-					"lists of maps are not supported; quote the item if the colon is part of the text",
-					lineNumber,
-				);
+				throw new FrontmatterError("lists of maps are not supported; quote the item if the colon is part of the text", lineNumber);
 			}
 			currentList ??= [];
 			currentList.push(parseScalar(item, lineNumber));
@@ -225,10 +219,7 @@ export function parseDocument(text: string): MarkdownDocument {
 			if (currentList) throw new FrontmatterError("cannot mix an indented map into a list", lineNumber);
 			if (indentOfBlock === undefined) indentOfBlock = indented[1];
 			else if (indented[1] !== indentOfBlock) {
-				throw new FrontmatterError(
-					"inconsistent indentation, or nesting deeper than one level, which is not supported",
-					lineNumber,
-				);
+				throw new FrontmatterError("inconsistent indentation, or nesting deeper than one level, which is not supported", lineNumber);
 			}
 			currentMap ??= {};
 			const nestedValue = indented[3].trim();

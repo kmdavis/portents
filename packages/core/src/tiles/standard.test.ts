@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	assertStandardTile,
-	connectorPositions,
-	edgeCentre,
-	isStandardTile,
-	STANDARD_TILE_SIZE,
-	standardEdges,
-	standardTileProblems,
-} from "./standard.ts";
+import { assertStandardTile, connectorPositions, edgeCentre, isStandardTile, STANDARD_TILE_SIZE, standardEdges, standardTileProblems } from "./standard.ts";
 import { parseTile } from "./tile.ts";
 
 const conforming = parseTile({
@@ -82,8 +74,14 @@ describe("standardTileProblems", () => {
 		});
 		// Row 5 is all floor, so its two boundary cells leak.
 		const problems = standardTileProblems(leaky);
-		assert.ok(problems.some((p) => /floor at \(0,5\) on the west edge/.test(p)), problems.join("; "));
-		assert.ok(problems.some((p) => /floor at \(6,5\) on the east edge/.test(p)), problems.join("; "));
+		assert.ok(
+			problems.some((p) => /floor at \(0,5\) on the west edge/.test(p)),
+			problems.join("; "),
+		);
+		assert.ok(
+			problems.some((p) => /floor at \(6,5\) on the east edge/.test(p)),
+			problems.join("; "),
+		);
 	});
 
 	it("rejects a connector in a corner, which can never line up", () => {
@@ -93,7 +91,10 @@ describe("standardTileProblems", () => {
 			art: ["+##+###", "#.....#", "#.....#", "+.....+", "#.....#", "#.....#", "###+###"],
 		});
 		const problems = standardTileProblems(corner);
-		assert.ok(problems.some((p) => /connector in the corner at \(0,0\)/.test(p)), problems.join("; "));
+		assert.ok(
+			problems.some((p) => /connector in the corner at \(0,0\)/.test(p)),
+			problems.join("; "),
+		);
 	});
 
 	it("rejects a sealed tile that can never be placed", () => {

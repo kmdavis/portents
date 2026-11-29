@@ -16,9 +16,7 @@ const map = (overrides: Partial<SettingImageMap> = {}): SettingImageMap => ({
 		height: 900,
 		alt: "The Greywater river running east through five named settlements.",
 	},
-	pins: [
-		{ id: "riverside-shrine", x: 0.25, y: 0.75, label: "Old Riverside Shrine", resourceId: "portents/greywater/place/riverside-shrine" },
-	],
+	pins: [{ id: "riverside-shrine", x: 0.25, y: 0.75, label: "Old Riverside Shrine", resourceId: "portents/greywater/place/riverside-shrine" }],
 	...overrides,
 });
 
@@ -39,13 +37,13 @@ describe("raster setting maps", () => {
 
 	it("rejects vector and mismatched image types", () => {
 		assert.ok(
-			settingImageMapProblems(map({ asset: { ...map().asset, key: "maps/world.svg", mimeType: "image/svg+xml" as "image/png" } })).some(
-				(problem) => problem.includes("mimeType"),
+			settingImageMapProblems(map({ asset: { ...map().asset, key: "maps/world.svg", mimeType: "image/svg+xml" as "image/png" } })).some((problem) =>
+				problem.includes("mimeType"),
 			),
 		);
 		assert.ok(
-			settingImageMapProblems(map({ asset: { ...map().asset, key: "maps/world.png", mimeType: "image/webp" } })).some(
-				(problem) => problem.includes("extension"),
+			settingImageMapProblems(map({ asset: { ...map().asset, key: "maps/world.png", mimeType: "image/webp" } })).some((problem) =>
+				problem.includes("extension"),
 			),
 		);
 	});
@@ -68,29 +66,31 @@ describe("raster setting maps", () => {
 
 	it("pins include both image edges", () => {
 		assert.deepEqual(
-			settingImageMapProblems(
-				map({ pins: [{ id: "corners", x: 0, y: 1, label: "At the edge", resourceId: "portents/greywater/place/edge" }] }),
-			),
+			settingImageMapProblems(map({ pins: [{ id: "corners", x: 0, y: 1, label: "At the edge", resourceId: "portents/greywater/place/edge" }] })),
 			[],
 		);
 	});
 
 	it("rejects out-of-bounds and non-finite pins", () => {
 		const problems = settingImageMapProblems(
-			map({ pins: [
-				{ id: "left", x: -0.01, y: 0.5, label: "Left" },
-				{ id: "right", x: 1.01, y: Number.NaN, label: "Right" },
-			] }),
+			map({
+				pins: [
+					{ id: "left", x: -0.01, y: 0.5, label: "Left" },
+					{ id: "right", x: 1.01, y: Number.NaN, label: "Right" },
+				],
+			}),
 		);
 		assert.equal(problems.filter((problem) => /between 0 and 1/.test(problem)).length, 3);
 	});
 
 	it("rejects duplicate pin ids and malformed resource targets", () => {
 		const problems = settingImageMapProblems(
-			map({ pins: [
-				{ id: "shrine", x: 0.2, y: 0.2, label: "Shrine" },
-				{ id: "shrine", x: 0.4, y: 0.4, label: "Other", resourceId: "bad" },
-			] }),
+			map({
+				pins: [
+					{ id: "shrine", x: 0.2, y: 0.2, label: "Shrine" },
+					{ id: "shrine", x: 0.4, y: 0.4, label: "Other", resourceId: "bad" },
+				],
+			}),
 		);
 		assert.ok(problems.some((problem) => problem.includes("duplicate pin")));
 		assert.ok(problems.some((problem) => problem.includes("resourceId")));
@@ -104,9 +104,6 @@ describe("raster setting maps", () => {
 	});
 
 	it("throws every problem together", () => {
-		assert.throws(
-			() => assertSettingImageMap(map({ name: "", scope: "", asset: { ...map().asset, alt: "" } })),
-			/name must[\s\S]*scope must[\s\S]*alt text/,
-		);
+		assert.throws(() => assertSettingImageMap(map({ name: "", scope: "", asset: { ...map().asset, alt: "" } })), /name must[\s\S]*scope must[\s\S]*alt text/);
 	});
 });

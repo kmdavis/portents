@@ -68,9 +68,7 @@ export class TileParseError extends Error {
 function describeGlyph(glyph: string): string {
 	const code = glyph.codePointAt(0) ?? 0;
 	const printable = code >= 0x20 && code <= 0x7e;
-	return printable
-		? JSON.stringify(glyph)
-		: `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+	return printable ? JSON.stringify(glyph) : `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
 /** Parse authored art into a grid. Throws {@link TileParseError} on anything ambiguous. */
@@ -101,8 +99,7 @@ export function parseTile(source: TileSource): Tile {
 			if (!spec) {
 				throw new TileParseError(
 					id,
-					`unknown character ${describeGlyph(glyph)} at row ${y + 1}, column ${x + 1}. ` +
-						`Valid characters: ${knownGlyphs().map(describeGlyph).join(" ")}`,
+					`unknown character ${describeGlyph(glyph)} at row ${y + 1}, column ${x + 1}. ` + `Valid characters: ${knownGlyphs().map(describeGlyph).join(" ")}`,
 				);
 			}
 			line.push(spec.kind);

@@ -47,7 +47,7 @@ function scriptedRng(faces) {
 		int: (min, max) => {
 			const value = next();
 			const span = max - min + 1;
-			return min + (((value - min) % span) + span) % span;
+			return min + ((((value - min) % span) + span) % span);
 		},
 		float: () => (next() % 100) / 100,
 	};

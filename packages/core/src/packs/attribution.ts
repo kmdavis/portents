@@ -150,18 +150,14 @@ export function provenanceProblems(id: string, provenance: Provenance | undefine
 		}
 		if (attribution) {
 			problems.push(
-				`${id} is UNLICENSED and carries an attribution block; attribution does not create a right to ` +
-					"redistribute, and the block implies one exists",
+				`${id} is UNLICENSED and carries an attribution block; attribution does not create a right to ` + "redistribute, and the block implies one exists",
 			);
 		}
 		return problems;
 	}
 
 	if (license === "CC0-1.0" && !/original writing/i.test(provenance.source)) {
-		problems.push(
-			`${id} claims CC0 but its source does not claim authorship; CC0 is a dedication you can only make ` +
-				"for work that is yours",
-		);
+		problems.push(`${id} claims CC0 but its source does not claim authorship; CC0 is a dedication you can only make ` + "for work that is yours");
 	}
 
 	if (license && requiresAttribution(license)) {
@@ -177,15 +173,11 @@ export function provenanceProblems(id: string, provenance: Provenance | undefine
 			problems.push(`${id} declares ${license} but its attribution says ${attribution.license}`);
 		}
 		if (attribution.modified && !attribution.modificationNote?.trim()) {
-			problems.push(
-				`${id} is marked as modified but does not say how (§3(a)(1)(B) requires indicating the ` +
-					"modification, not merely that one happened)",
-			);
+			problems.push(`${id} is marked as modified but does not say how (§3(a)(1)(B) requires indicating the ` + "modification, not merely that one happened)");
 		}
 		if (!attribution.sourceUrl?.trim()) {
 			problems.push(
-				`${id} attribution has no source URI; §3(a)(1)(A)(v) requires one where reasonably practicable, ` +
-					"and for a document published on the web it is",
+				`${id} attribution has no source URI; §3(a)(1)(A)(v) requires one where reasonably practicable, ` + "and for a document published on the web it is",
 			);
 		}
 	}
@@ -213,11 +205,7 @@ export function renderAttribution(attribution: Attribution): string {
 	if (attribution.copyright) lines.push(`- **Copyright:** ${attribution.copyright}`);
 	lines.push(`- **Licence:** [${attribution.license}](${attribution.licenseUrl})`);
 	if (attribution.sourceUrl) lines.push(`- **Source:** ${attribution.sourceUrl}`);
-	lines.push(
-		attribution.modified
-			? `- **Modified:** yes — ${attribution.modificationNote}`
-			: "- **Modified:** no",
-	);
+	lines.push(attribution.modified ? `- **Modified:** yes — ${attribution.modificationNote}` : "- **Modified:** no");
 	for (const prior of attribution.priorModifications ?? []) {
 		lines.push(`- **Previously modified:** ${prior}`);
 	}
@@ -237,15 +225,10 @@ export interface AttributedItem {
  * original work ships no notice rather than an empty one claiming compliance
  * with nothing.
  */
-export function renderNotice(
-	packageName: string,
-	items: readonly AttributedItem[],
-): string | undefined {
+export function renderNotice(packageName: string, items: readonly AttributedItem[]): string | undefined {
 	// Non-distributable content is never listed: a NOTICE is a document you ship,
 	// and this content is not shipped. A package containing it is private.
-	const attributed = items.filter(
-		(item) => item.provenance?.attribution && isDistributable(item.provenance.license ?? ""),
-	);
+	const attributed = items.filter((item) => item.provenance?.attribution && isDistributable(item.provenance.license ?? ""));
 	if (attributed.length === 0) return undefined;
 
 	// One entry per distinct work, not per table: five tables adapted from one
@@ -271,9 +254,20 @@ export function renderNotice(
 		"",
 	];
 	for (const { attribution, ids } of byWork.values()) {
-		lines.push(renderAttribution(attribution), "", `Applies to: ${ids.sort().map((id) => `\`${id}\``).join(", ")}`, "");
+		lines.push(
+			renderAttribution(attribution),
+			"",
+			`Applies to: ${ids
+				.sort()
+				.map((id) => `\`${id}\``)
+				.join(", ")}`,
+			"",
+		);
 	}
-	return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
+	return `${lines
+		.join("\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.trimEnd()}\n`;
 }
 
 /**

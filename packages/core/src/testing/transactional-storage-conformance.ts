@@ -21,11 +21,7 @@ function equal(actual: unknown, expected: unknown, message: string): void {
 	}
 }
 
-async function rejectsWith<T extends Error>(
-	run: () => Promise<unknown>,
-	ErrorType: new (...args: never[]) => T,
-	message: string,
-): Promise<T> {
+async function rejectsWith<T extends Error>(run: () => Promise<unknown>, ErrorType: new (...args: never[]) => T, message: string): Promise<T> {
 	try {
 		await run();
 	} catch (error) {
@@ -35,15 +31,12 @@ async function rejectsWith<T extends Error>(
 	throw new Error(`Transactional storage contract: ${message}; operation did not reject`);
 }
 
-
 /**
  * Runner-agnostic transaction and campaign-command conformance scenarios.
  * Adapters supply an empty store for each case; durable adapters should also
  * exercise process restart and filesystem/database crash faults in their tests.
  */
-export function transactionalStorageConformanceCases(
-	factory: TransactionalStorageFactory,
-): ConformanceCase[] {
+export function transactionalStorageConformanceCases(factory: TransactionalStorageFactory): ConformanceCase[] {
 	const fresh = (run: (storage: TransactionalStorage) => Promise<void>) => async () => run(await factory());
 	return [
 		{
@@ -51,16 +44,16 @@ export function transactionalStorageConformanceCases(
 			run: fresh(async (storage) => {
 				await storage.transaction(async (transaction) => {
 					await transaction.write("campaigns/test/campaign.md", "revision: 1\n");
-					await transaction.append("campaigns/test/rolls.jsonl", "{\"id\":\"h-1\"}\n");
-					await transaction.write("campaigns/test/piles.json", "{\"deck\":[1]}");
-					await transaction.write("campaigns/test/counters.json", "{\"draws\":1}");
+					await transaction.append("campaigns/test/rolls.jsonl", '{"id":"h-1"}\n');
+					await transaction.write("campaigns/test/piles.json", '{"deck":[1]}');
+					await transaction.write("campaigns/test/counters.json", '{"draws":1}');
 					await transaction.write("campaigns/test/pending.json", "null");
 				});
 				await storage.transaction(async (transaction) => {
 					equal(await transaction.read("campaigns/test/campaign.md"), "revision: 1\n", "campaign write missing after commit");
-					equal(await transaction.read("campaigns/test/rolls.jsonl"), "{\"id\":\"h-1\"}\n", "ledger append missing after commit");
-					equal(await transaction.read("campaigns/test/piles.json"), "{\"deck\":[1]}", "pile write missing after commit");
-					equal(await transaction.read("campaigns/test/counters.json"), "{\"draws\":1}", "counter write missing after commit");
+					equal(await transaction.read("campaigns/test/rolls.jsonl"), '{"id":"h-1"}\n', "ledger append missing after commit");
+					equal(await transaction.read("campaigns/test/piles.json"), '{"deck":[1]}', "pile write missing after commit");
+					equal(await transaction.read("campaigns/test/counters.json"), '{"draws":1}', "counter write missing after commit");
 					equal(await transaction.read("campaigns/test/pending.json"), "null", "pending write missing after commit");
 				});
 			}),
@@ -73,12 +66,13 @@ export function transactionalStorageConformanceCases(
 					await transaction.write("campaigns/test/rolls.jsonl", "existing\n");
 				});
 				await rejectsWith(
-					() => storage.transaction(async (transaction) => {
-						await transaction.write("campaigns/test/campaign.md", "after");
-						await transaction.append("campaigns/test/rolls.jsonl", "uncommitted\n");
-						await transaction.write("campaigns/test/piles.json", "uncommitted");
-						throw new Error("simulated failure before commit");
-					}),
+					() =>
+						storage.transaction(async (transaction) => {
+							await transaction.write("campaigns/test/campaign.md", "after");
+							await transaction.append("campaigns/test/rolls.jsonl", "uncommitted\n");
+							await transaction.write("campaigns/test/piles.json", "uncommitted");
+							throw new Error("simulated failure before commit");
+						}),
 					Error,
 					"failed callback must reject",
 				);
@@ -92,19 +86,20 @@ export function transactionalStorageConformanceCases(
 		{
 			name: "concurrent commands at one revision commit at most one action",
 			run: fresh(async (storage) => {
-				const command = (idempotencyKey: string, requestFingerprint: string) => executeCampaignCommand(storage, {
-					campaignRoot: "campaigns/shared",
-					principalId: "alice",
-					expectedRevision: 0,
-					idempotencyKey,
-					requestFingerprint,
-					authorize: async () => {},
-					execute: async (transaction) => {
-						await transaction.write("campaigns/shared/campaign.md", idempotencyKey);
-						await transaction.append("campaigns/shared/rolls.jsonl", `${idempotencyKey}\n`);
-						return { command: idempotencyKey };
-					},
-				});
+				const command = (idempotencyKey: string, requestFingerprint: string) =>
+					executeCampaignCommand(storage, {
+						campaignRoot: "campaigns/shared",
+						principalId: "alice",
+						expectedRevision: 0,
+						idempotencyKey,
+						requestFingerprint,
+						authorize: async () => {},
+						execute: async (transaction) => {
+							await transaction.write("campaigns/shared/campaign.md", idempotencyKey);
+							await transaction.append("campaigns/shared/rolls.jsonl", `${idempotencyKey}\n`);
+							return { command: idempotencyKey };
+						},
+					});
 				const results = await Promise.allSettled([command("request-a", "payload-a"), command("request-b", "payload-b")]);
 				assert(results.filter((result) => result.status === "fulfilled").length === 1, "exactly one competing command should commit");
 				const failure = results.find((result) => result.status === "rejected");
@@ -132,10 +127,7 @@ export function transactionalStorageConformanceCases(
 						return { ledgerId: "one" };
 					},
 				};
-				const [first, second] = await Promise.all([
-					executeCampaignCommand(storage, input),
-					executeCampaignCommand(storage, input),
-				]);
+				const [first, second] = await Promise.all([executeCampaignCommand(storage, input), executeCampaignCommand(storage, input)]);
 				equal(executions, 1, "overlapping identical commands must execute once");
 				equal(first.result, second.result, "identical requests must return equal results");
 				equal(first.revision, second.revision, "identical requests must return equal revisions");
@@ -143,23 +135,21 @@ export function transactionalStorageConformanceCases(
 
 				const conflictStorage = await factory();
 				let conflictingExecutions = 0;
-				const conflictingCommand = (requestFingerprint: string) => executeCampaignCommand(conflictStorage, {
-					campaignRoot: "campaigns/concurrent-conflict",
-					principalId: "alice",
-					expectedRevision: 0,
-					idempotencyKey: "same-key",
-					requestFingerprint,
-					authorize: async () => {},
-					execute: async (transaction) => {
-						conflictingExecutions++;
-						await transaction.append("campaigns/concurrent-conflict/rolls.jsonl", `${requestFingerprint}\n`);
-						return { requestFingerprint };
-					},
-				});
-				const conflicts = await Promise.allSettled([
-					conflictingCommand("payload-a"),
-					conflictingCommand("payload-b"),
-				]);
+				const conflictingCommand = (requestFingerprint: string) =>
+					executeCampaignCommand(conflictStorage, {
+						campaignRoot: "campaigns/concurrent-conflict",
+						principalId: "alice",
+						expectedRevision: 0,
+						idempotencyKey: "same-key",
+						requestFingerprint,
+						authorize: async () => {},
+						execute: async (transaction) => {
+							conflictingExecutions++;
+							await transaction.append("campaigns/concurrent-conflict/rolls.jsonl", `${requestFingerprint}\n`);
+							return { requestFingerprint };
+						},
+					});
+				const conflicts = await Promise.allSettled([conflictingCommand("payload-a"), conflictingCommand("payload-b")]);
 				assert(conflicts.filter((result) => result.status === "fulfilled").length === 1, "one conflicting request must commit");
 				const conflict = conflicts.find((result) => result.status === "rejected");
 				assert(conflict?.status === "rejected" && conflict.reason instanceof IdempotencyConflictError, "same-key loser must report idempotency conflict");
@@ -171,27 +161,28 @@ export function transactionalStorageConformanceCases(
 			run: fresh(async (storage) => {
 				await storage.transaction((transaction) => transaction.write("campaigns/auth/owner", "alice"));
 				let executions = 0;
-				const command = (idempotencyKey: string, expectedRevision: number) => executeCampaignCommand(storage, {
-					campaignRoot: "campaigns/auth",
-					principalId: "alice",
-					expectedRevision,
-					idempotencyKey,
-					requestFingerprint: "same-command",
-					authorize: async (transaction) => {
-						assert(
-							!("write" in transaction) && !("append" in transaction) && !("remove" in transaction),
-							"authorization view must not expose mutating methods at runtime",
-						);
-						if (await transaction.read("campaigns/auth/owner") !== "alice") {
-							throw new Error("campaign access denied");
-						}
-					},
-					execute: async (transaction) => {
-						executions++;
-						await transaction.write(`campaigns/auth/actions/${idempotencyKey}`, "committed");
-						return { idempotencyKey };
-					},
-				});
+				const command = (idempotencyKey: string, expectedRevision: number) =>
+					executeCampaignCommand(storage, {
+						campaignRoot: "campaigns/auth",
+						principalId: "alice",
+						expectedRevision,
+						idempotencyKey,
+						requestFingerprint: "same-command",
+						authorize: async (transaction) => {
+							assert(
+								!("write" in transaction) && !("append" in transaction) && !("remove" in transaction),
+								"authorization view must not expose mutating methods at runtime",
+							);
+							if ((await transaction.read("campaigns/auth/owner")) !== "alice") {
+								throw new Error("campaign access denied");
+							}
+						},
+						execute: async (transaction) => {
+							executions++;
+							await transaction.write(`campaigns/auth/actions/${idempotencyKey}`, "committed");
+							return { idempotencyKey };
+						},
+					});
 				await command("original", 0);
 				await storage.transaction((transaction) => transaction.write("campaigns/auth/owner", "bob"));
 				await rejectsWith(() => command("original", 0), Error, "revoked owner must not receive a replay result");
@@ -212,18 +203,19 @@ export function transactionalStorageConformanceCases(
 				];
 				for (const [key, violateScope] of violations) {
 					await rejectsWith(
-						() => executeCampaignCommand(storage, {
-							campaignRoot: "campaigns/scoped",
-							principalId: "alice",
-							expectedRevision: 0,
-							idempotencyKey: key,
-							requestFingerprint: key,
-							authorize: async () => {},
-							execute: async (transaction) => {
-								await violateScope(transaction);
-								return true;
-							},
-						}),
+						() =>
+							executeCampaignCommand(storage, {
+								campaignRoot: "campaigns/scoped",
+								principalId: "alice",
+								expectedRevision: 0,
+								idempotencyKey: key,
+								requestFingerprint: key,
+								authorize: async () => {},
+								execute: async (transaction) => {
+									await violateScope(transaction);
+									return true;
+								},
+							}),
 						TypeError,
 						`${key} must be rejected by the campaign scope`,
 					);
@@ -243,9 +235,13 @@ export function transactionalStorageConformanceCases(
 					await transaction.write(secondKey, "old-second");
 				});
 				let writerStarted!: () => void;
-				const started = new Promise<void>((resolve) => { writerStarted = resolve; });
+				const started = new Promise<void>((resolve) => {
+					writerStarted = resolve;
+				});
 				let resumeWriter!: () => void;
-				const gate = new Promise<void>((resolve) => { resumeWriter = resolve; });
+				const gate = new Promise<void>((resolve) => {
+					resumeWriter = resolve;
+				});
 				const writer = storage.transaction(async (transaction) => {
 					await transaction.write(firstKey, "new-first");
 					writerStarted();
@@ -261,8 +257,7 @@ export function transactionalStorageConformanceCases(
 				await writer;
 				const observed = await reader;
 				assert(
-					(observed.first === "old-first" && observed.second === "old-second") ||
-					(observed.first === "new-first" && observed.second === "new-second"),
+					(observed.first === "old-first" && observed.second === "old-second") || (observed.first === "new-first" && observed.second === "new-second"),
 					"reader must see the complete pre-commit or committed state",
 				);
 			}),
@@ -280,8 +275,8 @@ export function transactionalStorageConformanceCases(
 					authorize: async () => {},
 					execute: async (transaction: StorageTransaction) => {
 						executions++;
-						await transaction.append("campaigns/draw/rolls.jsonl", "{\"id\":\"h-1\",\"total\":17}\n");
-						await transaction.write("campaigns/draw/piles.json", "{\"deck\":[2]}");
+						await transaction.append("campaigns/draw/rolls.jsonl", '{"id":"h-1","total":17}\n');
+						await transaction.write("campaigns/draw/piles.json", '{"deck":[2]}');
 						await transaction.write("campaigns/draw/pending.json", "null");
 						return { ledgerId: "h-1", total: 17 };
 					},
@@ -301,7 +296,7 @@ export function transactionalStorageConformanceCases(
 				);
 				equal(stale.actualRevision, 1, "a retry must not advance the revision");
 				await storage.transaction(async (transaction) => {
-					equal(await transaction.read("campaigns/draw/rolls.jsonl"), "{\"id\":\"h-1\",\"total\":17}\n", "retry duplicated ledger entry");
+					equal(await transaction.read("campaigns/draw/rolls.jsonl"), '{"id":"h-1","total":17}\n', "retry duplicated ledger entry");
 					equal(await readCampaignRevision(transaction, "campaigns/draw"), 1, "revision accessor must match the committed snapshot");
 				});
 			}),
@@ -359,11 +354,7 @@ export function transactionalStorageConformanceCases(
 						execute: async () => ({ ok: true }),
 					});
 				await command("campaigns/a", "revision", "first");
-				await rejectsWith(
-					() => command("campaigns/a/replays/alice/revision", "nested", "nested"),
-					TypeError,
-					"nested campaign root must be rejected",
-				);
+				await rejectsWith(() => command("campaigns/a/replays/alice/revision", "nested", "nested"), TypeError, "nested campaign root must be rejected");
 				const other = await command("campaigns/a-replays-alice-revision", "separate", "second");
 				equal(other.revision, 1, "separate fixed-depth roots must have independent revisions");
 			}),
@@ -386,18 +377,19 @@ export function transactionalStorageConformanceCases(
 				];
 				for (const [key, result] of invalidResults) {
 					await rejectsWith(
-						() => executeCampaignCommand(storage, {
-							campaignRoot: "campaigns/lossy",
-							principalId: "alice",
-							expectedRevision: 0,
-							idempotencyKey: key,
-							requestFingerprint: key,
-							authorize: async () => {},
-							execute: async (transaction) => {
-								await transaction.write("campaigns/lossy/campaign.md", key);
-								return result;
-							},
-						}),
+						() =>
+							executeCampaignCommand(storage, {
+								campaignRoot: "campaigns/lossy",
+								principalId: "alice",
+								expectedRevision: 0,
+								idempotencyKey: key,
+								requestFingerprint: key,
+								authorize: async () => {},
+								execute: async (transaction) => {
+									await transaction.write("campaigns/lossy/campaign.md", key);
+									return result;
+								},
+							}),
 						TypeError,
 						`${key} result must be rejected`,
 					);
@@ -445,7 +437,7 @@ export function transactionalStorageConformanceCases(
 					authorize: async () => {},
 					execute: async (transaction: StorageTransaction) => {
 						executions++;
-						await transaction.append("campaigns/retry/rolls.jsonl", "{\"id\":\"r-1\"}\n");
+						await transaction.append("campaigns/retry/rolls.jsonl", '{"id":"r-1"}\n');
 						return { ledgerId: "r-1" };
 					},
 				};

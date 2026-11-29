@@ -184,18 +184,20 @@ export class WebSession {
 	 * The ids come back so a caller can show them: a number with no id is exactly
 	 * the thing the ledger exists to make impossible, wherever it runs.
 	 */
-	async roll(input: string, options: { dc?: number; reason?: string; kind?: EventKind; actor?: string; record?: boolean; campaign?: Campaign } = {}): Promise<RollOutcome> {
+	async roll(
+		input: string,
+		options: { dc?: number; reason?: string; kind?: EventKind; actor?: string; record?: boolean; campaign?: Campaign } = {},
+	): Promise<RollOutcome> {
 		const { times, expression } = splitRepeat(input);
 		const lines: string[] = [];
 		const totals: number[] = [];
 		const ids: string[] = [];
-		const campaign = options.record === false ? undefined : options.campaign ?? this.#campaign;
+		const campaign = options.record === false ? undefined : (options.campaign ?? this.#campaign);
 
 		for (let i = 0; i < times; i++) {
 			const result = roll(expression, { rng: this.#deps.random });
 			totals.push(result.total);
-			const verdict =
-				options.dc === undefined ? "" : result.total >= options.dc ? " — success" : " — failure";
+			const verdict = options.dc === undefined ? "" : result.total >= options.dc ? " — success" : " — failure";
 			if (campaign) {
 				const entry = await campaign.ledger.append({
 					kind: options.kind ?? "roll",
@@ -205,9 +207,7 @@ export class WebSession {
 					result: formatRoll(result),
 					total: result.total,
 					...(options.dc === undefined ? {} : { dc: options.dc }),
-					...(options.dc === undefined
-						? {}
-						: { outcome: result.total >= options.dc ? ("success" as const) : ("failure" as const) }),
+					...(options.dc === undefined ? {} : { outcome: result.total >= options.dc ? ("success" as const) : ("failure" as const) }),
 				});
 				ids.push(entry.id);
 				await campaign.bumpCounter("rolls");
@@ -237,7 +237,7 @@ export class WebSession {
 
 	async drawOutcome(deckId: string, count = 1, options: { record?: boolean; campaign?: Campaign } = {}): Promise<DrawOutcome> {
 		const deck = this.registry.requireDeck(deckId);
-		const campaign = options.record === false ? undefined : options.campaign ?? this.#campaign;
+		const campaign = options.record === false ? undefined : (options.campaign ?? this.#campaign);
 		if (!campaign) {
 			const cards = drawEphemeral(deck, { count, rng: this.#deps.random });
 			const total = deckSize(deck);
@@ -269,10 +269,8 @@ export class WebSession {
 
 	async rollTableOutcome(tableId: string, options: { record?: boolean; campaign?: Campaign } = {}): Promise<TextOutcome> {
 		const table = this.registry.requireTable(tableId);
-		const text = formatTableResult(
-			rollTable(table, { rng: this.#deps.random, registry: this.registry }),
-		);
-		const campaign = options.record === false ? undefined : options.campaign ?? this.#campaign;
+		const text = formatTableResult(rollTable(table, { rng: this.#deps.random, registry: this.registry }));
+		const campaign = options.record === false ? undefined : (options.campaign ?? this.#campaign);
 		if (!campaign) return { text };
 		const entry = await campaign.ledger.append({ kind: "table", request: table.id, result: text });
 		return { text, ledger: { id: entry.id, kind: entry.kind } };
@@ -302,7 +300,7 @@ export class WebSession {
 			rng: this.#deps.random,
 			registry: this.registry,
 		});
-		const campaign = options.record === false ? undefined : options.campaign ?? this.#campaign;
+		const campaign = options.record === false ? undefined : (options.campaign ?? this.#campaign);
 		if (!campaign) return { text: answer.text };
 		const entry = await campaign.ledger.append({
 			kind: "oracle",
@@ -311,7 +309,12 @@ export class WebSession {
 			result: answer.text,
 			...(options.expression === undefined && options.modifier === undefined
 				? {}
-				: { data: { ...(options.expression === undefined ? {} : { expression: options.expression }), ...(options.modifier === undefined ? {} : { modifier: options.modifier }) } }),
+				: {
+						data: {
+							...(options.expression === undefined ? {} : { expression: options.expression }),
+							...(options.modifier === undefined ? {} : { modifier: options.modifier }),
+						},
+					}),
 		});
 		return { text: answer.text, ledger: { id: entry.id, kind: entry.kind } };
 	}

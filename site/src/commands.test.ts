@@ -84,7 +84,10 @@ describe("checking cited ids", () => {
 
 	it("recognises every ledger prefix and the writer suffix", () => {
 		const problems = checkCitations("h-1 d-2 o-3 c-4 r-5b", { thisTurn: [], known: [] });
-		assert.deepEqual(problems.map((problem) => problem.id), ["h-1", "d-2", "o-3", "c-4", "r-5b"]);
+		assert.deepEqual(
+			problems.map((problem) => problem.id),
+			["h-1", "d-2", "o-3", "c-4", "r-5b"],
+		);
 	});
 
 	it("does not mistake ordinary prose for a citation", () => {
@@ -93,7 +96,10 @@ describe("checking cited ids", () => {
 			thisTurn: [],
 			known: [],
 		});
-		assert.deepEqual(problems.map((problem) => problem.id), []);
+		assert.deepEqual(
+			problems.map((problem) => problem.id),
+			[],
+		);
 	});
 });
 

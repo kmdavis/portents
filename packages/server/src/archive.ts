@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { assertCampaignResourcePath, assertValidKey, CAMPAIGN_ROOT, type ContentPack, type Storage } from "@portents/core";
 
-
 export class CampaignArchiveError extends Error {
 	readonly code: "INVALID_ARCHIVE" | "ARCHIVE_TOO_LARGE";
 
@@ -32,7 +31,10 @@ function canonicalJson(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
 	if (typeof value === "object") {
 		const record = value as Record<string, unknown>;
-		return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+		return `{${Object.keys(record)
+			.sort()
+			.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+			.join(",")}}`;
 	}
 	throw new TypeError("Content must be JSON data");
 }
@@ -114,12 +116,14 @@ function updateCanonicalJson(hash: ReturnType<typeof createHash>, value: unknown
 	}
 	if (typeof value === "object") {
 		hash.update("{");
-		Object.keys(value).sort().forEach((key, index) => {
-			if (index > 0) hash.update(",");
-			writeJsonString(hash, key);
-			hash.update(":");
-			updateCanonicalJson(hash, (value as Record<string, unknown>)[key]);
-		});
+		Object.keys(value)
+			.sort()
+			.forEach((key, index) => {
+				if (index > 0) hash.update(",");
+				writeJsonString(hash, key);
+				hash.update(":");
+				updateCanonicalJson(hash, (value as Record<string, unknown>)[key]);
+			});
 		hash.update("}");
 		return;
 	}
@@ -153,7 +157,6 @@ export function contentPackVersion(pack: ContentPack): { readonly id: string; re
 	return { id: pack.id, version: `sha256:${sha256(canonicalJson(pack))}` };
 }
 
-
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -167,32 +170,54 @@ function assertPackVersions(value: unknown): asserts value is readonly PackVersi
 	if (!Array.isArray(value)) throw new TypeError("Invalid pack version references");
 	let previous = "";
 	for (const entry of value) {
-		if (!isRecord(entry) || !exactKeys(entry, ["id", "version"]) || typeof entry.id !== "string" || entry.id.trim().length === 0 || entry.id.length > 255 || typeof entry.version !== "string" || !HASH.test(entry.version)) throw new TypeError("Invalid pack version reference");
+		if (
+			!isRecord(entry) ||
+			!exactKeys(entry, ["id", "version"]) ||
+			typeof entry.id !== "string" ||
+			entry.id.trim().length === 0 ||
+			entry.id.length > 255 ||
+			typeof entry.version !== "string" ||
+			!HASH.test(entry.version)
+		)
+			throw new TypeError("Invalid pack version reference");
 		if (entry.id <= previous) throw new TypeError("Pack version references must be unique and sorted by id");
 		previous = entry.id;
 	}
 }
 function assertCampaignPath(path: unknown): asserts path is string {
 	if (typeof path !== "string") throw new TypeError("Invalid campaign file path");
-	try { assertValidKey(path); } catch { throw new TypeError("Invalid campaign file path"); }
+	try {
+		assertValidKey(path);
+	} catch {
+		throw new TypeError("Invalid campaign file path");
+	}
 	if (["campaign.md", "journal.md", "world.md", "rolls.jsonl", "piles.json"].includes(path)) return;
 	if (/^actions\/[A-Za-z0-9_-]{1,128}\.json$/.test(path)) return;
 	if (/^characters\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(path) || /^maps\/[a-z0-9]+(?:-[a-z0-9]+)*\.txt$/.test(path)) return;
 	if (path.startsWith("world/")) {
-		try { assertCampaignResourcePath(path.slice("world/".length)); return; } catch { /* reject below */ }
+		try {
+			assertCampaignResourcePath(path.slice("world/".length));
+			return;
+		} catch {
+			/* reject below */
+		}
 	}
 	throw new TypeError(`Unsupported campaign archive path: ${path}`);
 }
-function assertEntries(
-	value: unknown,
-	campaignSlug: string,
-	packVersions: readonly PackVersion[],
-): asserts value is readonly FileEntry[] {
+function assertEntries(value: unknown, campaignSlug: string, packVersions: readonly PackVersion[]): asserts value is readonly FileEntry[] {
 	if (!Array.isArray(value) || value.length === 0) throw new TypeError("Archive must contain files");
 	let previous = "";
 	let totalBytes = archiveJsonBaseBytes(campaignSlug, packVersions);
 	for (const [index, entry] of value.entries()) {
-		if (!isRecord(entry) || !exactKeys(entry, ["path", "contents", "sha256"]) || typeof entry.path !== "string" || typeof entry.contents !== "string" || typeof entry.sha256 !== "string" || !SHA.test(entry.sha256)) throw new TypeError("Invalid archive file entry");
+		if (
+			!isRecord(entry) ||
+			!exactKeys(entry, ["path", "contents", "sha256"]) ||
+			typeof entry.path !== "string" ||
+			typeof entry.contents !== "string" ||
+			typeof entry.sha256 !== "string" ||
+			!SHA.test(entry.sha256)
+		)
+			throw new TypeError("Invalid archive file entry");
 		assertCampaignPath(entry.path);
 		if (entry.path <= previous) throw new TypeError("Archive files must be unique and sorted by path");
 		previous = entry.path;
@@ -209,25 +234,35 @@ function validateArchive(value: unknown): asserts value is CampaignArchiveV1 {
 	assertSlug(value.campaignSlug);
 	assertPackVersions(value.packVersions);
 	assertEntries(value.files, value.campaignSlug, value.packVersions);
-	if (typeof value.sha256 !== "string" || !SHA.test(value.sha256) || canonicalSha256({
-		format: value.format,
-		version: value.version,
-		campaignSlug: value.campaignSlug,
-		packVersions: value.packVersions,
-		files: value.files,
-	}) !== value.sha256) throw new TypeError("Archive checksum mismatch");
+	if (
+		typeof value.sha256 !== "string" ||
+		!SHA.test(value.sha256) ||
+		canonicalSha256({
+			format: value.format,
+			version: value.version,
+			campaignSlug: value.campaignSlug,
+			packVersions: value.packVersions,
+			files: value.files,
+		}) !== value.sha256
+	)
+		throw new TypeError("Archive checksum mismatch");
 }
 function assertArchive(value: unknown): asserts value is CampaignArchiveV1 {
-	try { validateArchive(value); }
-	catch (error) {
+	try {
+		validateArchive(value);
+	} catch (error) {
 		if (error instanceof CampaignArchiveError) throw error;
 		throw new CampaignArchiveError("INVALID_ARCHIVE", error instanceof Error ? error.message : "Invalid campaign archive");
 	}
 }
 
-export async function exportCampaignArchive(storage: Storage, campaignSlug: string, packVersions: readonly { id: string; version: string }[]): Promise<CampaignArchiveV1> {
+export async function exportCampaignArchive(
+	storage: Storage,
+	campaignSlug: string,
+	packVersions: readonly { id: string; version: string }[],
+): Promise<CampaignArchiveV1> {
 	assertSlug(campaignSlug);
-	const refs = [...packVersions].map(({ id, version }) => ({ id, version })).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	const refs = [...packVersions].map(({ id, version }) => ({ id, version })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	assertPackVersions(refs);
 	const prefix = `${CAMPAIGN_ROOT}/${campaignSlug}/`;
 	const keys = await storage.list(prefix);
@@ -242,7 +277,7 @@ export async function exportCampaignArchive(storage: Storage, campaignSlug: stri
 		if (totalBytes > MAX_ARCHIVE_BYTES) throw new CampaignArchiveError("ARCHIVE_TOO_LARGE", "Campaign archive exceeds size limit");
 		files.push({ path, contents, sha256: sha256(contents) });
 	}
-	files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+	files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (!files.some((file) => file.path === "campaign.md")) throw new CampaignArchiveError("INVALID_ARCHIVE", "Campaign is missing campaign.md");
 	const payload = { format: "portents-campaign-archive" as const, version: 1 as const, campaignSlug, packVersions: refs, files };
 	const archive: CampaignArchiveV1 = { ...payload, sha256: canonicalSha256(payload) };

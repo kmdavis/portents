@@ -62,11 +62,7 @@ describe("the dungeon tile pack", () => {
 		for (const tile of tiles) {
 			for (const edge of standardEdges(tile)) {
 				const [x, y] = positions[edge];
-				assert.equal(
-					x === 0 || x === STANDARD_TILE_SIZE - 1 ? y : x,
-					3,
-					`${tile.id} ${edge} connector is not centred`,
-				);
+				assert.equal(x === 0 || x === STANDARD_TILE_SIZE - 1 ? y : x, 3, `${tile.id} ${edge} connector is not centred`);
 			}
 		}
 	});
@@ -144,9 +140,7 @@ describe("both projections agree about every tile in the pack", () => {
 			const fromAscii = renderAscii(tile)
 				.split("\n")
 				.map((row) => [...row]);
-			const fromSvg: string[][] = Array.from({ length: tile.height }, () =>
-				Array.from({ length: tile.width }, () => " "),
-			);
+			const fromSvg: string[][] = Array.from({ length: tile.height }, () => Array.from({ length: tile.width }, () => " "));
 			for (const cell of readSvgCells(renderSvg(tile))) {
 				fromSvg[cell.y][cell.x] = specOf(cell.kind as CellKind).glyph;
 			}
@@ -165,10 +159,7 @@ describe("the pack can generate dungeons", () => {
 	it("reaches that coverage through rotation rather than 15 authored variants", () => {
 		const authored = new Set(tiles.map((tile) => describeSignature(tileSignature(tile))));
 		const withRotation = indexBySignature(tiles).size;
-		assert.ok(
-			authored.size < withRotation,
-			`authored ${authored.size} shapes and rotation yields ${withRotation}; rotation should be doing work`,
-		);
+		assert.ok(authored.size < withRotation, `authored ${authored.size} shapes and rotation yields ${withRotation}; rotation should be doing work`);
 	});
 
 	it("generates a connected dungeon reachable from its entrance", () => {

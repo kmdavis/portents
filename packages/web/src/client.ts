@@ -28,7 +28,6 @@ export class ProtocolCommandError extends Error {
 	}
 }
 
-
 function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -37,137 +36,253 @@ function isIndexArray(value: unknown): boolean {
 }
 
 function isLedger(value: unknown): boolean {
-	return Array.isArray(value) && value.every((entry) =>
-		isProtocolRecord(entry) && typeof entry.id === "string" && typeof entry.kind === "string" &&
-		Object.keys(entry).every((key) => key === "id" || key === "kind"));
+	return (
+		Array.isArray(value) &&
+		value.every(
+			(entry) =>
+				isProtocolRecord(entry) &&
+				typeof entry.id === "string" &&
+				typeof entry.kind === "string" &&
+				Object.keys(entry).every((key) => key === "id" || key === "kind"),
+		)
+	);
 }
 
 function isRollOutcome(value: unknown): boolean {
-	return isProtocolRecord(value) && isStringArray(value.lines) &&
-		Array.isArray(value.totals) && value.totals.length === value.lines.length &&
+	return (
+		isProtocolRecord(value) &&
+		isStringArray(value.lines) &&
+		Array.isArray(value.totals) &&
+		value.totals.length === value.lines.length &&
 		value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) &&
-		isLedger(value.ledger) && Array.isArray(value.ledger) && value.ledger.length === value.lines.length &&
-		Object.keys(value).every((key) => ["lines", "totals", "ledger"].includes(key));
+		isLedger(value.ledger) &&
+		Array.isArray(value.ledger) &&
+		value.ledger.length === value.lines.length &&
+		Object.keys(value).every((key) => ["lines", "totals", "ledger"].includes(key))
+	);
 }
 
 function isContextRollAction(value: unknown): boolean {
-	return isProtocolRecord(value) &&
-		typeof value.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value.requestId) &&
-		typeof value.expression === "string" && typeof value.reason === "string" &&
-		(value.dc === undefined || typeof value.dc === "number" && Number.isFinite(value.dc)) &&
+	return (
+		isProtocolRecord(value) &&
+		typeof value.requestId === "string" &&
+		/^[A-Za-z0-9_-]{1,128}$/.test(value.requestId) &&
+		typeof value.expression === "string" &&
+		typeof value.reason === "string" &&
+		(value.dc === undefined || (typeof value.dc === "number" && Number.isFinite(value.dc))) &&
 		(value.status === "pending" || value.status === "completed" || value.status === "acknowledged") &&
 		(value.result === undefined || isRollOutcome(value.result)) &&
-		((value.status === "pending") === (value.result === undefined)) &&
-		Object.keys(value).every((key) => ["requestId", "expression", "reason", "dc", "status", "result"].includes(key));
+		(value.status === "pending") === (value.result === undefined) &&
+		Object.keys(value).every((key) => ["requestId", "expression", "reason", "dc", "status", "result"].includes(key))
+	);
 }
 
 function isRecentLedger(value: unknown): boolean {
-	return Array.isArray(value) && value.every((entry) =>
-		isProtocolRecord(entry) && typeof entry.id === "string" && typeof entry.kind === "string" &&
-		(entry.reason === undefined || typeof entry.reason === "string") &&
-		(entry.result === undefined || typeof entry.result === "string") &&
-		Object.keys(entry).every((key) => ["id", "kind", "reason", "result"].includes(key)));
+	return (
+		Array.isArray(value) &&
+		value.every(
+			(entry) =>
+				isProtocolRecord(entry) &&
+				typeof entry.id === "string" &&
+				typeof entry.kind === "string" &&
+				(entry.reason === undefined || typeof entry.reason === "string") &&
+				(entry.result === undefined || typeof entry.result === "string") &&
+				Object.keys(entry).every((key) => ["id", "kind", "reason", "result"].includes(key)),
+		)
+	);
 }
 
 function isResult(value: unknown): value is CommandResult {
 	if (!isProtocolRecord(value) || typeof value.type !== "string") return false;
 	switch (value.type) {
 		case "text":
-			return typeof value.text === "string" &&
+			return (
+				typeof value.text === "string" &&
 				(value.ledger === undefined || isLedger(value.ledger)) &&
-				Object.keys(value).every((key) => key === "type" || key === "text" || key === "ledger");
+				Object.keys(value).every((key) => key === "type" || key === "text" || key === "ledger")
+			);
 		case "campaign-metadata":
-			return isProtocolRecord(value.campaign) && typeof value.campaign.name === "string" &&
-				typeof value.campaign.system === "string" && typeof value.campaign.systemLine === "string" &&
-				typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions) &&
-				typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls) &&
-				typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws) &&
-				Object.keys(value.campaign).every((key) => ["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key)) &&
+			return (
+				isProtocolRecord(value.campaign) &&
+				typeof value.campaign.name === "string" &&
+				typeof value.campaign.system === "string" &&
+				typeof value.campaign.systemLine === "string" &&
+				typeof value.campaign.sessions === "number" &&
+				Number.isFinite(value.campaign.sessions) &&
+				typeof value.campaign.rolls === "number" &&
+				Number.isFinite(value.campaign.rolls) &&
+				typeof value.campaign.draws === "number" &&
+				Number.isFinite(value.campaign.draws) &&
+				Object.keys(value.campaign).every((key) =>
+					["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key),
+				) &&
 				(value.campaign.edition === undefined || typeof value.campaign.edition === "string") &&
 				(value.campaign.settingId === undefined || typeof value.campaign.settingId === "string") &&
 				(value.campaign.activeCharacter === undefined || typeof value.campaign.activeCharacter === "string") &&
-				Object.keys(value).every((key) => key === "type" || key === "campaign");
+				Object.keys(value).every((key) => key === "type" || key === "campaign")
+			);
 		case "roll":
-			return isStringArray(value.lines) && Array.isArray(value.totals) && value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) && isLedger(value.ledger) &&
-				Object.keys(value).every((key) => key === "type" || key === "lines" || key === "totals" || key === "ledger");
+			return (
+				isStringArray(value.lines) &&
+				Array.isArray(value.totals) &&
+				value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) &&
+				isLedger(value.ledger) &&
+				Object.keys(value).every((key) => key === "type" || key === "lines" || key === "totals" || key === "ledger")
+			);
 		case "map":
-			return typeof value.ascii === "string" && typeof value.svg === "string" && typeof value.seed === "string" &&
-				Object.keys(value).every((key) => key === "type" || key === "ascii" || key === "svg" || key === "seed");
+			return (
+				typeof value.ascii === "string" &&
+				typeof value.svg === "string" &&
+				typeof value.seed === "string" &&
+				Object.keys(value).every((key) => key === "type" || key === "ascii" || key === "svg" || key === "seed")
+			);
 		case "map-view":
-			return isProtocolTileSource(value.tile) && Array.isArray(value.actors) && value.actors.every(isProtocolActor) &&
-				isIndexArray(value.explored) && isIndexArray(value.visible) &&
+			return (
+				isProtocolTileSource(value.tile) &&
+				Array.isArray(value.actors) &&
+				value.actors.every(isProtocolActor) &&
+				isIndexArray(value.explored) &&
+				isIndexArray(value.visible) &&
 				(value.sightRadius === undefined || (typeof value.sightRadius === "number" && Number.isFinite(value.sightRadius) && value.sightRadius >= 0)) &&
-				Object.keys(value).every((key) => ["type", "tile", "actors", "explored", "visible", "sightRadius"].includes(key));
+				Object.keys(value).every((key) => ["type", "tile", "actors", "explored", "visible", "sightRadius"].includes(key))
+			);
 		case "campaigns":
-			return Array.isArray(value.campaigns) && value.campaigns.every((campaign) =>
-				isProtocolRecord(campaign) && typeof campaign.id === "string" && typeof campaign.name === "string" &&
-				(campaign.system === undefined || typeof campaign.system === "string") &&
-				Object.keys(campaign).every((key) => key === "id" || key === "name" || key === "system")) &&
-				Object.keys(value).every((key) => key === "type" || key === "campaigns");
+			return (
+				Array.isArray(value.campaigns) &&
+				value.campaigns.every(
+					(campaign) =>
+						isProtocolRecord(campaign) &&
+						typeof campaign.id === "string" &&
+						typeof campaign.name === "string" &&
+						(campaign.system === undefined || typeof campaign.system === "string") &&
+						Object.keys(campaign).every((key) => key === "id" || key === "name" || key === "system"),
+				) &&
+				Object.keys(value).every((key) => key === "type" || key === "campaigns")
+			);
 		case "catalog":
 			return isStringArray(value.ids) && Object.keys(value).every((key) => key === "type" || key === "ids");
 		case "clock":
-			return typeof value.name === "string" && typeof value.filled === "number" && Number.isFinite(value.filled) &&
-				typeof value.segments === "number" && Number.isFinite(value.segments) &&
+			return (
+				typeof value.name === "string" &&
+				typeof value.filled === "number" &&
+				Number.isFinite(value.filled) &&
+				typeof value.segments === "number" &&
+				Number.isFinite(value.segments) &&
 				Object.keys(value).every((key) => key === "type" || key === "name" || key === "filled" || key === "segments" || key === "note") &&
-				(value.note === undefined || typeof value.note === "string");
+				(value.note === undefined || typeof value.note === "string")
+			);
 		case "deck-state":
-			return typeof value.deckId === "string" &&
-				typeof value.total === "number" && Number.isSafeInteger(value.total) && value.total >= 0 &&
-				typeof value.remaining === "number" && Number.isSafeInteger(value.remaining) && value.remaining >= 0 &&
-				typeof value.discarded === "number" && Number.isSafeInteger(value.discarded) && value.discarded >= 0 &&
+			return (
+				typeof value.deckId === "string" &&
+				typeof value.total === "number" &&
+				Number.isSafeInteger(value.total) &&
+				value.total >= 0 &&
+				typeof value.remaining === "number" &&
+				Number.isSafeInteger(value.remaining) &&
+				value.remaining >= 0 &&
+				typeof value.discarded === "number" &&
+				Number.isSafeInteger(value.discarded) &&
+				value.discarded >= 0 &&
 				(value.shuffledAt === undefined || typeof value.shuffledAt === "string") &&
 				(value.cards === undefined || isStringArray(value.cards)) &&
 				(value.reshuffled === undefined || typeof value.reshuffled === "boolean") &&
 				(value.ledger === undefined || isLedger(value.ledger)) &&
-				Object.keys(value).every((key) => ["type", "deckId", "total", "remaining", "discarded", "shuffledAt", "cards", "reshuffled", "ledger"].includes(key));
+				Object.keys(value).every((key) => ["type", "deckId", "total", "remaining", "discarded", "shuffledAt", "cards", "reshuffled", "ledger"].includes(key))
+			);
 		case "remembered":
-			return typeof value.id === "string" && typeof value.name === "string" && typeof value.path === "string" &&
-				(value.ledger === undefined || isProtocolRecord(value.ledger) && typeof value.ledger.id === "string" && typeof value.ledger.kind === "string" &&
-					Object.keys(value.ledger).every((key) => key === "id" || key === "kind")) &&
-				Object.keys(value).every((key) => ["type", "id", "name", "path", "ledger"].includes(key));
+			return (
+				typeof value.id === "string" &&
+				typeof value.name === "string" &&
+				typeof value.path === "string" &&
+				(value.ledger === undefined ||
+					(isProtocolRecord(value.ledger) &&
+						typeof value.ledger.id === "string" &&
+						typeof value.ledger.kind === "string" &&
+						Object.keys(value.ledger).every((key) => key === "id" || key === "kind"))) &&
+				Object.keys(value).every((key) => ["type", "id", "name", "path", "ledger"].includes(key))
+			);
 		case "context":
-			return (value.audience === "gm" || value.audience === "player") && isProtocolRecord(value.campaign) &&
-				typeof value.campaign.name === "string" && typeof value.campaign.system === "string" && typeof value.campaign.systemLine === "string" &&
-				(value.campaign.sessions === undefined || typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions)) &&
-				(value.campaign.rolls === undefined || typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls)) &&
-				(value.campaign.draws === undefined || typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws)) &&
+			return (
+				(value.audience === "gm" || value.audience === "player") &&
+				isProtocolRecord(value.campaign) &&
+				typeof value.campaign.name === "string" &&
+				typeof value.campaign.system === "string" &&
+				typeof value.campaign.systemLine === "string" &&
+				(value.campaign.sessions === undefined || (typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions))) &&
+				(value.campaign.rolls === undefined || (typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls))) &&
+				(value.campaign.draws === undefined || (typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws))) &&
 				(value.campaign.edition === undefined || typeof value.campaign.edition === "string") &&
 				(value.campaign.settingId === undefined || typeof value.campaign.settingId === "string") &&
 				(value.campaign.activeCharacter === undefined || typeof value.campaign.activeCharacter === "string") &&
-				Object.keys(value.campaign).every((key) => ["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key)) &&
-				(value.audience === "gm" || (value.campaign.edition === undefined && value.campaign.settingId === undefined && value.campaign.activeCharacter === undefined &&
-					value.campaign.sessions === undefined && value.campaign.rolls === undefined && value.campaign.draws === undefined)) &&
+				Object.keys(value.campaign).every((key) =>
+					["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key),
+				) &&
+				(value.audience === "gm" ||
+					(value.campaign.edition === undefined &&
+						value.campaign.settingId === undefined &&
+						value.campaign.activeCharacter === undefined &&
+						value.campaign.sessions === undefined &&
+						value.campaign.rolls === undefined &&
+						value.campaign.draws === undefined)) &&
 				Array.isArray(value.characters) &&
-				value.characters.every((character) => isProtocolRecord(character) && typeof character.name === "string" &&
-					isProtocolRecord(character.status) && Object.values(character.status).every((item) =>
-						typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) &&
-					Object.keys(character).every((key) => key === "name" || key === "status")) &&
-				Array.isArray(value.clocks) && value.clocks.every((clock) => isProtocolRecord(clock) &&
-					typeof clock.name === "string" && typeof clock.filled === "number" && Number.isFinite(clock.filled) &&
-					typeof clock.segments === "number" && Number.isFinite(clock.segments) &&
-					Object.keys(clock).every((key) => key === "name" || key === "filled" || key === "segments")) &&
-				Array.isArray(value.recentLedger) && isRecentLedger(value.recentLedger) && Array.isArray(value.resources) &&
-				value.resources.every((resource) => isProtocolRecord(resource) && typeof resource.id === "string" &&
-					typeof resource.kind === "string" && typeof resource.name === "string" && typeof resource.body === "string" &&
-					Object.keys(resource).every((key) => ["id", "kind", "name", "body"].includes(key))) &&
-				(value.scene === undefined || isProtocolRecord(value.scene) &&
-					Object.values(value.scene).every((item) => typeof item === "string") &&
-					Object.keys(value.scene).every((key) => ["summary", "location", "time", "tension"].includes(key))) &&
-				(value.pendingRoll === undefined || isProtocolRecord(value.pendingRoll) &&
-					(value.pendingRoll.id === undefined || typeof value.pendingRoll.id === "string") &&
-					typeof value.pendingRoll.expression === "string" && typeof value.pendingRoll.reason === "string" &&
-					(value.pendingRoll.dc === undefined || typeof value.pendingRoll.dc === "number" && Number.isFinite(value.pendingRoll.dc)) &&
-					(value.pendingRoll.kind === undefined || typeof value.pendingRoll.kind === "string" && isRollEventKind(value.pendingRoll.kind)) &&
-					(value.pendingRoll.actor === undefined || typeof value.pendingRoll.actor === "string") &&
-					typeof value.pendingRoll.requestedAt === "string" &&
-					(value.pendingRoll.result === undefined || isRollOutcome(value.pendingRoll.result)) &&
-					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt", "result"].includes(key))) &&
+				value.characters.every(
+					(character) =>
+						isProtocolRecord(character) &&
+						typeof character.name === "string" &&
+						isProtocolRecord(character.status) &&
+						Object.values(character.status).every(
+							(item) => typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)),
+						) &&
+						Object.keys(character).every((key) => key === "name" || key === "status"),
+				) &&
+				Array.isArray(value.clocks) &&
+				value.clocks.every(
+					(clock) =>
+						isProtocolRecord(clock) &&
+						typeof clock.name === "string" &&
+						typeof clock.filled === "number" &&
+						Number.isFinite(clock.filled) &&
+						typeof clock.segments === "number" &&
+						Number.isFinite(clock.segments) &&
+						Object.keys(clock).every((key) => key === "name" || key === "filled" || key === "segments"),
+				) &&
+				Array.isArray(value.recentLedger) &&
+				isRecentLedger(value.recentLedger) &&
+				Array.isArray(value.resources) &&
+				value.resources.every(
+					(resource) =>
+						isProtocolRecord(resource) &&
+						typeof resource.id === "string" &&
+						typeof resource.kind === "string" &&
+						typeof resource.name === "string" &&
+						typeof resource.body === "string" &&
+						Object.keys(resource).every((key) => ["id", "kind", "name", "body"].includes(key)),
+				) &&
+				(value.scene === undefined ||
+					(isProtocolRecord(value.scene) &&
+						Object.values(value.scene).every((item) => typeof item === "string") &&
+						Object.keys(value.scene).every((key) => ["summary", "location", "time", "tension"].includes(key)))) &&
+				(value.pendingRoll === undefined ||
+					(isProtocolRecord(value.pendingRoll) &&
+						(value.pendingRoll.id === undefined || typeof value.pendingRoll.id === "string") &&
+						typeof value.pendingRoll.expression === "string" &&
+						typeof value.pendingRoll.reason === "string" &&
+						(value.pendingRoll.dc === undefined || (typeof value.pendingRoll.dc === "number" && Number.isFinite(value.pendingRoll.dc))) &&
+						(value.pendingRoll.kind === undefined || (typeof value.pendingRoll.kind === "string" && isRollEventKind(value.pendingRoll.kind))) &&
+						(value.pendingRoll.actor === undefined || typeof value.pendingRoll.actor === "string") &&
+						typeof value.pendingRoll.requestedAt === "string" &&
+						(value.pendingRoll.result === undefined || isRollOutcome(value.pendingRoll.result)) &&
+						Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt", "result"].includes(key)))) &&
 				(value.rollAction === undefined || isContextRollAction(value.rollAction)) &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
-				Object.keys(value).every((key) => ["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "rollAction", "recentJournal", "recentLedger", "resources"].includes(key)) &&
-				(value.audience !== "player" || (value.scene === undefined && value.recentJournal === undefined &&
-					value.clocks.length === 0 && value.recentLedger.length === 0));
+				Object.keys(value).every((key) =>
+					["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "rollAction", "recentJournal", "recentLedger", "resources"].includes(
+						key,
+					),
+				) &&
+				(value.audience !== "player" ||
+					(value.scene === undefined && value.recentJournal === undefined && value.clocks.length === 0 && value.recentLedger.length === 0))
+			);
 		case "empty":
 			return Object.keys(value).length === 1;
 		default:
@@ -184,8 +299,7 @@ export function parseCommandResponse(value: unknown): CommandResponse {
 	if (Object.keys(value).some((key) => !["version", "result", "error", "revision"].includes(key))) {
 		throw new ProtocolValidationError("Response contains an unknown field");
 	}
-	if (Object.hasOwn(value, "revision") &&
-		(typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 0)) {
+	if (Object.hasOwn(value, "revision") && (typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 0)) {
 		throw new ProtocolValidationError("Response revision must be a non-negative safe integer");
 	}
 	if ((value.result === undefined) === (value.error === undefined)) {
@@ -195,9 +309,13 @@ export function parseCommandResponse(value: unknown): CommandResponse {
 		if (!isResult(value.result)) throw new ProtocolValidationError("Response result does not match the protocol schema");
 	} else {
 		const error = value.error;
-		if (!isProtocolRecord(error) || !PROTOCOL_ERROR_CODES.includes(error.code as ProtocolErrorCode) || typeof error.message !== "string" ||
+		if (
+			!isProtocolRecord(error) ||
+			!PROTOCOL_ERROR_CODES.includes(error.code as ProtocolErrorCode) ||
+			typeof error.message !== "string" ||
 			(error.details !== undefined && !isProtocolRecord(error.details)) ||
-			Object.keys(error).some((key) => key !== "code" && key !== "message" && key !== "details")) {
+			Object.keys(error).some((key) => key !== "code" && key !== "message" && key !== "details")
+		) {
 			throw new ProtocolValidationError("Response error does not match the protocol schema");
 		}
 	}
@@ -277,15 +395,18 @@ export interface CommandClientOptions {
 /** A typed client over a transport that accepts a JSON request body. */
 export function createCommandClient(transport: (body: string) => Promise<unknown>) {
 	async function send<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C>; revision?: number }> {
-		const response = parseCommandResponse(await transport(serializeCommandRequest({
-			version: PROTOCOL_VERSION,
-			command,
-			...options,
-		})));
+		const response = parseCommandResponse(
+			await transport(
+				serializeCommandRequest({
+					version: PROTOCOL_VERSION,
+					command,
+					...options,
+				}),
+			),
+		);
 		if (response.error !== undefined) throw new ProtocolCommandError(response.error);
 		if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
-		if (command.type === "campaign.context" && response.result.type === "context" &&
-			response.result.audience !== command.audience) {
+		if (command.type === "campaign.context" && response.result.type === "context" && response.result.audience !== command.audience) {
 			throw new ProtocolValidationError("Response context audience does not match the command");
 		}
 		if (!expectedResultTypes(command).includes(response.result.type)) {

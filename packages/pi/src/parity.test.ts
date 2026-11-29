@@ -64,7 +64,7 @@ function scriptedSource(faces: number[]): RandomSource {
 		int: (min: number, max: number) => {
 			const value = next();
 			const span = max - min + 1;
-			return min + (((value - min) % span) + span) % span;
+			return min + ((((value - min) % span) + span) % span);
 		},
 	};
 }
@@ -73,11 +73,7 @@ describe("dice parity with the prototype", () => {
 	it("has fixtures to compare against", () => {
 		assert.ok(fixtures.rolls.length > 100, `only ${fixtures.rolls.length} fixtures; re-run capture-parity.mjs`);
 		assert.ok(Array.isArray(FACE_CYCLES) && FACE_CYCLES.length > 0, "the fixture carries no face cycles");
-		assert.equal(
-			FACE_CYCLES.length,
-			new Set(fixtures.rolls.map((entry) => entry.cycle)).size,
-			"a face cycle produced no fixtures",
-		);
+		assert.equal(FACE_CYCLES.length, new Set(fixtures.rolls.map((entry) => entry.cycle)).size, "a face cycle produced no fixtures");
 		// At least one cycle must have strictly distinct values, or keep-highest and
 		// keep-lowest are indistinguishable and those fixtures prove nothing.
 		assert.ok(
@@ -91,19 +87,12 @@ describe("dice parity with the prototype", () => {
 		it(`matches ${label}`, () => {
 			const rng = scriptedSource(FACE_CYCLES[fixture.cycle]);
 			if (fixture.threw !== undefined) {
-				assert.throws(
-					() => roll(fixture.expression, { rng }),
-					`prototype rejected ${label} with ${JSON.stringify(fixture.threw)}, port accepted it`,
-				);
+				assert.throws(() => roll(fixture.expression, { rng }), `prototype rejected ${label} with ${JSON.stringify(fixture.threw)}, port accepted it`);
 				return;
 			}
 			const result = roll(fixture.expression, { rng });
 			assert.equal(result.total, fixture.total, `total differs for ${label}`);
-			assert.equal(
-				formatRoll(result),
-				fixture.formatted,
-				`the line the player reads differs for ${label}`,
-			);
+			assert.equal(formatRoll(result), fixture.formatted, `the line the player reads differs for ${label}`);
 			assert.deepEqual(
 				result.groups.map((group) => ({
 					die: `${group.die.count}d${group.die.sides}`,
@@ -142,10 +131,7 @@ describe("rejection parity", () => {
 				assert.doesNotThrow(() => parse(fixture.input), `prototype accepted ${JSON.stringify(fixture.input)}`);
 				return;
 			}
-			assert.throws(
-				() => parse(fixture.input),
-				`prototype rejected ${JSON.stringify(fixture.input)} but the port accepted it`,
-			);
+			assert.throws(() => parse(fixture.input), `prototype rejected ${JSON.stringify(fixture.input)} but the port accepted it`);
 		});
 	}
 });

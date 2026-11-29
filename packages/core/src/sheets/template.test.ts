@@ -99,11 +99,7 @@ describe("template problems", () => {
 	it("catches a section that the tools generate anyway", () => {
 		// Declaring Status would have it silently overwritten from frontmatter.
 		for (const heading of ["Status", "Ability Scores", "status"]) {
-			assert.match(
-				templateProblems({ ...dnd, sections: [heading] })[0],
-				/generated from frontmatter and would be overwritten/,
-				heading,
-			);
+			assert.match(templateProblems({ ...dnd, sections: [heading] })[0], /generated from frontmatter and would be overwritten/, heading);
 		}
 	});
 

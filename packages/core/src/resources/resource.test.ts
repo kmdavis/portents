@@ -53,10 +53,7 @@ describe("resource identity", () => {
 
 describe("setting contract", () => {
 	it("accepts a system-neutral setting", () => {
-		assert.deepEqual(
-			settingProblems({ schemaVersion: 1, id: "portents/greywater", name: "Greywater", summary: "A river province." }),
-			[],
-		);
+		assert.deepEqual(settingProblems({ schemaVersion: 1, id: "portents/greywater", name: "Greywater", summary: "A river province." }), []);
 	});
 
 	it("requires a known version, namespace, name and summary", () => {
@@ -68,10 +65,7 @@ describe("setting contract", () => {
 	});
 
 	it("throws one error containing every contract problem", () => {
-		assert.throws(
-			() => assertSetting({ schemaVersion: 1, id: "bad", name: "", summary: "" }),
-			/id must[\s\S]*name must[\s\S]*summary must/,
-		);
+		assert.throws(() => assertSetting({ schemaVersion: 1, id: "bad", name: "", summary: "" }), /id must[\s\S]*name must[\s\S]*summary must/);
 	});
 });
 
@@ -87,27 +81,26 @@ describe("resource Markdown", () => {
 	});
 
 	it("accepts a scalar as a one-item source list", () => {
-		const parsed = parseResourceDocument([
-			"---",
-			"schemaVersion: 1",
-			"id: portents/greywater/place/shrine",
-			"settingId: portents/greywater",
-			"kind: place",
-			"name: Shrine",
-			"tags: river",
-			"---",
-			"",
-			"Old stones.",
-		].join("\n"));
+		const parsed = parseResourceDocument(
+			[
+				"---",
+				"schemaVersion: 1",
+				"id: portents/greywater/place/shrine",
+				"settingId: portents/greywater",
+				"kind: place",
+				"name: Shrine",
+				"tags: river",
+				"---",
+				"",
+				"Old stones.",
+			].join("\n"),
+		);
 		assert.deepEqual(parsed.tags, ["river"]);
 	});
 
 	it("rejects missing, malformed, and future envelopes", () => {
 		assert.throws(() => parseResourceDocument("Just prose."), /schemaVersion[\s\S]*namespaced[\s\S]*kind[\s\S]*name/);
-		assert.throws(
-			() => parseResourceDocument("---\nschemaVersion: 2\nid: portents/x/note/y\nkind: note\nname: Y\n---\n"),
-			/schemaVersion must be 1/,
-		);
+		assert.throws(() => parseResourceDocument("---\nschemaVersion: 2\nid: portents/x/note/y\nkind: note\nname: Y\n---\n"), /schemaVersion must be 1/);
 	});
 
 	it("refuses an oversized file before parsing it", () => {
@@ -132,12 +125,10 @@ describe("deterministic resource query", () => {
 			packRecord(resource({ id: "portents/greywater/npc/alias", kind: "npc", name: "Alias", aliases: ["Nesta"], body: "x" })),
 			packRecord(resource({ id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", body: "x" })),
 		];
-		assert.deepEqual(queryResourceRecords(records, { text: "Nesta" }).map((record) => record.resource.name), [
-			"Nesta",
-			"Alias",
-			"Tag",
-			"Body",
-		]);
+		assert.deepEqual(
+			queryResourceRecords(records, { text: "Nesta" }).map((record) => record.resource.name),
+			["Nesta", "Alias", "Tag", "Body"],
+		);
 	});
 
 	it("requires every query term and normalizes case and accents", () => {
@@ -151,14 +142,20 @@ describe("deterministic resource query", () => {
 			packRecord(resource({ id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", audience: ["gm"] })),
 			packRecord(resource({ id: "portents/greywater/place/shrine", kind: "place", name: "Shrine", audience: ["all"] })),
 		];
-		assert.deepEqual(queryResourceRecords(records, { kind: "place", audience: "participant/alice", limit: 1 }).map((record) => record.resource.name), ["Shrine"]);
+		assert.deepEqual(
+			queryResourceRecords(records, { kind: "place", audience: "participant/alice", limit: 1 }).map((record) => record.resource.name),
+			["Shrine"],
+		);
 		assert.equal(queryResourceRecords(records, { settingId: "other/setting" }).length, 0);
 	});
 
 	it("puts campaign developments before pack canon at an equal rank", () => {
 		const pack = packRecord(resource({ id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", body: "Canon." }));
 		const local = campaignRecord(resource({ id: "campaign/hollow-oath/npc/nesta", settingId: undefined, kind: "npc", name: "Nesta", body: "Now missing." }));
-		assert.deepEqual(queryResourceRecords([pack, local], { text: "Nesta" }).map((record) => record.origin), ["campaign", "pack"]);
+		assert.deepEqual(
+			queryResourceRecords([pack, local], { text: "Nesta" }).map((record) => record.origin),
+			["campaign", "pack"],
+		);
 	});
 
 	it("formats enough identity to choose an exact read", () => {
@@ -172,7 +169,10 @@ describe("deterministic resource query", () => {
 	it("uses stable id order instead of insertion order for ties", () => {
 		const a = packRecord(resource({ id: "portents/greywater/npc/a", kind: "npc", name: "A", body: "river" }));
 		const b = packRecord(resource({ id: "portents/greywater/npc/b", kind: "npc", name: "B", body: "river" }));
-		assert.deepEqual(queryResourceRecords([b, a], { text: "river" }).map((record) => record.resource.id), [a.resource.id, b.resource.id]);
+		assert.deepEqual(
+			queryResourceRecords([b, a], { text: "river" }).map((record) => record.resource.id),
+			[a.resource.id, b.resource.id],
+		);
 	});
 });
 
@@ -187,10 +187,7 @@ describe("resource contract", () => {
 	});
 
 	it("allows a campaign-only document with no setting", () => {
-		assert.deepEqual(
-			resourceProblems(resource({ id: "campaign/hollow-oath/note/house-ruling", settingId: undefined })),
-			[],
-		);
+		assert.deepEqual(resourceProblems(resource({ id: "campaign/hollow-oath/note/house-ruling", settingId: undefined })), []);
 	});
 
 	it("allows a campaign development to point at packaged canon", () => {
@@ -220,9 +217,7 @@ describe("resource contract", () => {
 	});
 
 	it("rejects malformed links, visibility, and supersedes ids", () => {
-		const problems = resourceProblems(
-			resource({ links: ["Nesta"], audience: ["participant/Alice" as "gm"], supersedes: "nesta" }),
-		);
+		const problems = resourceProblems(resource({ links: ["Nesta"], audience: ["participant/Alice" as "gm"], supersedes: "nesta" }));
 		assert.ok(problems.some((problem) => problem.includes("link must")));
 		assert.ok(problems.some((problem) => problem.includes("invalid audience")));
 		assert.ok(problems.some((problem) => problem.includes("supersedes")));

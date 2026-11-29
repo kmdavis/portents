@@ -73,25 +73,31 @@ function reportContainerFailure() {
 	process.stderr.write(`in-container HTTP probe (exit ${probe.status ?? "unknown"}):\n${probe.stdout ?? ""}${probe.stderr ?? ""}`);
 }
 
-
 let credential;
 let containerCreated = false;
 try {
 	docker(["build", "--file", "packages/server/Dockerfile", "--tag", image, "."]);
 	docker(["volume", "create", volume]);
-	const installOutput = docker([
-		"run", "--rm", "--mount", `type=volume,source=${volume},target=/data`,
-		"--env", "PORTENTS_DATA_DIR=/data", image, "install",
-	]);
+	const installOutput = docker(["run", "--rm", "--mount", `type=volume,source=${volume},target=/data`, "--env", "PORTENTS_DATA_DIR=/data", image, "install"]);
 	const credentialLine = installOutput.split(/\r?\n/).find((line) => /^[A-Za-z0-9_-]{32,}$/.test(line));
 	if (!credentialLine) throw new Error("Install did not emit a one-time bearer credential");
 	credential = credentialLine;
 
 	docker([
-		"run", "--detach", "--name", container,
-		"--mount", `type=volume,source=${volume},target=/data`,
-		"--env", "PORTENTS_DATA_DIR=/data",
-		image, "start", "--host", "0.0.0.0", "--port", "7331",
+		"run",
+		"--detach",
+		"--name",
+		container,
+		"--mount",
+		`type=volume,source=${volume},target=/data`,
+		"--env",
+		"PORTENTS_DATA_DIR=/data",
+		image,
+		"start",
+		"--host",
+		"0.0.0.0",
+		"--port",
+		"7331",
 	]);
 	containerCreated = true;
 	try {
@@ -127,7 +133,10 @@ try {
 		const stopped = spawnSync("docker", ["rm", "--force", container], { encoding: "utf8" });
 		if (stopped.status !== 0) process.stderr.write("Warning: unable to remove smoke-test container.\n");
 	}
-	for (const [resource, name] of [["volume", volume], ["image", image]]) {
+	for (const [resource, name] of [
+		["volume", volume],
+		["image", image],
+	]) {
 		const removed = spawnSync("docker", [resource, "rm", name], { encoding: "utf8" });
 		if (removed.status !== 0) process.stderr.write(`Warning: unable to remove smoke-test ${resource}.\n`);
 	}

@@ -78,9 +78,7 @@ describe("declared overrides", () => {
 			overrides: [{ kind: "table", id: "wild-magic", reason: "system-specific" }],
 		};
 		const applied = createRegistry([generic, system]).appliedOverrides();
-		assert.deepEqual(applied, [
-			{ kind: "table", id: "wild-magic", reason: "system-specific", by: "dnd", replaced: "generic" },
-		]);
+		assert.deepEqual(applied, [{ kind: "table", id: "wild-magic", reason: "system-specific", by: "dnd", replaced: "generic" }]);
 	});
 
 	it("still allows the blunt flag for a scratch pack", () => {
@@ -137,15 +135,17 @@ describe("settings and resources in the registry", () => {
 		id: "greywater-pack",
 		settings: [setting],
 		resources: [shrine],
-		imageMaps: [{
-			schemaVersion: 1,
-			id: "portents/greywater/map/region",
-			settingId: setting.id,
-			name: "Greywater",
-			scope: "region",
-			asset: { key: "maps/region.webp", mimeType: "image/webp", width: 800, height: 500, alt: "Greywater region" },
-			pins: [{ id: "shrine", x: 0.2, y: 0.8, label: "Shrine", resourceId: shrine.id }],
-		}],
+		imageMaps: [
+			{
+				schemaVersion: 1,
+				id: "portents/greywater/map/region",
+				settingId: setting.id,
+				name: "Greywater",
+				scope: "region",
+				asset: { key: "maps/region.webp", mimeType: "image/webp", width: 800, height: 500, alt: "Greywater region" },
+				pins: [{ id: "shrine", x: 0.2, y: 0.8, label: "Shrine", resourceId: shrine.id }],
+			},
+		],
 	};
 
 	it("looks up each setting content kind and its owner", () => {
@@ -159,8 +159,14 @@ describe("settings and resources in the registry", () => {
 	it("groups resources and maps by setting in stable id order", () => {
 		const another = { ...shrine, id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", links: [shrine.id] };
 		const registry = createRegistry([{ ...pack, resources: [shrine, another] }]);
-		assert.deepEqual(registry.resourcesForSetting(setting.id).map((resource) => resource.id), [another.id, shrine.id]);
-		assert.deepEqual(registry.imageMapsForSetting(setting.id).map((map) => map.id), ["portents/greywater/map/region"]);
+		assert.deepEqual(
+			registry.resourcesForSetting(setting.id).map((resource) => resource.id),
+			[another.id, shrine.id],
+		);
+		assert.deepEqual(
+			registry.imageMapsForSetting(setting.id).map((map) => map.id),
+			["portents/greywater/map/region"],
+		);
 	});
 
 	it("rejects a resource whose setting is not loaded", () => {
@@ -171,21 +177,21 @@ describe("settings and resources in the registry", () => {
 	});
 
 	it("rejects dangling resource links and map pins", () => {
+		assert.throws(() => createRegistry([{ ...pack, resources: [{ ...shrine, links: ["portents/greywater/npc/ghost"] }] }]), /refers to resource.*ghost/);
 		assert.throws(
-			() => createRegistry([{ ...pack, resources: [{ ...shrine, links: ["portents/greywater/npc/ghost"] }] }]),
-			/refers to resource.*ghost/,
-		);
-		assert.throws(
-			() => createRegistry([{ ...pack, imageMaps: [{ ...pack.imageMaps![0], pins: [{ id: "ghost", x: 0.5, y: 0.5, label: "Ghost", resourceId: "portents/greywater/npc/ghost" }] }] }]),
+			() =>
+				createRegistry([
+					{
+						...pack,
+						imageMaps: [{ ...pack.imageMaps![0], pins: [{ id: "ghost", x: 0.5, y: 0.5, label: "Ghost", resourceId: "portents/greywater/npc/ghost" }] }],
+					},
+				]),
 			/refers to resource.*ghost/,
 		);
 	});
 
 	it("requires packaged resources to name a setting", () => {
-		assert.throws(
-			() => createRegistry([{ id: "loose", resources: [{ ...shrine, settingId: undefined }] }]),
-			/settingId is required/,
-		);
+		assert.throws(() => createRegistry([{ id: "loose", resources: [{ ...shrine, settingId: undefined }] }]), /settingId is required/);
 	});
 
 	it("uses the existing declared override rules for resources", () => {

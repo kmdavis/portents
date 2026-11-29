@@ -79,8 +79,7 @@ for (const entry of ENTRIES) {
 
 if (failed) {
 	console.error(
-		"\nA browser entry point pulled in something that only exists in Node.\n" +
-			"Move it behind a port in src/ports and implement it in src/adapters/node.",
+		"\nA browser entry point pulled in something that only exists in Node.\n" + "Move it behind a port in src/ports and implement it in src/adapters/node.",
 	);
 	process.exit(1);
 }

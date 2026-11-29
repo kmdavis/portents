@@ -40,14 +40,14 @@ describe("expandDeck", () => {
 
 	it("keeps duplicates adjacent and identical", () => {
 		const cards = expandDeck(deck);
-		assert.deepEqual(cards.slice(2).map((card) => card.name), ["Gamma", "Gamma", "Gamma"]);
+		assert.deepEqual(
+			cards.slice(2).map((card) => card.name),
+			["Gamma", "Gamma", "Gamma"],
+		);
 	});
 
 	it("rejects a bad count", () => {
-		assert.throws(
-			() => expandDeck({ ...deck, cards: [{ name: "Bad", count: 0 }] }),
-			/has a bad count: 0/,
-		);
+		assert.throws(() => expandDeck({ ...deck, cards: [{ name: "Bad", count: 0 }] }), /has a bad count: 0/);
 		assert.throws(() => expandDeck({ ...deck, cards: [{ name: "Bad", count: 1.5 }] }), DeckError);
 	});
 });
@@ -57,7 +57,10 @@ describe("createPile", () => {
 		const pile = createPile(deck, { rng: rng() });
 		assert.equal(pile.draw.length, 5);
 		assert.equal(pile.discard.length, 0);
-		assert.deepEqual([...pile.draw].sort((a, b) => a - b), [0, 1, 2, 3, 4]);
+		assert.deepEqual(
+			[...pile.draw].sort((a, b) => a - b),
+			[0, 1, 2, 3, 4],
+		);
 	});
 
 	it("shuffles reproducibly from a seed", () => {
@@ -122,10 +125,7 @@ describe("drawFromPile", () => {
 	});
 
 	it("refuses to draw more cards than the deck holds", () => {
-		assert.throws(
-			() => drawFromPile(deck, createPile(deck, { rng: rng() }), { count: 6 }),
-			/Cannot draw 6 cards from test-deck, which has 5/,
-		);
+		assert.throws(() => drawFromPile(deck, createPile(deck, { rng: rng() }), { count: 6 }), /Cannot draw 6 cards from test-deck, which has 5/);
 	});
 
 	it("refuses a pile that no longer matches the deck", () => {
@@ -252,6 +252,9 @@ describe("deckProblems", () => {
 			...deck,
 			cards: [{ name: "Same" }, { name: "Same" }],
 		});
-		assert.ok(problems.some((p) => /two cards named "Same"/.test(p)), problems.join("; "));
+		assert.ok(
+			problems.some((p) => /two cards named "Same"/.test(p)),
+			problems.join("; "),
+		);
 	});
 });

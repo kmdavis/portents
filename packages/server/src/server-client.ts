@@ -3,21 +3,11 @@ import { randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
-import {
-	DEFAULT_DATA_DIRECTORY,
-	DEFAULT_SERVER_HOST,
-	DEFAULT_SERVER_PORT,
-	installLocalServer,
-	startServer,
-	type RunningServer,
-} from "./runtime.ts";
+import { DEFAULT_DATA_DIRECTORY, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT, installLocalServer, startServer, type RunningServer } from "./runtime.ts";
 
 export interface ConfiguredCommandClient {
 	execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>>;
-	executeWithRevision<C extends Command>(
-		command: C,
-		options?: CommandClientOptions,
-	): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }>;
+	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }>;
 }
 
 interface LocalClientConfig {
@@ -44,8 +34,7 @@ function parseConfig(text: string): ClientConfig {
 	} catch {
 		throw new Error(recoveryMessage());
 	}
-	if (typeof value !== "object" || value === null || !("credential" in value) ||
-		typeof value.credential !== "string" || value.credential.length === 0) {
+	if (typeof value !== "object" || value === null || !("credential" in value) || typeof value.credential !== "string" || value.credential.length === 0) {
 		throw new Error(recoveryMessage());
 	}
 	if ("mode" in value && value.mode === "remote" && "endpoint" in value && typeof value.endpoint === "string") {
@@ -145,11 +134,15 @@ function localConfig(): Promise<{ readonly config: ClientConfig; readonly dataDi
 /** Persist explicitly configured credentials without changing the server identity. */
 export async function saveRemoteCommandConfig(endpoint: string, credential: string): Promise<void> {
 	createHttpCommandClient({ endpoint, credential });
-	await writeConfig(process.env.PORTENTS_DATA_DIR ?? DEFAULT_DATA_DIRECTORY, {
-		mode: "remote",
-		endpoint,
-		credential,
-	}, true);
+	await writeConfig(
+		process.env.PORTENTS_DATA_DIR ?? DEFAULT_DATA_DIRECTORY,
+		{
+			mode: "remote",
+			endpoint,
+			credential,
+		},
+		true,
+	);
 }
 
 /** Validate and persist an existing credential for automatic local server startup. */
@@ -195,10 +188,12 @@ export async function withCommandClient<T>(
 		throw new Error("Could not start the local Portents server; no request or credential was sent to the configured port.", { cause: error });
 	}
 	try {
-		return await callback(createHttpCommandClient({
-			endpoint: `http://${DEFAULT_SERVER_HOST}:${server.port}`,
-			credential: config.credential,
-		}));
+		return await callback(
+			createHttpCommandClient({
+				endpoint: `http://${DEFAULT_SERVER_HOST}:${server.port}`,
+				credential: config.credential,
+			}),
+		);
 	} finally {
 		await server.close();
 	}

@@ -26,12 +26,7 @@ describe("licence conformance", () => {
 	}
 
 	it("carries no adapted content, so needs no NOTICE", () => {
-		const licences = new Set(
-			pfPacks.flatMap((pack) => [
-				...(pack.decks ?? []).map((d) => d.provenance?.license),
-				...(pack.sheets ?? []).map(() => "CC0-1.0"),
-			]),
-		);
+		const licences = new Set(pfPacks.flatMap((pack) => [...(pack.decks ?? []).map((d) => d.provenance?.license), ...(pack.sheets ?? []).map(() => "CC0-1.0")]));
 		assert.deepEqual([...licences].sort(), ["CC0-1.0"]);
 	});
 
@@ -57,7 +52,10 @@ describe("the crit decks", () => {
 	it("cost actions rather than turns", () => {
 		// The reason these override the generic decks at all. A generic card can say
 		// "lose your next turn"; in a three-action system that is a different game.
-		const all = [...critHits.cards, ...critFumbles.cards].map((c) => c.text ?? "").join(" ").toLowerCase();
+		const all = [...critHits.cards, ...critFumbles.cards]
+			.map((c) => c.text ?? "")
+			.join(" ")
+			.toLowerCase();
 		assert.match(all, /lose (?:one|your next) action/);
 		assert.doesNotMatch(all, /lose your next turn/, "a lost-turn cost survived");
 	});

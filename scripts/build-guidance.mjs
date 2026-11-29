@@ -32,25 +32,9 @@ const PACKAGES = ["content-generic", "content-dnd", "content-pf"];
  */
 const ALIASES = {
 	generic: ["generic", "generic d20", "d20"],
-	"dnd-5e-2024": [
-		"5e",
-		"dnd",
-		"d&d",
-		"dnd 5e",
-		"d&d 5e",
-		"5e (2024)",
-		"5e 2024",
-		"dnd 5e 2024",
-		"d&d 5e 2024",
-	],
+	"dnd-5e-2024": ["5e", "dnd", "d&d", "dnd 5e", "d&d 5e", "5e (2024)", "5e 2024", "dnd 5e 2024", "d&d 5e 2024"],
 	"dnd-5e-2014": ["5e (2014)", "5e 2014", "dnd 5e 2014", "d&d 5e 2014"],
-	"pf2e-remaster": [
-		"pf2e",
-		"pathfinder 2e",
-		"pf2e (remaster)",
-		"pf2e remaster",
-		"pathfinder 2e remaster",
-	],
+	"pf2e-remaster": ["pf2e", "pathfinder 2e", "pf2e (remaster)", "pf2e remaster", "pathfinder 2e remaster"],
 	"pf2e-legacy": ["pf2e (legacy)", "pf2e legacy", "pathfinder 2e legacy"],
 	pf1e: ["pf1e", "pathfinder 1e"],
 };
@@ -111,7 +95,9 @@ for (const pkg of PACKAGES) {
 	const dir = join("packages", pkg, "guidance");
 	let files;
 	try {
-		files = readdirSync(dir).filter((name) => name.endsWith(".md")).sort();
+		files = readdirSync(dir)
+			.filter((name) => name.endsWith(".md"))
+			.sort();
 	} catch {
 		continue;
 	}
@@ -141,8 +127,7 @@ for (const pkg of PACKAGES) {
 		"",
 		"export const guidance: readonly SystemGuidance[] = [",
 		...entries.map(
-			(entry) =>
-				`\t{\n\t\tid: ${JSON.stringify(entry.id)},\n\t\taliases: ${JSON.stringify(entry.aliases)},\n\t\tbody: ${JSON.stringify(entry.body)},\n\t},`,
+			(entry) => `\t{\n\t\tid: ${JSON.stringify(entry.id)},\n\t\taliases: ${JSON.stringify(entry.aliases)},\n\t\tbody: ${JSON.stringify(entry.body)},\n\t},`,
 		),
 		"];",
 		"",

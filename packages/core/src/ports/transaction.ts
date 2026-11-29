@@ -187,7 +187,6 @@ function assertJsonValue(value: unknown, ancestors = new Set<object>()): asserts
 	ancestors.delete(value);
 }
 
-
 function parseRevision(value: string | undefined, key: StorageKey): number {
 	if (value === undefined) return 0;
 	if (!/^(0|[1-9]\d*)$/.test(value)) throw new StorageError("Invalid campaign revision record", key);
@@ -207,10 +206,15 @@ function parseReceipt(value: string, key: StorageKey): StoredCommandReceipt {
 		throw new StorageError("Invalid idempotency replay record", key);
 	}
 	const record = parsed as Record<string, unknown>;
-	if (record.version !== 1 || typeof record.requestFingerprint !== "string" ||
-		!Number.isSafeInteger(record.expectedRevision) || (record.expectedRevision as number) < 0 ||
-		!Number.isSafeInteger(record.revision) || (record.revision as number) < 1 ||
-		!Object.hasOwn(record, "result")) {
+	if (
+		record.version !== 1 ||
+		typeof record.requestFingerprint !== "string" ||
+		!Number.isSafeInteger(record.expectedRevision) ||
+		(record.expectedRevision as number) < 0 ||
+		!Number.isSafeInteger(record.revision) ||
+		(record.revision as number) < 1 ||
+		!Object.hasOwn(record, "result")
+	) {
 		throw new StorageError("Invalid idempotency replay record", key);
 	}
 	return record as unknown as StoredCommandReceipt;
@@ -220,10 +224,7 @@ function parseReceipt(value: string, key: StorageKey): StoredCommandReceipt {
  * Read a campaign's revision in the caller's transaction snapshot. Read the
  * campaign documents in that same transaction when returning a state snapshot.
  */
-export async function readCampaignRevision(
-	transaction: StorageTransaction,
-	campaignRoot: StorageKey,
-): Promise<number> {
+export async function readCampaignRevision(transaction: StorageTransaction, campaignRoot: StorageKey): Promise<number> {
 	const root = validateCampaignRoot(campaignRoot);
 	const revisionKey = assertValidKey(`${transactionMetadataRoot(root)}/revision`);
 	return parseRevision(await transaction.read(revisionKey), revisionKey);
@@ -254,8 +255,7 @@ export async function executeCampaignCommand<T extends JsonValue>(
 		const replayText = await transaction.read(replayKey);
 		if (replayText !== undefined) {
 			const replay = parseReceipt(replayText, replayKey);
-			if (replay.requestFingerprint !== input.requestFingerprint ||
-				replay.expectedRevision !== input.expectedRevision) {
+			if (replay.requestFingerprint !== input.requestFingerprint || replay.expectedRevision !== input.expectedRevision) {
 				throw new IdempotencyConflictError(idempotencyKey);
 			}
 			return { revision: replay.revision, result: replay.result as T, replayed: true };

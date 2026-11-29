@@ -10,11 +10,13 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "check:browser": "pnpm --filter @portents/core check:browser && node scripts/check-browser-packages.mjs",
-    "check": "pnpm typecheck && pnpm test && pnpm check:browser",
+    "check:quality": "biome check .",
+    "check": "pnpm check:quality && pnpm typecheck && pnpm test && pnpm check:browser",
     "manual": "node manual/build.mjs",
     "build:guidance": "node scripts/build-guidance.mjs"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@portents/core": "workspace:*",
     "@types/node": "^26.3.0",
     "esbuild": "^0.25.0",

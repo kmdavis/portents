@@ -38,9 +38,7 @@ export const SRD_5_1_STATEMENT =
 	"https://creativecommons.org/licenses/by/4.0/legalcode.";
 
 /** Section 5 of CC-BY-4.0 disclaims warranties; both SRDs point this out. */
-const DISCLAIMER =
-	"Section 5 of CC-BY-4.0 includes a Disclaimer of Warranties and Limitation of Liability that limits " +
-	"the licensor's liability to you.";
+const DISCLAIMER = "Section 5 of CC-BY-4.0 includes a Disclaimer of Warranties and Limitation of Liability that limits " + "the licensor's liability to you.";
 
 export const SRD_5_2_1: Attribution = {
 	title: "System Reference Document 5.2.1",
@@ -52,8 +50,7 @@ export const SRD_5_2_1: Attribution = {
 	disclaimer: DISCLAIMER,
 	modified: true,
 	modificationNote:
-		"entries restructured into this library's dice-keyed table shape and condensed to one line each; " +
-		"mechanics summarised rather than reproduced in full",
+		"entries restructured into this library's dice-keyed table shape and condensed to one line each; " + "mechanics summarised rather than reproduced in full",
 };
 
 export const SRD_5_1: Attribution = {
@@ -65,6 +62,5 @@ export const SRD_5_1: Attribution = {
 	copyright: SRD_5_1_STATEMENT,
 	disclaimer: DISCLAIMER,
 	modified: true,
-	modificationNote:
-		"entries restructured into this library's dice-keyed table shape and condensed to one line each",
+	modificationNote: "entries restructured into this library's dice-keyed table shape and condensed to one line each",
 };

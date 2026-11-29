@@ -12,16 +12,7 @@
  * at mid-fight. Keys absent from a given system's sheet are simply skipped, which is
  * why one list serves fifth edition and Pathfinder both.
  */
-export const PARTY_STAT_KEYS: readonly string[] = [
-	"HP",
-	"AC",
-	"Hit Dice",
-	"Death Saves",
-	"Conditions",
-	"Hero Points",
-	"Dying",
-	"Wounded",
-];
+export const PARTY_STAT_KEYS: readonly string[] = ["HP", "AC", "Hit Dice", "Death Saves", "Conditions", "Hero Points", "Dying", "Wounded"];
 
 /**
  * Shown even when the sheet has no value for them.

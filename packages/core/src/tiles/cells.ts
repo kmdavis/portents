@@ -273,9 +273,7 @@ function buildIndexes(specs: readonly CellSpec[]): {
 		if (byKind.has(spec.kind)) throw new Error(`Cell registry: duplicate kind ${JSON.stringify(spec.kind)}`);
 
 		if ([...spec.glyph].length !== 1) {
-			throw new Error(
-				`Cell registry: ${spec.kind} has glyph ${JSON.stringify(spec.glyph)}; glyphs must be exactly one character`,
-			);
+			throw new Error(`Cell registry: ${spec.kind} has glyph ${JSON.stringify(spec.glyph)}; glyphs must be exactly one character`);
 		}
 		const code = spec.glyph.codePointAt(0)!;
 		if (code < 0x20 || code > 0x7e) {
@@ -286,10 +284,7 @@ function buildIndexes(specs: readonly CellSpec[]): {
 		}
 		const clash = byGlyph.get(spec.glyph);
 		if (clash) {
-			throw new Error(
-				`Cell registry: ${spec.kind} and ${clash.kind} both use glyph ${JSON.stringify(spec.glyph)}; ` +
-					"parsing would be ambiguous",
-			);
+			throw new Error(`Cell registry: ${spec.kind} and ${clash.kind} both use glyph ${JSON.stringify(spec.glyph)}; ` + "parsing would be ambiguous");
 		}
 
 		byKind.set(spec.kind, spec);

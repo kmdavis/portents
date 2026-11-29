@@ -9,8 +9,7 @@
 process.env.NO_COLOR = "1";
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -133,7 +132,10 @@ describe("portents roll", () => {
 
 	it("sums a batch in --json", async () => {
 		const parsed = JSON.parse((await cli("roll", "3#1d6", "--seed", "s", "--json")).stdout);
-		assert.equal(parsed.sum, parsed.results.reduce((a: number, r: { total: number }) => a + r.total, 0));
+		assert.equal(
+			parsed.sum,
+			parsed.results.reduce((a: number, r: { total: number }) => a + r.total, 0),
+		);
 	});
 
 	it("exits 2 with usage advice when given nothing", async () => {
@@ -227,7 +229,12 @@ describe("portents map", () => {
 		const path = join(scratch, "map.png");
 		const { code, stderr } = await cli("map", "--seed", "p", "--png", path);
 		if (code === 0) {
-			assert.ok(readFileSync(path).subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), "not a PNG");
+			assert.ok(
+				readFileSync(path)
+					.subarray(0, 8)
+					.equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+				"not a PNG",
+			);
 		} else {
 			assert.match(stderr, /needs @resvg\/resvg-js/);
 			assert.match(stderr, /pnpm add @resvg\/resvg-js/);
@@ -256,9 +263,7 @@ describe("the vector output", () => {
 	it("keeps the vector out of --json unless asked for", async () => {
 		const bare = JSON.parse((await run(["map", "--seed", "j2", "--json"])).stdout);
 		assert.ok(!("svg" in bare), "a whole SVG document in --json by default");
-		const withSvg = JSON.parse(
-			(await run(["map", "--seed", "j2", "--svg", join(scratch, "j.svg"), "--json"])).stdout,
-		);
+		const withSvg = JSON.parse((await run(["map", "--seed", "j2", "--svg", join(scratch, "j.svg"), "--json"])).stdout);
 		assert.match(withSvg.svg, /^<svg/);
 	});
 });
@@ -364,7 +369,6 @@ describe("help and errors", () => {
 		}
 	});
 
-
 	it("prints a version", async () => {
 		assert.match((await cli("--version")).stdout, /^\d+\.\d+\.\d+$/m);
 	});
@@ -435,7 +439,10 @@ describe("server-backed campaign commands", () => {
 			assert.equal(campaign.revision, 0);
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
-			assert.deepEqual(JSON.parse(listed.stdout).map((entry: { id: string }) => entry.id), [campaign.id]);
+			assert.deepEqual(
+				JSON.parse(listed.stdout).map((entry: { id: string }) => entry.id),
+				[campaign.id],
+			);
 			const rolled = await cli("campaign", "roll", campaign.id, "1d6+2", "--json");
 			assert.equal(rolled.code, 0, rolled.stderr);
 			assert.equal(JSON.parse(rolled.stdout).totals.length, 1);
@@ -447,7 +454,7 @@ describe("server-backed campaign commands", () => {
 				if (value === undefined) delete process.env[name];
 				else process.env[name] = value;
 			}
-			await new Promise<void>((resolve, reject) => occupied.close((error) => error ? reject(error) : resolve()));
+			await new Promise<void>((resolve, reject) => occupied.close((error) => (error ? reject(error) : resolve())));
 		}
 	});
 
@@ -462,7 +469,10 @@ describe("server-backed campaign commands", () => {
 			delete process.env.PORTENTS_ENDPOINT;
 			delete process.env.PORTENTS_CREDENTIAL;
 			const results = await Promise.all([cli("campaign", "list"), cli("campaign", "list")]);
-			assert.deepEqual(results.map((result) => result.code), [0, 0]);
+			assert.deepEqual(
+				results.map((result) => result.code),
+				[0, 0],
+			);
 			const config = JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")) as { credential?: string };
 			assert.ok(config.credential);
 		} finally {
@@ -510,7 +520,7 @@ describe("server-backed campaign commands", () => {
 				resolve(address.port);
 			});
 		});
-		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
 		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port });
 		const server = await startServer({ dataDir, host: "127.0.0.1", port });
 		try {
@@ -537,7 +547,10 @@ describe("server-backed campaign commands", () => {
 			delete process.env.PORTENTS_CREDENTIAL;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
-			assert.deepEqual(JSON.parse(listed.stdout).map((campaign: { id: string }) => campaign.id), [id]);
+			assert.deepEqual(
+				JSON.parse(listed.stdout).map((campaign: { id: string }) => campaign.id),
+				[id],
+			);
 		} finally {
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
@@ -585,7 +598,7 @@ describe("server-backed campaign commands", () => {
 				resolve(address.port);
 			});
 		});
-		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
 		try {
 			process.env.PORTENTS_DATA_DIR = join(scratch, "loopback-server");
 			process.env.PORTENTS_HOST = "0.0.0.0";
@@ -640,9 +653,7 @@ describe("server-backed campaign commands", () => {
 				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "roll-1", kind: "roll" }] },
 			};
 		});
-		const result = await run([
-			"campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll",
-		], { client });
+		const result = await run(["campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll"], { client });
 		assert.equal(result.code, 0, result.stderr);
 		assert.equal(requests.length, 2);
 		assert.deepEqual(requests[1], requests[0]);
@@ -663,7 +674,7 @@ describe("server-backed campaign commands", () => {
 				resolve(address.port);
 			});
 		});
-		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
 		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port });
 		const server = await startServer({ dataDir, host: "127.0.0.1", port });
 		try {
@@ -697,14 +708,13 @@ describe("server-backed campaign commands", () => {
 				});
 			});
 		} catch (error) {
-			if (typeof error === "object" && error !== null && "code" in error &&
-				["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"].includes(String(error.code))) {
+			if (typeof error === "object" && error !== null && "code" in error && ["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"].includes(String(error.code))) {
 				context.skip("IPv6 loopback is unavailable");
 				return;
 			}
 			throw error;
 		}
-		await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
 
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
