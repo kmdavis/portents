@@ -19,6 +19,27 @@ Portents is a host-neutral tabletop RPG engine for AI-assisted play. The engine 
 - packages/room: experimental transport-neutral coordination, not a hosted multiplayer server.
 - manual: visual checks; site/public and site/src are website sources, docs is generated deployment output.
 
+## Engineering standards
+
+- Keep dependency direction one-way: host presentation/transport → application actions → core mechanics and ports. Core stays host-neutral and inference-free; hosts do not reimplement mechanics or mutate server-authoritative state.
+- Treat the authenticated server as authority for durable campaigns. Enforce ownership before reading or replaying private data; authorization is not the same as player-safe projection. Check confidentiality before serialization, not only in UI.
+- Server mutations must keep related state, ledger, piles/counters, pending-action state, revision and idempotency result within the transaction boundary. Check expected revisions, authorize before replay, and make retries return the committed result. A server commit does not prove a host durably delivered or displayed that result.
+- Validate untrusted input at runtime boundaries and preserve typed errors through protocol adapters. Version public protocol independently; incompatible wire changes require an explicit protocol version change. Archive schemas need documented compatibility and explicit, non-destructive migration; never silently rewrite campaign data.
+- Bound CPU, memory, input, output and I/O for untrusted or growing workloads. Prefer deterministic limit tests over wall-clock CI thresholds. Make performance claims only from reproducible, representative measurements; do not optimize speculatively.
+- Keep failures explicit and logs/errors sanitized. Never replace a failed operation with plausible gameplay output or expose credentials, private campaign content, raw storage errors or internal stacks.
+- Test consumer-visible behavior, negative and failure paths, restart/retry/concurrency where relevant, and shared adapter conformance/parity. A test command that exits successfully without executing relevant tests is not evidence.
+- Preserve strict TypeScript, explicit package dependencies, frozen lockfile installs, and cross-platform behavior. Generated outputs must be regenerated from their source and checked; do not hand-edit generated files.
+- Keep changes cohesive and readable; choose clear names, explicit contracts and useful documentation. Avoid arbitrary file-size, function-length, complexity or coverage thresholds.
+- Dependency and content provenance is required. Do not add dependencies, RPG content or bundled assets with uncertain or restrictive rights without explicit review. See [CONTRIBUTING.md](CONTRIBUTING.md) for the licensing policy.
+
+## Quality gates and exceptions
+
+- Required on every change: pinned package manager, frozen install, formatting/lint, strict typecheck, relevant tests, browser boundary checks, generated-content checks, package builds and Docker smoke. Use the root scripts and CI workflow; report exactly what ran and what did not.
+- Linux and macOS CI currently run; Windows CI and line-ending normalization are assigned to [#49](https://github.com/kmdavis/portents/issues/49). Do not describe Windows as verified until that gate lands.
+- License inventory/enforcement belongs to [#50](https://github.com/kmdavis/portents/issues/50); advisory baseline, weekly scans and grouped dependency updates belong to [#51](https://github.com/kmdavis/portents/issues/51). Until then, do not claim dependency licensing or vulnerability status is clean.
+- Coverage reporting without a minimum threshold, executable audit evidence and initial performance measurements belong to [#53](https://github.com/kmdavis/portents/issues/53). Bounded computation regressions follow [#45](https://github.com/kmdavis/portents/issues/45). Full workload/security/deployment review remains with [#24](https://github.com/kmdavis/portents/issues/24), [#26](https://github.com/kmdavis/portents/issues/26) and [#28](https://github.com/kmdavis/portents/issues/28).
+- The persistent website demo migrates to authenticated server authority in [#16](https://github.com/kmdavis/portents/issues/16); do not add a parallel browser-local campaign transaction architecture. Reassess shared package boundaries after that migration; no speculative package split before then.
+
 ## Invariants
 
 - Honest dice: all mechanical random results come from engine tools. Preserve seed reproducibility, randomness consumption order, exact roll formatting where contracted, and append-only campaign ledger identity. Never fabricate or recycle ledger results.

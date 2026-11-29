@@ -264,6 +264,4 @@ Code is MIT. See [LICENSE](LICENSE).
 
 ## Contributing
 
-There is no contribution process yet; the API is still moving. If you want to
-add a tile set or a content pack, the formats are documented in
-[`packages/core/README.md`](packages/core/README.md) and the tests will tell you what you got wrong.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the engineering contract, development checks, and licensing and provenance policy. Package-specific setup and behavior are documented in each package README.
