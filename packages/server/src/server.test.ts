@@ -809,7 +809,7 @@ describe("local and self-hosted command server", () => {
 			const campaignText = await storage.read(`${root}/campaign.md`);
 			assert.ok(campaignText);
 			const campaign = parseDocument(campaignText);
-			const legacyPendingExpression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
+			const pendingExpression = "1d20+5";
 			await storage.write(
 				`${root}/campaign.md`,
 				stringifyDocument({
@@ -817,7 +817,7 @@ describe("local and self-hosted command server", () => {
 						...campaign.data,
 						pendingRoll: {
 							id: "pending_legacy",
-							expression: legacyPendingExpression,
+							expression: pendingExpression,
 							reason: "archive check",
 							requestedAt: "2025-01-01T00:00:00.000Z",
 						},
@@ -829,7 +829,7 @@ describe("local and self-hosted command server", () => {
 				`${root}/actions/pending_legacy.json`,
 				`${JSON.stringify({
 					id: "pending_legacy",
-					expression: legacyPendingExpression,
+					expression: pendingExpression,
 					reason: "archive check",
 					status: "pending",
 				})}\n`,
@@ -859,10 +859,10 @@ describe("local and self-hosted command server", () => {
 				key: assertValidKey(`${root}/rolls.jsonl`),
 				clock: fixedClock("2025-01-01T00:00:00.000Z"),
 			});
-			const historicalExpression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
+			const completedExpression = "1d20+5";
 			const completedLedgerEntry = await ledger.append({
 				kind: "roll",
-				request: historicalExpression,
+				request: completedExpression,
 				reason: "archive check",
 				result: "1d20+5: [17] = **17**",
 				total: 17,
@@ -871,7 +871,7 @@ describe("local and self-hosted command server", () => {
 			});
 			const historicalAction = {
 				id: "completed_1",
-				expression: historicalExpression,
+				expression: completedExpression,
 				reason: "archive check",
 				dc: 15,
 				status: "completed",
@@ -940,7 +940,7 @@ describe("local and self-hosted command server", () => {
 				await storage.read(`${legacyImportedRoot}/actions/pending_legacy.json`),
 				`${JSON.stringify({
 					id: "pending_legacy",
-					expression: legacyPendingExpression,
+					expression: pendingExpression,
 					reason: "archive check",
 					status: "pending",
 				})}\n`,
@@ -1053,10 +1053,24 @@ describe("local and self-hosted command server", () => {
 			assert.equal(oversizedImport.status, 413);
 			const campaignKeysBeforeInvalidImport = await storage.list("campaigns/");
 			const exportedCampaignText = archive.files.find((file) => file.path === "campaign.md")!.contents;
-			assert.ok(exportedCampaignText.includes(`expression: ${legacyPendingExpression}`));
-			const invalidPendingExpression = replaceCampaignDocument(archive, exportedCampaignText.replace(`expression: ${legacyPendingExpression}`, "expression: "));
+			assert.ok(exportedCampaignText.includes(`expression: ${pendingExpression}`));
+			const invalidPendingExpression = replaceCampaignDocument(archive, exportedCampaignText.replace(`expression: ${pendingExpression}`, "expression: "));
 			const invalidPendingImport = await importRequest(recipient.credential, "archive-invalid-pending-expression", invalidPendingExpression);
 			assert.equal(invalidPendingImport.status, 400);
+			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
+			const overLimitPendingExpression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
+			const overLimitPendingArchive = replaceArchiveFile(
+				replaceCampaignDocument(archive, exportedCampaignText.replace(`expression: ${pendingExpression}`, `expression: ${overLimitPendingExpression}`)),
+				"actions/pending_legacy.json",
+				`${JSON.stringify({
+					id: "pending_legacy",
+					expression: overLimitPendingExpression,
+					reason: "archive check",
+					status: "pending",
+				})}\n`,
+			);
+			const overLimitPendingImport = await importRequest(recipient.credential, "archive-over-limit-pending-expression", overLimitPendingArchive);
+			assert.equal(overLimitPendingImport.status, 400);
 			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);
 			const invalidCampaignArchive = replaceCampaignDocument(
 				archive,
@@ -1149,6 +1163,18 @@ describe("local and self-hosted command server", () => {
 					"archive-action-wrong-expression",
 					(action: Record<string, any>) => {
 						action.expression = "1d20";
+					},
+				],
+				[
+					"archive-action-repeat-cardinality",
+					(action: Record<string, any>) => {
+						action.expression = "2#1d20+5";
+					},
+				],
+				[
+					"archive-action-over-limit-expression",
+					(action: Record<string, any>) => {
+						action.expression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
 					},
 				],
 				[

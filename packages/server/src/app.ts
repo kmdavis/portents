@@ -2,17 +2,20 @@ import { createHash, randomUUID } from "node:crypto";
 import {
 	defaultRandomSource,
 	assertValidKey,
+	assertRollBudget,
 	createRegistry,
 	deckSize,
 	executeCampaignCommand,
 	IdempotencyConflictError,
 	isRollEventKind,
+	parse,
 	parseDocument,
 	pileMatchesDeck,
 	type Pile,
 	type JsonValue,
 	readCampaignRevision,
 	sheetProblems,
+	splitRepeat,
 	StorageError,
 	StaleCampaignRevisionError,
 	type Storage,
@@ -523,9 +526,10 @@ function invalidCampaignArchiveData(): never {
 	throw new ProtocolValidationError("Campaign archive contains invalid campaign data");
 }
 
-function historicalLedgerRequest(expression: string): string {
-	const repeatPrefix = /^\s*\d+\s*[#x]\s*/i.exec(expression);
-	return repeatPrefix ? expression.slice(repeatPrefix[0].length).trim() : expression.trim();
+function validateArchiveRollExpression(expression: string) {
+	const repeated = splitRepeat(expression);
+	assertRollBudget(parse(repeated.expression), repeated.times);
+	return repeated;
 }
 
 async function validateCampaignArchiveData(storage: Storage, slug: string, registry?: ContentRegistry): Promise<void> {
@@ -569,6 +573,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 					(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc))))
 			)
 				invalidCampaignArchiveData();
+			if (fields.length > 0) validateArchiveRollExpression(pending.expression as string);
 		}
 		const pendingRecord = archiveRecord(pending) ? pending : undefined;
 		const pendingId = pendingRecord?.id;
@@ -584,6 +589,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 			const actionId = match[1]!;
 			const action = await campaign.readRollAction(actionId);
 			if (!action || action.id !== actionId) invalidCampaignArchiveData();
+			const repeated = validateArchiveRollExpression(action.expression);
 			if (action.status === "pending") {
 				if (
 					pendingActionId !== undefined ||
@@ -611,11 +617,13 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 				pendingActionId = actionId;
 			}
 			if (action.status === "completed" || action.status === "acknowledged") {
-				// Terminal actions are historical evidence. Their expressions may
-				// predate current execution limits, so validate the recorded result
-				// against the ledger without parsing or executing that expression.
 				const refs = action.result!.ledger;
-				if (refs.length === 0 || refs.length !== action.result!.totals.length || refs.length !== action.result!.lines.length) {
+				if (
+					refs.length === 0 ||
+					refs.length !== repeated.times ||
+					refs.length !== action.result!.totals.length ||
+					refs.length !== action.result!.lines.length
+				) {
 					invalidCampaignArchiveData();
 				}
 				for (let index = 0; index < refs.length; index++) {
@@ -629,7 +637,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 						referencedLedgerIds.has(reference.id) ||
 						reference.kind !== (action.kind ?? "roll") ||
 						entry.kind !== reference.kind ||
-						entry.request !== historicalLedgerRequest(action.expression) ||
+						entry.request !== repeated.expression ||
 						entry.total !== total ||
 						(entry.reason ?? "") !== action.reason ||
 						(entry.actor ?? "") !== (action.actor ?? "") ||

@@ -100,6 +100,12 @@ content packs. Import rejects unsupported formats, unsafe or unexpected file
 paths, checksum failures, and missing or changed content packs. It also parses
 the campaign, ledger, character sheets, resources and piles before publishing
 ownership; malformed domain data is rejected without a partial import.
+
+Archive import parses pending and recorded roll expressions under the current
+dice computation limits. Completed and acknowledged result cardinality must
+match the expression's repeat count. This intentionally provides no
+compatibility guarantee for archives predating the #45 limits: archives with
+over-limit expressions may be rejected.
 Credential, ownership, and idempotency records are outside the campaign
 namespace and are never exported. Pack-owned image assets remain references to
 the versioned pack; text-only campaign storage has no binary assets to copy.
