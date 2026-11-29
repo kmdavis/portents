@@ -225,12 +225,20 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					if (listed.type !== "catalog") throw new Error("Deck list returned an unexpected result");
 					return `Decks: ${listed.ids.join(", ")}`;
 				}
-				const result = commandText(await dispatch(session, {
+				const drawn = await dispatch(session, {
 					type: "deck.draw",
 					deckId: deck,
 					count: count ?? 1,
 					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
-				}));
+				});
+				if (drawn.type !== "deck-state" || !drawn.cards) {
+					throw new Error("Deck draw returned an unexpected result");
+				}
+				const result = [
+					...drawn.cards.map((card, index) => `${index + 1}. ${card}`),
+					`Remaining: ${drawn.remaining} of ${drawn.total}`,
+					...(drawn.reshuffled ? ["The discard pile was reshuffled before this draw."] : []),
+				].join("\n\n");
 				trace("deck", `${deck} ×${count ?? 1}`, deck.startsWith("crit-") ? false : true, result);
 				return deck.startsWith("crit-") ? result : gmOnly(result);
 			},

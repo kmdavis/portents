@@ -31,7 +31,7 @@
  */
 
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
-import { Ledger } from "../ledger/ledger.ts";
+import { isEventKind, Ledger } from "../ledger/ledger.ts";
 import {
 	appendToSectionBody,
 	lastSections,
@@ -191,8 +191,9 @@ export interface PendingRoll {
 	readonly id?: string;
 	readonly expression: string;
 	readonly reason: string;
-	/** What sort of roll, so answering it later files the entry under the right prefix. */
+	/** Ledger event kind and attributed roller, retained while approval is pending. */
 	readonly kind?: string;
+	readonly actor?: string;
 	readonly dc?: number;
 	readonly requestedAt: string;
 }
@@ -202,6 +203,8 @@ export interface DurableRollAction {
 	readonly expression: string;
 	readonly reason: string;
 	readonly dc?: number;
+	readonly kind?: string;
+	readonly actor?: string;
 	/** Only explicitly player-visible requests are returned to player context. */
 	readonly audience?: "gm" | "player";
 	readonly status: "pending" | "completed" | "declined";
@@ -521,11 +524,14 @@ export class Campaign {
 	get pendingRoll(): PendingRoll | undefined {
 		const stored = asMap(this.#data.pendingRoll);
 		if (!stored.expression) return undefined;
+		if (stored.kind !== undefined && !isEventKind(String(stored.kind))) throw new CampaignError("Pending roll kind is invalid");
+		if (stored.actor !== undefined && (typeof stored.actor !== "string" || !stored.actor.trim())) throw new CampaignError("Pending roll actor is invalid");
 		return {
-			...(typeof stored.id === "string" ? { id: stored.id } : {}),
+			...(typeof stored.id === "string" ? { id: String(stored.id) } : {}),
 			expression: String(stored.expression),
 			reason: String(stored.reason ?? ""),
 			...(stored.kind ? { kind: String(stored.kind) } : {}),
+			...(stored.actor ? { actor: String(stored.actor) } : {}),
 			...(stored.dc === undefined ? {} : { dc: Number(stored.dc) }),
 			requestedAt: String(stored.requestedAt ?? ""),
 		};
@@ -648,6 +654,7 @@ export class Campaign {
 						expression: pending.expression,
 						reason: pending.reason,
 						...(pending.kind ? { kind: pending.kind } : {}),
+						...(pending.actor ? { actor: pending.actor } : {}),
 						...(pending.dc === undefined ? {} : { dc: pending.dc }),
 						requestedAt: this.#deps.clock.iso(),
 					}
@@ -666,6 +673,8 @@ export class Campaign {
 		if (record.id !== id || typeof record.expression !== "string" || !record.expression.trim() ||
 			typeof record.reason !== "string" ||
 			(record.dc !== undefined && (typeof record.dc !== "number" || !Number.isFinite(record.dc))) ||
+			(record.kind !== undefined && (typeof record.kind !== "string" || !isEventKind(record.kind))) ||
+			(record.actor !== undefined && (typeof record.actor !== "string" || !record.actor.trim())) ||
 			(typeof record.audience !== "undefined" && record.audience !== "gm" && record.audience !== "player") ||
 			typeof record.status !== "string" || !["pending", "completed", "declined"].includes(record.status)) {
 			throw new CampaignError(`Roll action ${id} is corrupt`);

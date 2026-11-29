@@ -35,6 +35,28 @@ describe("typed gameplay protocol", () => {
 		);
 	});
 
+	it("accepts clock descriptions and oracle-specific inputs", () => {
+		const clock = {
+			version: PROTOCOL_VERSION,
+			command: { type: "campaign.clock", campaignId: "campaign-1", name: "Threat", body: "Ritual progress" },
+		};
+		assert.deepEqual(parseCommandRequest(clock), clock);
+		const howMany = {
+			version: PROTOCOL_VERSION,
+			command: { type: "oracle.answer", kind: "how_many", expression: "2d6" },
+		};
+		assert.deepEqual(parseCommandRequest(howMany), howMany);
+		const reaction = {
+			version: PROTOCOL_VERSION,
+			command: { type: "oracle.answer", kind: "reaction", modifier: -2 },
+		};
+		assert.deepEqual(parseCommandRequest(reaction), reaction);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION,
+			command: { type: "oracle.answer", kind: "reaction", modifier: 1.5 },
+		}), ProtocolValidationError);
+	});
+
 	it("validates identity-bound roll lifecycle and context operations", () => {
 		const request = {
 			version: PROTOCOL_VERSION,
@@ -188,6 +210,7 @@ describe("typed gameplay protocol", () => {
 		const command = { type: "campaign.context" as const, campaignId: "campaign", audience: "player" as const };
 		const context = {
 			type: "context",
+			campaign: { name: "Campaign", system: "d20", systemLine: "D&D 5e", sessions: 0, rolls: 0, draws: 0 },
 			audience: "player",
 			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true } }],
 			clocks: [],
@@ -246,6 +269,28 @@ describe("typed gameplay protocol", () => {
 		assert.throws(() => parseCommandRequest({
 			version: PROTOCOL_VERSION,
 			command: { ...command, actors: [{ ...command.actors[0], kind: "unknown" }] },
+		}), ProtocolValidationError);
+	});
+	it("validates campaign metadata, durable attribution and deck pile operations", () => {
+		const metadata = { type: "campaign.metadata", campaignId: "public-id" };
+		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: metadata }).command, metadata);
+		const pile = { type: "deck.pile", campaignId: "public-id", deckId: "ordinary", operation: "recent", count: 3 };
+		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: pile }).command, pile);
+		const attributed = {
+			type: "campaign.roll.request", campaignId: "public-id", requestId: "req_1",
+			expression: "1d20", reason: "attack", kind: "hit", actor: "Alda",
+		};
+		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: attributed }).command, attributed);
+		const savedMap = {
+			type: "campaign.map.save", campaignId: "public-id", name: "Lower Hall",
+			map: { ascii: "##", svg: "<svg/>", seed: "seed-1" },
+		};
+		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: savedMap }).command, savedMap);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION, command: { ...savedMap, map: { ...savedMap.map, svg: 1 } },
+		}), ProtocolValidationError);
+		assert.throws(() => parseCommandRequest({
+			version: PROTOCOL_VERSION, command: { ...attributed, kind: "unknown" },
 		}), ProtocolValidationError);
 	});
 	});

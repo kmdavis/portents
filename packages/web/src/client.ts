@@ -41,6 +41,14 @@ function isLedger(value: unknown): boolean {
 		Object.keys(entry).every((key) => key === "id" || key === "kind"));
 }
 
+function isRecentLedger(value: unknown): boolean {
+	return Array.isArray(value) && value.every((entry) =>
+		isProtocolRecord(entry) && typeof entry.id === "string" && typeof entry.kind === "string" &&
+		(entry.reason === undefined || typeof entry.reason === "string") &&
+		(entry.result === undefined || typeof entry.result === "string") &&
+		Object.keys(entry).every((key) => ["id", "kind", "reason", "result"].includes(key)));
+}
+
 function isResult(value: unknown): value is CommandResult {
 	if (!isProtocolRecord(value) || typeof value.type !== "string") return false;
 	switch (value.type) {
@@ -48,6 +56,17 @@ function isResult(value: unknown): value is CommandResult {
 			return typeof value.text === "string" &&
 				(value.ledger === undefined || isLedger(value.ledger)) &&
 				Object.keys(value).every((key) => key === "type" || key === "text" || key === "ledger");
+		case "campaign-metadata":
+			return isProtocolRecord(value.campaign) && typeof value.campaign.name === "string" &&
+				typeof value.campaign.system === "string" && typeof value.campaign.systemLine === "string" &&
+				typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions) &&
+				typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls) &&
+				typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws) &&
+				Object.keys(value.campaign).every((key) => ["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key)) &&
+				(value.campaign.edition === undefined || typeof value.campaign.edition === "string") &&
+				(value.campaign.settingId === undefined || typeof value.campaign.settingId === "string") &&
+				(value.campaign.activeCharacter === undefined || typeof value.campaign.activeCharacter === "string") &&
+				Object.keys(value).every((key) => key === "type" || key === "campaign");
 		case "roll":
 			return isStringArray(value.lines) && Array.isArray(value.totals) && value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) && isLedger(value.ledger) &&
 				Object.keys(value).every((key) => key === "type" || key === "lines" || key === "totals" || key === "ledger");
@@ -70,12 +89,34 @@ function isResult(value: unknown): value is CommandResult {
 		case "clock":
 			return typeof value.name === "string" && typeof value.filled === "number" && Number.isFinite(value.filled) &&
 				typeof value.segments === "number" && Number.isFinite(value.segments) &&
-				Object.keys(value).every((key) => key === "type" || key === "name" || key === "filled" || key === "segments");
+				Object.keys(value).every((key) => key === "type" || key === "name" || key === "filled" || key === "segments" || key === "note") &&
+				(value.note === undefined || typeof value.note === "string");
+		case "deck-state":
+			return typeof value.deckId === "string" &&
+				typeof value.total === "number" && Number.isSafeInteger(value.total) && value.total >= 0 &&
+				typeof value.remaining === "number" && Number.isSafeInteger(value.remaining) && value.remaining >= 0 &&
+				typeof value.discarded === "number" && Number.isSafeInteger(value.discarded) && value.discarded >= 0 &&
+				(value.shuffledAt === undefined || typeof value.shuffledAt === "string") &&
+				(value.cards === undefined || isStringArray(value.cards)) &&
+				(value.reshuffled === undefined || typeof value.reshuffled === "boolean") &&
+				(value.ledger === undefined || isLedger(value.ledger)) &&
+				Object.keys(value).every((key) => ["type", "deckId", "total", "remaining", "discarded", "shuffledAt", "cards", "reshuffled", "ledger"].includes(key));
 		case "remembered":
 			return typeof value.id === "string" && typeof value.name === "string" && typeof value.path === "string" &&
-				Object.keys(value).every((key) => key === "type" || key === "id" || key === "name" || key === "path");
+				(value.ledger === undefined || isProtocolRecord(value.ledger) && typeof value.ledger.id === "string" && typeof value.ledger.kind === "string" &&
+					Object.keys(value.ledger).every((key) => key === "id" || key === "kind")) &&
+				Object.keys(value).every((key) => ["type", "id", "name", "path", "ledger"].includes(key));
 		case "context":
-			return (value.audience === "gm" || value.audience === "player") && Array.isArray(value.characters) &&
+			return (value.audience === "gm" || value.audience === "player") && isProtocolRecord(value.campaign) &&
+				typeof value.campaign.name === "string" && typeof value.campaign.system === "string" && typeof value.campaign.systemLine === "string" &&
+				typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions) &&
+				typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls) &&
+				typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws) &&
+				(value.campaign.edition === undefined || typeof value.campaign.edition === "string") &&
+				(value.campaign.settingId === undefined || typeof value.campaign.settingId === "string") &&
+				(value.campaign.activeCharacter === undefined || typeof value.campaign.activeCharacter === "string") &&
+				Object.keys(value.campaign).every((key) => ["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key)) &&
+				Array.isArray(value.characters) &&
 				value.characters.every((character) => isProtocolRecord(character) && typeof character.name === "string" &&
 					isProtocolRecord(character.status) && Object.values(character.status).every((item) =>
 						typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) &&
@@ -84,7 +125,7 @@ function isResult(value: unknown): value is CommandResult {
 					typeof clock.name === "string" && typeof clock.filled === "number" && Number.isFinite(clock.filled) &&
 					typeof clock.segments === "number" && Number.isFinite(clock.segments) &&
 					Object.keys(clock).every((key) => key === "name" || key === "filled" || key === "segments")) &&
-				Array.isArray(value.recentLedger) && isLedger(value.recentLedger) && Array.isArray(value.resources) &&
+				Array.isArray(value.recentLedger) && isRecentLedger(value.recentLedger) && Array.isArray(value.resources) &&
 				value.resources.every((resource) => isProtocolRecord(resource) && typeof resource.id === "string" &&
 					typeof resource.kind === "string" && typeof resource.name === "string" && typeof resource.body === "string" &&
 					Object.keys(resource).every((key) => ["id", "kind", "name", "body"].includes(key))) &&
@@ -96,10 +137,11 @@ function isResult(value: unknown): value is CommandResult {
 					typeof value.pendingRoll.expression === "string" && typeof value.pendingRoll.reason === "string" &&
 					(value.pendingRoll.dc === undefined || typeof value.pendingRoll.dc === "number" && Number.isFinite(value.pendingRoll.dc)) &&
 					(value.pendingRoll.kind === undefined || typeof value.pendingRoll.kind === "string") &&
+					(value.pendingRoll.actor === undefined || typeof value.pendingRoll.actor === "string") &&
 					typeof value.pendingRoll.requestedAt === "string" &&
-					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "requestedAt"].includes(key))) &&
+					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt"].includes(key))) &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
-				Object.keys(value).every((key) => ["type", "audience", "scene", "characters", "clocks", "pendingRoll", "recentJournal", "recentLedger", "resources"].includes(key)) &&
+				Object.keys(value).every((key) => ["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "recentJournal", "recentLedger", "resources"].includes(key)) &&
 				(value.audience !== "player" || (value.scene === undefined && value.recentJournal === undefined &&
 					value.clocks.length === 0 && value.recentLedger.length === 0));
 		case "empty":
@@ -151,7 +193,6 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 		case "campaign.load":
 		case "campaign.brief":
 		case "dice.odds":
-		case "deck.draw":
 		case "table.roll":
 		case "oracle.answer":
 		case "sheet.list":
@@ -162,6 +203,10 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 		case "guidance.get":
 		case "ledger.verify":
 			return ["text"];
+		case "campaign.metadata":
+			return ["campaign-metadata"];
+		case "campaign.map.save":
+			return ["remembered"];
 		case "campaign.close":
 		case "campaign.journal":
 		case "campaign.scene":
@@ -180,6 +225,9 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 			return ["clock"];
 		case "dice.roll":
 			return ["roll"];
+		case "deck.draw":
+		case "deck.pile":
+			return ["deck-state"];
 		case "deck.list":
 		case "table.list":
 			return ["catalog"];

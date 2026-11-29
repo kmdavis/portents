@@ -3,11 +3,37 @@
 Portents as a [pi](https://pi.dev) extension: dice, decks, oracles, random
 tables, maps and campaign state for solo tabletop play.
 
-Thirteen `portents_*` tools and six commands, with the durable game logic in `@portents/core`.
-This file is a harness adapter: tool calls in, text out.
+Thirteen `portents_*` tools and six native commands, using the shared typed
+command client and authenticated Portents server for campaign operations. Pi
+retains its native prompt injection, transcript handling, UI and model/provider
+credentials; it does not mutate campaign storage directly.
 
-**Not cut over yet.** The prototype at `~/.pi/agent/extensions/dnd` is still the
-one running live games.
+This extension does not automatically import or modify campaign files belonging
+to the older prototype. Back up and explicitly import legacy campaigns before
+using them here.
+
+## Server connection
+
+With no endpoint configured, the extension automatically installs and starts a
+local authenticated server in the Portents data directory (`PORTENTS_DATA_DIR`,
+or the server's default directory). For a remote server, set both
+`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` in Pi's environment:
+
+```sh
+export PORTENTS_ENDPOINT=https://portents.example
+export PORTENTS_CREDENTIAL='server-issued-credential'
+```
+
+Alternatively, save the configured environment through the CLI with
+`portents config save`; use `portents config save --local` to save an existing
+local credential. The extension uses the configured server exclusively: a
+remote connection or authentication failure is reported and never falls back
+to local campaign mutation. Each Pi session remembers its selected server
+campaign ID in its own transcript.
+
+Data-only packs configured with the Pi extension are also supplied to its
+automatically started local server. A remote server must have matching packs
+installed/configured itself; pack contents are never sent as commands.
 
 Caves, wilderness hexes and settlements are not available: only the dungeon
 generator was ported, and `portents_map` says so rather than describing what it

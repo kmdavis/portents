@@ -8,9 +8,9 @@ import { after, describe, it } from "node:test";
 import { LocalCredentialProvider } from "@portents/identity";
 import { MemoryStorage } from "@portents/core/memory";
 import {
-	assertValidKey, createPile, createSheet, fixedClock, InvalidKeyError, Ledger,
+	assertValidKey, createPile, createRegistry, createSheet, fixedClock, InvalidKeyError, Ledger,
 	parseDocument, seededRandomSource, StorageError, StorageUnavailableError,
-	stringifyDocument, stringifyResourceDocument, stringifySheet,
+	stringifyDocument, stringifyResourceDocument, stringifySheet, type ContentPack, type ContentRegistry,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
 import { MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
@@ -146,8 +146,25 @@ describe("local and self-hosted command server", () => {
 				type: "deck.draw", campaignId, deckId,
 			}, { expectedRevision: 1, idempotencyKey: "draw-1" });
 			assert.equal(draw.status, 200);
-			assert.equal(draw.body.result?.type, "text");
+			assert.equal(draw.body.result?.type, "deck-state");
+			if (draw.body.result?.type !== "deck-state") throw new Error("deck.draw returned no pile metadata");
+			assert.equal(draw.body.result.total, draw.body.result.remaining + draw.body.result.discarded);
+			assert.equal(draw.body.result.ledger?.length, 1);
 			assert.equal(draw.body.revision, 2);
+			const savedMap = await postCommand(app, owner.credential, {
+				type: "campaign.map.save", campaignId, name: "Lower Hall",
+				map: { ascii: "###", svg: "<svg/>", seed: "seed-1" },
+			}, { expectedRevision: 2, idempotencyKey: "map-save-1" });
+			assert.equal(savedMap.status, 200);
+			assert.equal(savedMap.body.result?.type, "remembered");
+			if (savedMap.body.result?.type !== "remembered") throw new Error("campaign.map.save returned no resource");
+			assert.equal(savedMap.body.result.ledger?.kind, "map");
+			assert.equal(savedMap.body.revision, 3);
+			const recalledMap = await postCommand(app, owner.credential, {
+				type: "recall", campaignId, id: savedMap.body.result.id,
+			});
+			assert.equal(recalledMap.body.result?.type, "text");
+			if (recalledMap.body.result?.type === "text") assert.match(recalledMap.body.result.text, /###/);
 
 			const conflict = await postCommand(app, owner.credential, {
 				type: "campaign.scene", campaignId, summary: "Different request",
@@ -543,6 +560,7 @@ describe("local and self-hosted command server", () => {
 		try {
 			const provider = new LocalCredentialProvider(storage);
 			const sourceOwner = await provider.issue("archive-source-owner");
+			const customRecipient = await provider.issue("archive-custom-recipient");
 			const recipient = await provider.issue("archive-recipient");
 			const app = createServerApp(storage);
 
@@ -639,6 +657,78 @@ describe("local and self-hosted command server", () => {
 			]) assert.ok(archive.files.some((file) => file.path === path), `missing ${path}`);
 			assert.match(archive.files.find((file) => file.path === "campaign.md")!.contents, /pendingRoll/);
 			assert.doesNotMatch(JSON.stringify(archive), /credentials|idempotency|server\/owners/i);
+			const customDeck = commonContent.flatMap((pack) => pack.decks ?? [])[0]!;
+			const customPack: ContentPack = {
+				id: "test-custom-deck-override",
+				decks: [{ ...customDeck, name: `${customDeck.name} Custom` }],
+				overrides: [{ kind: "deck", id: customDeck.id, reason: "test custom deck version" }],
+			};
+			const secondCustomPack: ContentPack = {
+				id: "test-custom-deck-override-second",
+				decks: [{ ...customDeck, name: `${customDeck.name} Second` }],
+				overrides: [{ kind: "deck", id: customDeck.id, reason: "test override order" }],
+			};
+			const customRegistry = createRegistry([...commonContent, customPack]);
+			const customDeckForPile = customRegistry.deck(deckId);
+			assert.ok(customDeckForPile);
+			await storage.write(`${root}/piles.json`, `${JSON.stringify({
+				[deckId]: createPile(customDeckForPile, {
+					rng: seededRandomSource("archive-custom-pile"),
+					now: () => "2025-01-01T00:00:00.000Z",
+				}),
+			}, null, "\t")}\n`);
+			const customApp = createServerApp(storage, { registry: customRegistry });
+			assert.throws(
+				() => createServerApp(storage, { registry: { ...customRegistry, packs: undefined } as unknown as ContentRegistry }),
+				/pack provenance/,
+			);
+			const incompatibleImport = await customApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-mismatch",
+				},
+				body: JSON.stringify(archive),
+			});
+			assert.equal(incompatibleImport.status, 400);
+			assert.equal((await incompatibleImport.json() as CommandResponse).error?.code, "INVALID_INPUT");
+			const customExportResponse = await customApp.request(`/api/campaigns/${sourceId}/archive`, {
+				headers: { authorization: `Bearer ${sourceOwner.credential}` },
+			});
+			assert.equal(customExportResponse.status, 200);
+			const customArchive = parseCampaignArchive(await customExportResponse.json());
+			const matchingImport = await customApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-match",
+				},
+				body: JSON.stringify(customArchive),
+			});
+			assert.equal(matchingImport.status, 201, JSON.stringify(await matchingImport.clone().json()));
+			const orderedApp = createServerApp(storage, {
+				registry: createRegistry([...commonContent, customPack, secondCustomPack]),
+			});
+			const orderedExportResponse = await orderedApp.request(`/api/campaigns/${sourceId}/archive`, {
+				headers: { authorization: `Bearer ${sourceOwner.credential}` },
+			});
+			assert.equal(orderedExportResponse.status, 200);
+			const orderedArchive = parseCampaignArchive(await orderedExportResponse.json());
+			const reorderedApp = createServerApp(storage, {
+				registry: createRegistry([...commonContent, secondCustomPack, customPack]),
+			});
+			const reorderedImport = await reorderedApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-reordered",
+				},
+				body: JSON.stringify(orderedArchive),
+			});
+			assert.equal(reorderedImport.status, 400);
 			await storage.write(`${root}/journal.md`, "# Changed after export\n");
 
 			const importRequest = async (credential: string, key: string, value: unknown) =>

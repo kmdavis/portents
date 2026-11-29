@@ -1,6 +1,7 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
+		"lib": ["ES2023", "DOM"],
 		"rootDir": "src",
 		"noEmit": true,
 		// Resolve @portents/* to their sources, the same "development" export

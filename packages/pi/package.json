@@ -25,6 +25,8 @@
   },
   "files": [],
   "dependencies": {
-    "@portents/guidance": "workspace:*"
+    "@portents/guidance": "workspace:*",
+    "@portents/server": "workspace:*",
+    "@portents/web": "workspace:*"
   }
 }

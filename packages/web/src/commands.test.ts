@@ -53,8 +53,15 @@ describe("shared gameplay commands", () => {
 		assert.ok(deckId);
 		assert.ok(tableId);
 
+		const draw = await executeCommand(session, request({ type: "deck.draw", deckId, campaignId: campaign.slug }));
+		assert.equal(draw.type, "deck-state");
+		if (draw.type !== "deck-state") return;
+		assert.equal(draw.cards?.length, 1);
+		assert.equal(draw.total, draw.remaining + draw.discarded);
+		assert.equal(draw.ledger?.length, 1);
+		assert.ok(draw.ledger?.[0]?.id);
+
 		for (const command of [
-			{ type: "deck.draw", deckId, campaignId: campaign.slug },
 			{ type: "table.roll", tableId, campaignId: campaign.slug },
 			{ type: "oracle.answer", kind: "yes_no", question: "Is it still raining?", campaignId: campaign.slug },
 		]) {
@@ -66,6 +73,126 @@ describe("shared gameplay commands", () => {
 		}
 
 		assert.equal((await session.loadCampaign(campaign.slug)).ledger.recent(10).length, 3);
+	});
+	it("persists clock descriptions and forwards parameterized oracle requests", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
+		const campaign = await session.createCampaign("Parameters", "generic");
+		const expectedSession = new WebSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
+		await expectedSession.createCampaign("Parameters", "generic");
+		const expectedCount = await expectedSession.oracleOutcome("how_many", undefined, undefined, {
+			record: false,
+			expression: "2d6",
+		});
+
+		const clock = await executeCommand(session, request({
+			type: "campaign.clock",
+			campaignId: campaign.slug,
+			name: "Threat",
+			filled: 1,
+			segments: 4,
+			body: "The danger grows as the ritual advances.",
+		}));
+		assert.deepEqual(clock, {
+			type: "clock",
+			name: "Threat",
+			filled: 1,
+			segments: 4,
+			note: "The danger grows as the ritual advances.",
+		});
+		assert.equal((await session.loadCampaign(campaign.slug)).clocks[0]?.note, "The danger grows as the ritual advances.");
+
+		const count = await executeCommand(session, request({
+			type: "oracle.answer",
+			kind: "how_many",
+			expression: "2d6",
+			campaignId: campaign.slug,
+		}));
+		assert.equal(count.type, "text");
+		if (count.type !== "text") return;
+		assert.equal(count.text, expectedCount.text);
+
+		const reaction = await executeCommand(session, request({
+			type: "oracle.answer",
+			kind: "reaction",
+			modifier: 2,
+			campaignId: campaign.slug,
+		}));
+		assert.equal(reaction.type, "text");
+		const expectedReaction = await expectedSession.oracleOutcome("reaction", undefined, undefined, {
+			record: false,
+			modifier: 2,
+		});
+		assert.equal(reaction.text, expectedReaction.text);
+		const entries = (await session.loadCampaign(campaign.slug)).ledger.recent(10);
+		assert.ok(entries.some((entry) => entry.data?.expression === "2d6"));
+		assert.ok(entries.some((entry) => entry.data?.modifier === 2));
+	});
+
+	it("exposes campaign pile operations and records saved maps", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "pile-map-command" });
+		const campaign = await session.createCampaign("Pile map", "generic");
+		const deckId = session.deckIds()[0]!;
+		const status = await executeCommand(session, request({
+			type: "deck.pile", campaignId: campaign.slug, deckId, operation: "status",
+		}));
+		assert.equal(status.type, "deck-state");
+		if (status.type !== "deck-state") return;
+		assert.equal(status.total, status.remaining + status.discarded);
+		const draw = await executeCommand(session, request({
+			type: "deck.draw", campaignId: campaign.slug, deckId, count: 1,
+		}));
+		assert.equal(draw.type, "deck-state");
+		if (draw.type !== "deck-state") return;
+		assert.equal(draw.cards?.length, 1);
+		assert.equal(draw.remaining + draw.discarded, draw.total);
+		const recent = await executeCommand(session, request({
+			type: "deck.pile", campaignId: campaign.slug, deckId, operation: "recent", count: 2,
+		}));
+		assert.equal(recent.type, "deck-state");
+		if (recent.type !== "deck-state") return;
+		assert.deepEqual(recent.cards, draw.cards);
+		assert.equal(draw.reshuffled, false);
+		const shuffled = await executeCommand(session, request({
+			type: "deck.pile", campaignId: campaign.slug, deckId, operation: "shuffle",
+		}));
+		assert.equal(shuffled.type, "deck-state");
+		if (shuffled.type !== "deck-state") return;
+		assert.equal(shuffled.reshuffled, true);
+		assert.equal(shuffled.ledger?.[0]?.kind, "shuffle");
+
+		const saved = await executeCommand(session, request({
+			type: "campaign.map.save",
+			campaignId: campaign.slug,
+			name: "Cavern",
+			map: { ascii: "###", svg: "<svg/>", seed: "seed-1" },
+		}));
+		assert.equal(saved.type, "remembered");
+		if (saved.type !== "remembered") return;
+		assert.equal(saved.ledger?.kind, "map");
+		assert.deepEqual(campaign.ledger.recent(1)[0]?.data, {
+			seed: "seed-1", savedAs: saved.id, cols: 3, rows: 1,
+		});
+		const persisted = await campaign.readResource(saved.path);
+		assert.equal(persisted?.resource.body, "###\n");
+		assert.deepEqual(persisted?.resource.metadata, { svg: "<svg/>", seed: "seed-1" });
+		await campaign.setSystem("5e (2024)");
+		await campaign.createCharacter({ name: "Alda" }, { active: true });
+		const metadata = await executeCommand(session, request({
+			type: "campaign.metadata", campaignId: campaign.slug,
+		}));
+		assert.equal(metadata.type, "campaign-metadata");
+		if (metadata.type !== "campaign-metadata") return;
+		assert.equal(metadata.campaign.name, "Pile map");
+		assert.equal(metadata.campaign.system, "5e");
+		assert.equal(metadata.campaign.edition, "2024");
+		assert.equal(metadata.campaign.activeCharacter, "Alda");
+		const context = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(context.type, "context");
+		if (context.type !== "context") return;
+		assert.equal(context.campaign.settingId, campaign.settingId);
+		assert.ok(context.recentLedger.some(({ kind, result }) => kind === "map" && result === "seed seed-1"));
 	});
 	it("isolates overlapping commands scoped to different campaigns", async () => {
 		const session = new WebSession({ storage: new MemoryStorage(), seed: "overlapping-campaigns" });
@@ -230,7 +357,7 @@ describe("shared gameplay commands", () => {
 		const campaign = await first.createCampaign("Durable", "generic");
 		await executeCommand(first, request({
 			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "request_1",
-			expression: "1d20+5", dc: 15, reason: "open the gate", audience: "player",
+			expression: "1d20+5", dc: 15, reason: "open the gate", kind: "hit", actor: "Alda", audience: "player",
 		}));
 		assert.equal(campaign.pendingRoll?.id, "request_1");
 
@@ -244,6 +371,10 @@ describe("shared gameplay commands", () => {
 		if (context.type !== "context") return;
 		assert.equal(context.pendingRoll?.id, "request_1");
 		assert.equal(context.pendingRoll?.expression, "1d20+5");
+		assert.equal(context.pendingRoll?.kind, "hit");
+		assert.equal(context.pendingRoll?.actor, "Alda");
+		assert.equal(context.campaign.name, "Durable");
+		assert.equal(context.campaign.systemLine, "generic");
 		assert.equal(context.pendingRoll?.reason, "open the gate");
 		const result = await executeCommand(resumed, request({
 			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
@@ -253,8 +384,13 @@ describe("shared gameplay commands", () => {
 		assert.equal(result.ledger.length, 1);
 		const afterResolve = await resumed.loadCampaign(campaign.slug);
 		assert.equal(afterResolve.pendingRoll, undefined);
+		assert.equal(afterResolve.ledger.recent(1)[0]?.kind, "hit");
+		assert.equal(afterResolve.ledger.recent(1)[0]?.reason, "open the gate");
+		assert.equal(afterResolve.ledger.recent(1)[0]?.actor, "Alda");
 		const action = await afterResolve.readRollAction("request_1");
 		assert.equal(action?.status, "completed");
+		assert.equal(action?.kind, "hit");
+		assert.equal(action?.actor, "Alda");
 		assert.deepEqual(action?.result?.ledger, result.ledger);
 		assert.equal(afterResolve.ledger.recent(10).length, 1);
 		await assert.rejects(() => executeCommand(resumed, request({

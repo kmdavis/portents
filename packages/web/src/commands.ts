@@ -1,11 +1,18 @@
 import {
+	isEventKind,
 	appendToSection,
+	createPile,
+	formatCard,
 	formatResourceList,
 	moveActor,
+	pileMatchesDeck,
+	pileStatus,
 	parseTile,
+	recentlyDrawn,
 	setSection,
 	stringifySheet,
 	type Campaign,
+	type EventKind,
 	type MapView,
 	type Scalar,
 } from "@portents/core";
@@ -78,6 +85,21 @@ export async function executeCommand(
 				if (session.campaign?.slug === campaign.slug) session.closeCampaign();
 				return { type: "empty" };
 			}
+			case "campaign.metadata": {
+				const campaign = await getCampaign(command.campaignId);
+				return {
+					type: "campaign-metadata",
+					campaign: {
+						name: campaign.name,
+						system: campaign.system,
+						systemLine: campaign.systemLine,
+						...(campaign.edition === undefined ? {} : { edition: campaign.edition }),
+						...(campaign.settingId === undefined ? {} : { settingId: campaign.settingId }),
+						...(campaign.activeCharacter === undefined ? {} : { activeCharacter: campaign.activeCharacter }),
+						...campaign.counters,
+					},
+				};
+			}
 			case "campaign.brief":
 				return text(await (await getCampaign(command.campaignId)).brief());
 			case "campaign.list":
@@ -128,19 +150,70 @@ export async function executeCommand(
 				await (await getCampaign(command.campaignId)).setSystem(command.system);
 				return { type: "empty" };
 			case "campaign.clock": {
-				const clock = await (await getCampaign(command.campaignId)).setClock(command.name, command.filled ?? 0, command.segments);
-				return { type: "clock", name: clock.name, filled: clock.filled, segments: clock.segments };
+				const clock = await (await getCampaign(command.campaignId)).setClock(command.name, command.filled ?? 0, command.segments, command.body);
+				return { type: "clock", name: clock.name, filled: clock.filled, segments: clock.segments, ...(clock.note === undefined ? {} : { note: clock.note }) };
 			}
 			case "dice.roll": {
 				const campaign = command.campaignId === undefined ? undefined : await getCampaign(command.campaignId);
 				const outcome = await session.roll(command.expression, {
 					dc: command.dc,
 					reason: command.reason,
+					kind: command.kind,
+					actor: command.actor,
 					record: campaign !== undefined,
 					...(campaign ? { campaign } : {}),
 				});
-				const ledger: LedgerReference[] = outcome.ids.map((id) => ({ id, kind: "roll" }));
+				const ledger: LedgerReference[] = outcome.ids.map((id) => ({ id, kind: command.kind ?? "roll" }));
 				return { type: "roll", lines: outcome.lines, totals: outcome.totals, ledger };
+			}
+			case "deck.pile": {
+				const operation = command.operation;
+				const campaign = await getCampaign(command.campaignId);
+				const deck = session.registry.requireDeck(command.deckId);
+				let pile = await campaign.pileFor(deck);
+				let reshuffled = false;
+				if (operation === "shuffle") {
+					pile = await campaign.reshuffle(deck);
+					reshuffled = true;
+				} else if (!pile || !pileMatchesDeck(deck, pile)) {
+					pile = createPile(deck);
+					reshuffled = true;
+					if (operation === "status") await campaign.savePile(deck.id, pile);
+				}
+				const shuffleEntry = operation === "shuffle"
+					? await campaign.ledger.append({
+						kind: "shuffle",
+						request: deck.id,
+						result: `Shuffled ${deck.name}; ${pile.draw.length} cards returned to the draw pile`,
+					})
+					: undefined;
+				return {
+					type: "deck-state",
+					...pileStatus(deck, pile),
+					reshuffled,
+					...(operation === "recent"
+						? { cards: recentlyDrawn(deck, pile, command.count ?? 5).map((card) => formatCard(card)) }
+						: {}),
+					...(shuffleEntry ? { ledger: [{ id: shuffleEntry.id, kind: shuffleEntry.kind }] } : {}),
+				};
+			}
+			case "campaign.map.save": {
+				const campaign = await getCampaign(command.campaignId);
+				const saved = await campaign.rememberResource({
+					kind: "map",
+					name: command.name,
+					body: command.map.ascii,
+					metadata: { svg: command.map.svg, seed: command.map.seed },
+				});
+				const rows = command.map.ascii.split("\n");
+				const cols = rows.reduce((maximum, row) => Math.max(maximum, row.length), 0);
+				const entry = await campaign.ledger.append({
+					kind: "map",
+					request: "dungeon",
+					result: `seed ${command.map.seed}`,
+					data: { seed: command.map.seed, savedAs: saved.resource.id, cols, rows: rows.length },
+				});
+				return { type: "remembered", id: saved.resource.id, name: saved.resource.name, path: saved.path, ledger: { id: entry.id, kind: entry.kind } };
 			}
 			case "dice.odds":
 				return text(session.odds(command.expression, command.dc));
@@ -155,8 +228,13 @@ export async function executeCommand(
 					...(campaign ? { campaign } : {}),
 				});
 				return {
-					type: "text",
-					text: outcome.cards.join("\n"),
+					type: "deck-state",
+					deckId: command.deckId,
+					total: outcome.total,
+					remaining: outcome.remaining,
+					discarded: outcome.total - outcome.remaining,
+					cards: outcome.cards,
+					reshuffled: outcome.reshuffled,
 					...(outcome.ledger ? { ledger: [outcome.ledger] } : {}),
 				};
 			}
@@ -172,6 +250,8 @@ export async function executeCommand(
 				const campaign = command.campaignId === undefined ? undefined : await getCampaign(command.campaignId);
 				const outcome = await session.oracleOutcome(command.kind, command.question, command.likelihood, {
 					record: campaign !== undefined,
+					expression: command.expression,
+					modifier: command.modifier,
 					...(campaign ? { campaign } : {}),
 				});
 				return { type: "text", text: outcome.text, ...(outcome.ledger ? { ledger: [outcome.ledger] } : {}) };
@@ -206,7 +286,7 @@ export async function executeCommand(
 				if (await campaign.readRollAction(command.requestId)) throw new ProtocolValidationError("Roll request ID has already been used", "IDEMPOTENCY_CONFLICT");
 				const legacy = campaign.pendingRoll;
 				if (legacy?.id) throw new ProtocolValidationError("Campaign already has a pending roll", "STALE_REVISION");
-				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc)) {
+				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc || legacy.kind !== command.kind || legacy.actor !== command.actor)) {
 					throw new ProtocolValidationError("A legacy pending roll can only be resumed with its original details", "IDEMPOTENCY_CONFLICT");
 				}
 				const action = {
@@ -214,6 +294,8 @@ export async function executeCommand(
 					expression: command.expression,
 					reason: command.reason,
 					...(command.dc === undefined ? {} : { dc: command.dc }),
+					...(command.kind === undefined ? {} : { kind: command.kind }),
+					...(command.actor === undefined ? {} : { actor: command.actor }),
 					...(command.audience === undefined ? {} : { audience: command.audience }),
 					status: "pending" as const,
 				};
@@ -228,8 +310,11 @@ export async function executeCommand(
 				if (!action || action.status !== "pending" || !pending || pending.id !== command.requestId) {
 					throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
 				}
-				const outcome = await session.roll(action.expression, { dc: action.dc, reason: action.reason, record: true, campaign });
-				const result = { lines: outcome.lines, totals: outcome.totals, ledger: outcome.ids.map((id) => ({ id, kind: "roll" })) };
+				if (action.kind !== undefined && !isEventKind(action.kind)) {
+					throw new ProtocolValidationError("Stored roll kind is unsupported", "INVALID_INPUT");
+				}
+				const outcome = await session.roll(action.expression, { dc: action.dc, reason: action.reason, kind: action.kind, actor: action.actor, record: true, campaign });
+				const result = { lines: outcome.lines, totals: outcome.totals, ledger: outcome.ids.map((id) => ({ id, kind: action.kind ?? "roll" })) };
 				await campaign.writeRollAction({ ...action, status: "completed", result });
 				await campaign.setPendingRoll(undefined);
 				return { type: "roll", ...result };
@@ -263,6 +348,15 @@ export async function executeCommand(
 					.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
 				return {
 					type: "context",
+					campaign: {
+						name: campaign.name,
+						system: campaign.system,
+						systemLine: campaign.systemLine,
+						...(campaign.edition === undefined ? {} : { edition: campaign.edition }),
+						...(campaign.settingId === undefined ? {} : { settingId: campaign.settingId }),
+						...(campaign.activeCharacter === undefined ? {} : { activeCharacter: campaign.activeCharacter }),
+						...campaign.counters,
+					},
 					audience: command.audience,
 					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
 					characters,
@@ -272,7 +366,7 @@ export async function executeCommand(
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),
 					...(gm ? { recentJournal: await campaign.recentJournal(3) } : {}),
-					recentLedger: gm ? campaign.ledger.recent(10).map(({ id, kind }) => ({ id, kind })) : [],
+					recentLedger: gm ? campaign.ledger.recent(10).map(({ id, kind, reason, result }) => ({ id, kind, ...(reason === undefined ? {} : { reason }), ...(result === undefined ? {} : { result }) })) : [],
 					resources,
 				};
 			}
