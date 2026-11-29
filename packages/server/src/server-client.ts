@@ -1,7 +1,8 @@
+import type { ContentRegistry } from "@portents/core";
 import { randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { createHttpCommandClient } from "@portents/web";
+import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
 import {
 	DEFAULT_DATA_DIRECTORY,
 	DEFAULT_SERVER_HOST,
@@ -9,9 +10,15 @@ import {
 	installLocalServer,
 	startServer,
 	type RunningServer,
-} from "@portents/server";
+} from "./runtime.ts";
 
-export type CliCommandClient = ReturnType<typeof createHttpCommandClient>;
+export interface ConfiguredCommandClient {
+	execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>>;
+	executeWithRevision<C extends Command>(
+		command: C,
+		options?: CommandClientOptions,
+	): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }>;
+}
 
 interface LocalClientConfig {
 	readonly mode: "local";
@@ -164,8 +171,9 @@ export async function saveLocalCommandConfig(credential: string): Promise<void> 
 
 /** Use configured remote credentials, or start the local server on a private ephemeral loopback port. */
 export async function withCommandClient<T>(
-	callback: (client: CliCommandClient) => Promise<T>,
-	injected?: CliCommandClient,
+	callback: (client: ConfiguredCommandClient) => Promise<T>,
+	injected?: ConfiguredCommandClient,
+	registry?: ContentRegistry,
 ): Promise<T> {
 	if (injected) return callback(injected);
 	const endpoint = process.env.PORTENTS_ENDPOINT;
@@ -182,7 +190,7 @@ export async function withCommandClient<T>(
 
 	let server: RunningServer;
 	try {
-		server = await startServer({ dataDir, host: DEFAULT_SERVER_HOST, port: 0 });
+		server = await startServer({ dataDir, host: DEFAULT_SERVER_HOST, port: 0, ...(registry ? { registry } : {}) });
 	} catch (error) {
 		throw new Error("Could not start the local Portents server; no request or credential was sent to the configured port.", { cause: error });
 	}

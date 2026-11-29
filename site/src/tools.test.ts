@@ -14,6 +14,18 @@ function actionValues(toolName: "portents_campaign" | "portents_sheet"): string[
 	return schema.jsonSchema.properties.action.enum;
 }
 
+describe("deck tool", () => {
+	it("renders a deck-state draw response with the cards and remaining count", async () => {
+		const tools = portentsTools(new WebSession({ storage: new MemoryStorage() }), () => {});
+		const deckTool = tools.portents_deck as unknown as {
+			execute: (input: { readonly deck: string; readonly count: number }) => Promise<unknown>;
+		};
+		const result = String(await deckTool.execute({ deck: "crit-hits", count: 1 }));
+		assert.match(result, /1\./);
+		assert.match(result, /Remaining: \d+ of \d+/);
+	});
+});
+
 describe("tool action parity", () => {
 	it("exposes every campaign action the shared guidance names", () => {
 		const actions = actionValues("portents_campaign");

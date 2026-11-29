@@ -110,6 +110,12 @@ importers:
       '@portents/guidance':
         specifier: workspace:*
         version: link:../guidance
+      '@portents/server':
+        specifier: workspace:*
+        version: link:../server
+      '@portents/web':
+        specifier: workspace:*
+        version: link:../web
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: ^0.84.3

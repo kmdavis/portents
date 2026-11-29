@@ -3,21 +3,21 @@
  *
  * Three things it guarantees that prompting alone cannot:
  *
- * 1. **Every random outcome comes from real dice and lands in an append-only
- *    ledger with an id.** A number with no id was invented. The id's prefix
- *    encodes what kind of roll it was, so a fabricated citation resolves to the
- *    wrong kind and says so.
- * 2. **State lives on disk as markdown**, so it survives `/compact`, `/reload`,
- *    a new session and a week off.
+ * 1. **Every random outcome comes from the shared server and lands in its
+ *    append-only ledger with an id.** A number with no id was invented. The id's
+ *    prefix encodes what kind of roll it was, so a fabricated citation resolves
+ *    to the wrong kind and says so.
+ * 2. **Campaign state belongs to the configured server**, so it survives
+ *    `/compact`, `/reload`, a new session and a week off.
  * 3. **A campaign banner is re-injected into the system prompt every turn**, so
  *    the GM cannot forget whose game it is or what the player's HP is after a
  *    compaction.
  *
- * All the logic lives in `@portents/core`. This file is a harness adapter: it
- * turns tool calls into library calls and library results into text. Anything
- * here that starts to look like a rule of play belongs in the library instead,
- * where it can be tested without a harness.
+ * Campaign operations use the shared typed command client. This file owns the
+ * Pi lifecycle, prompt, interaction and presentation; it is never a second
+ * campaign storage writer.
  */
+import { createHash, randomUUID } from "node:crypto";
 
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -25,60 +25,46 @@ import { Type } from "typebox";
 
 import { availableSystems as listSystems, GUIDANCE_TOPICS, guidanceTopic, sessionGuidance } from "./guidance.ts";
 import {
-	analyze,
-	appendToSection,
-	Campaign,
-	type CampaignDeps,
-	chanceOf,
 	type ContentPack,
 	type ContentRegistry,
-	createPile,
 	createRegistry,
-	defaultRandomSource,
 	describeRules,
-	drawEphemeral,
-	drawFromPile,
-	type EventKind,
-	formatCard,
-	formatDistribution,
-	formatResourceList,
-	formatRoll,
-	formatTableResult,
-	generateDungeon,
-	isSecretKind,
 	KNOWN_SYSTEMS,
 	knownSystem,
-	type Likelihood,
+	isSecretKind,
 	LIKELIHOODS,
-	MAX_REPEATS,
-	oracleAnswer,
 	ORACLE_KINDS,
-	parseTileSet,
-	type OracleKind,
-	pileStatus,
-	recentlyDrawn,
-	renderAsciiView,
-	roll,
-	rollTable,
-	setSection,
-	splitRepeat,
-	statusDigest,
-	seededRandomSource,
-	systemClock,
-	createView,
-	revealAll,
-	WORLD_SECTIONS,
+	isRollEventKind,
+	type RollEventKind,
+	type EventKind,
 	type WorldSection,
+	WORLD_SECTIONS,
 } from "@portents/core";
-import { openHomeStorage, portentsHome } from "@portents/core/node";
-import { commonContent, dungeonTiles } from "@portents/content";
+import { commonContent } from "@portents/content";
+import { withCommandClient, type ConfiguredCommandClient } from "@portents/server";
+import { ProtocolCommandError, ProtocolValidationError } from "@portents/web";
+import type { Command, CommandResult, ResultFor } from "@portents/web";
 
 export interface PortentsExtensionOptions {
-	/** Exact registry. Mutually exclusive with extraPacks. */
+	/** Exact registry for local prose and completion labels. */
 	readonly registry?: ContentRegistry;
 	/** Data-only packs appended after the batteries-included bundle. */
 	readonly extraPacks?: readonly ContentPack[];
+	/** Inject a typed client for embedding and integration tests. */
+	readonly client?: ConfiguredCommandClient;
 }
+
+interface SelectedCampaign {
+	readonly id: string;
+	readonly name: string;
+	readonly system: string;
+	readonly systemLine: string;
+	readonly edition?: string;
+	readonly settingId?: string;
+	readonly activeCharacter?: string;
+}
+
+type CampaignContext = Extract<CommandResult, { type: "context" }>;
 
 /** Build an extension with additional content, while the default export stays batteries-included. */
 export function createPortentsExtension(options: PortentsExtensionOptions = {}): (pi: ExtensionAPI) => void {
@@ -87,121 +73,198 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 	}
 
 	return function activate(pi: ExtensionAPI): void {
-		const storage = openHomeStorage();
-		// Built once: createRegistry validates ids, applies each pack's declared
-		// overrides, and gives the "available: ..." lists that broken references print.
 		const registry = options.registry ?? createRegistry([...commonContent, ...(options.extraPacks ?? [])]);
 		const decks = registry.deckIds().map((id) => registry.requireDeck(id));
 		const tables = registry.tableIds().map((id) => registry.requireTable(id));
-		const deps: CampaignDeps = { storage, clock: systemClock, random: defaultRandomSource(), registry };
+		let campaign: SelectedCampaign | undefined;
+		let recoveredRoll: {
+			campaignId: string;
+			requestId: string;
+			expression: string;
+			reason: string;
+			dc?: number;
+			result: Extract<CommandResult, { type: "roll" }>;
+		} | undefined;
+		let recoveryBriefShown = false;
 
-	/** The open campaign, or undefined. Re-resolved on session start. */
-	let campaign: Campaign | undefined;
+		function persistRollRecovery(
+			active: SelectedCampaign,
+			requestId: string,
+			expression: string,
+			reason: string,
+			dc: number | undefined,
+			result: Extract<CommandResult, { type: "roll" }>,
+		): void {
+			recoveredRoll = {
+				campaignId: active.id,
+				requestId,
+				expression,
+				reason,
+				...(dc === undefined ? {} : { dc }),
+				result,
+			};
+			recoveryBriefShown = false;
+			pi.appendEntry("portents-roll-recovery", recoveredRoll);
+		}
+		function retireRollRecovery(requestId: string): void {
+			pi.appendEntry("portents-roll-recovery-delivered", { requestId });
+			if (recoveredRoll?.requestId === requestId) recoveredRoll = undefined;
+			recoveryBriefShown = false;
+		}
 
-	// ── Harness plumbing ─────────────────────────────────────────────────────
+		function text(body: string, details: Record<string, unknown> = {}) {
+			return { content: [{ type: "text" as const, text: body }], details };
+		}
 
-	function text(body: string, details: Record<string, unknown> = {}) {
-		return { content: [{ type: "text" as const, text: body }], details };
-	}
+		function markdownBody(markdown: string): string {
+			const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(markdown);
+			return frontmatter ? markdown.slice(frontmatter[0].length) : markdown;
+		}
 
-	function requireCampaign(): Campaign {
-		if (!campaign) {
-			throw new Error(
-				'No campaign loaded. Use portents_campaign with action "list" to see saved campaigns, or "create" to start one.',
+		async function command<C extends Command>(
+			value: C,
+			requestOptions: { readonly idempotencyKey?: string } = {},
+		): Promise<ResultFor<C>> {
+			const idempotencyKey = requestOptions.idempotencyKey ?? randomUUID();
+			const retry = async <T>(operation: () => Promise<T>): Promise<T> => {
+				try {
+					return await operation();
+				} catch (error) {
+					if (error instanceof ProtocolCommandError && error.code !== "INTERNAL_ERROR") throw error;
+					return operation();
+				}
+			};
+			return withCommandClient(async (client) => {
+				if (value.type === "campaign.create") {
+					return retry(() => client.execute(value, { idempotencyKey }));
+				}
+				const mutation = value.type === "campaign.roll.request" || value.type === "campaign.roll.resolve" ||
+					value.type === "campaign.roll.acknowledge" || value.type === "campaign.roll.decline" || value.type === "dice.roll" || value.type === "deck.draw" ||
+					(value.type === "deck.pile" && (value.operation === "shuffle" || value.operation === "status")) ||
+					value.type === "campaign.map.save" || value.type === "table.roll" || value.type === "oracle.answer" ||
+					value.type === "campaign.journal" || value.type === "campaign.scene" || value.type === "campaign.setting" ||
+					value.type === "campaign.system" || value.type === "campaign.clock" || value.type === "sheet.create" ||
+					value.type === "sheet.setMain" || value.type === "sheet.patchStatus" || value.type === "sheet.setSection" ||
+					value.type === "sheet.appendSection" || value.type === "remember" ||
+					(value.type === "campaign.world" && value.body !== undefined);
+				if (!mutation || !("campaignId" in value) || value.campaignId === undefined) {
+					return client.execute(value);
+				}
+				const current = await client.executeWithRevision({ type: "campaign.brief", campaignId: value.campaignId });
+				if (current.revision === undefined) throw new Error("The server did not return a campaign revision.");
+				return retry(() => client.execute(value, {
+					expectedRevision: current.revision,
+					idempotencyKey,
+				}));
+			}, options.client, registry);
+		}
+
+		function requireCampaign(): SelectedCampaign {
+			if (!campaign) {
+				throw new Error('No campaign loaded. Use portents_campaign with action "list" to see saved campaigns, or "create" to start one.');
+			}
+			return campaign;
+		}
+
+		function campaignFromContext(context: CampaignContext, id: string): SelectedCampaign {
+			const metadata = context.campaign;
+			return {
+				id,
+				name: metadata.name,
+				system: metadata.system,
+				systemLine: metadata.systemLine,
+				...(metadata.edition ? { edition: metadata.edition } : {}),
+				...(metadata.settingId ? { settingId: metadata.settingId } : {}),
+				...(metadata.activeCharacter ? { activeCharacter: metadata.activeCharacter } : {}),
+			};
+		}
+
+		async function getContext(audience: "gm" | "player" = "gm"): Promise<CampaignContext> {
+			return command({ type: "campaign.context", campaignId: requireCampaign().id, audience });
+		}
+
+		async function showStatus(ctx: ExtensionContext): Promise<void> {
+			const active = campaign;
+			if (!active) {
+				if (ctx.hasUI) {
+					ctx.ui.setStatus("portents", undefined);
+					ctx.ui.setWidget("portents", []);
+				}
+				return;
+			}
+			const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
+			campaign = campaignFromContext(context, active.id);
+			if (!ctx.hasUI) return;
+			ctx.ui.setStatus("portents", `🎲 ${campaign.name} (${campaign.systemLine})`);
+			const pending = context.pendingRoll;
+			ctx.ui.setWidget(
+				"portents",
+				pending ? [`🎲 Owed: ${pending.expression} — ${pending.reason}${pending.dc ? ` vs DC ${pending.dc}` : ""}`] : [],
 			);
 		}
-		return campaign;
-	}
 
-	/** Totals line under a batch of rolls, so a set of six reads at a glance. */
-	function summariseBatch(totals: number[]): string {
-		if (totals.length < 2) return "";
-		const sum = totals.reduce((a, b) => a + b, 0);
-		const sorted = [...totals].sort((a, b) => b - a);
-		return `\n\nTotals: ${totals.join(", ")} · sum ${sum} · sorted ${sorted.join(", ")}`;
-	}
-
-	async function showStatus(ctx: ExtensionContext): Promise<void> {
-		if (!ctx.hasUI) return;
-		if (!campaign) {
-			ctx.ui.setStatus("portents", undefined);
-			ctx.ui.setWidget("portents", []);
-			return;
+		async function refreshStatusSafely(ctx: ExtensionContext): Promise<void> {
+			try {
+				await showStatus(ctx);
+			} catch (error) {
+				if (ctx.hasUI) {
+					const message = error instanceof Error ? error.message : String(error);
+					ctx.ui.notify(`Campaign action completed, but status could not be refreshed: ${message}`, "info");
+				}
+			}
 		}
-		ctx.ui.setStatus("portents", `🎲 ${campaign.name} (${campaign.systemLine})`);
-		const pending = campaign.pendingRoll;
-		ctx.ui.setWidget(
-			"portents",
-			pending
-				? [`🎲 Owed: ${pending.expression} — ${pending.reason}${pending.dc ? ` vs DC ${pending.dc}` : ""}`]
-				: [],
-		);
-	}
 
-	/**
-	 * Roll and record in one step.
-	 *
-	 * Every path that produces a number goes through here, so there is no way to
-	 * put a die result in front of the player without it reaching the ledger.
-	 */
-	async function rollAndRecord(
-		expression: string,
-		options: { kind?: EventKind; actor?: string; reason?: string; dc?: number },
-	): Promise<{ text: string; id: string; total: number }> {
-		const active = requireCampaign();
-		const result = roll(expression, { rng: deps.random });
-		const outcome = options.dc === undefined ? undefined : result.total >= options.dc ? "success" : "failure";
-		const entry = await active.ledger.append({
-			kind: options.kind ?? "roll",
-			...(options.actor ? { actor: options.actor } : {}),
-			...(options.reason ? { reason: options.reason } : {}),
-			request: expression,
-			result: formatRoll(result),
-			total: result.total,
-			...(options.dc === undefined ? {} : { dc: options.dc }),
-			...(outcome ? { outcome } : {}),
-			data: {
-				groups: result.groups.map((group) => ({
-					die: `${group.die.count}d${group.die.sides}`,
-					rolls: group.rolls,
-					kept: group.kept,
-				})),
-				hasMax: result.hasMax ?? false,
-				hasMin: result.hasMin ?? false,
-			},
-		});
-		await active.bumpCounter("rolls");
-		const verdict = outcome ? ` — **${outcome}** vs DC ${options.dc}` : "";
-		return { text: `\`${entry.id}\` ${formatRoll(result)}${verdict}`, id: entry.id, total: result.total };
-	}
+		function formatRollLines(
+			result: Extract<CommandResult, { type: "roll" }>,
+			dc?: number,
+		): string {
+			return result.lines.map((line, index) => {
+				const entry = result.ledger[index];
+				const prefix = entry ? `${entry.id}  ` : "";
+				const display = prefix && line.startsWith(prefix) ? line.slice(prefix.length) : line;
+				const clean = display.replace(/ — (?:success|failure)$/, "");
+				const citation = entry ? ` \`${entry.id}\`` : "";
+				const verdict = dc === undefined
+					? ""
+					: ` — **${result.totals[index]! >= dc ? "success" : "failure"}** vs DC ${dc}`;
+				return `${clean}${citation}${verdict}`;
+			}).join("\n");
+		}
 
-	/**
-	 * Draw and record in one step, so no caller can produce a card the ledger
-	 * never saw. `/draw` used to bypass the tool's append and left the draw
-	 * counter ahead of the ledger.
-	 */
-	async function drawAndRecord(active: Campaign, deck: Parameters<Campaign["draw"]>[0], count: number) {
-		const result = await active.draw(deck, count);
-		const entry = await active.ledger.append({
-			kind: "card",
-			request: deck.id,
-			result: result.cards.map((card) => card.name).join(", "),
-			data: { deck: deck.id, cards: result.cards.map((card) => card.name) },
-		});
-		return { result, entry };
-	}
+		function rollResolveIdempotencyKey(requestId: string): string {
+			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
+			return `roll_resolve_${digest}`;
+		}
+		function rollAcknowledgeIdempotencyKey(requestId: string): string {
+			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
+			return `roll_ack_${digest}`;
+		}
 
-	/** Roll a repeat expression, recording each one. */
-	async function rollBatch(
-		input: string,
-		options: { kind?: EventKind; actor?: string; reason?: string; dc?: number },
-	): Promise<{ body: string; totals: number[] }> {
-		const { times, expression } = splitRepeat(input);
-		const results: Array<{ text: string; total: number }> = [];
-		for (let i = 0; i < times; i++) results.push(await rollAndRecord(expression, options));
-		const totals = results.map((result) => result.total);
-		return { body: results.map((result) => result.text).join("\n") + summariseBatch(totals), totals };
-	}
+		async function rollBatch(
+			expression: string,
+			rollOptions: { kind?: RollEventKind; actor?: string; reason?: string; dc?: number },
+			active: SelectedCampaign | undefined = campaign,
+		): Promise<{ body: string; totals: readonly number[]; ids: readonly string[] }> {
+			const rollCommand: Extract<Command, { type: "dice.roll" }> = {
+				type: "dice.roll",
+				expression,
+				...(active ? { campaignId: active.id } : {}),
+				...(rollOptions.kind ? { kind: rollOptions.kind } : {}),
+				...(rollOptions.actor ? { actor: rollOptions.actor } : {}),
+				...(rollOptions.reason ? { reason: rollOptions.reason } : {}),
+				...(rollOptions.dc === undefined ? {} : { dc: rollOptions.dc }),
+			};
+			const result = await command(rollCommand);
+			const totals = result.totals;
+			const summary = totals.length < 2
+				? ""
+				: `\n\nTotals: ${totals.join(", ")} · sum ${totals.reduce((sum, total) => sum + total, 0)} · sorted ${[...totals].sort((a, b) => b - a).join(", ")}`;
+			return {
+				body: formatRollLines(result, rollOptions.dc) + summary,
+				totals,
+				ids: result.ledger.map((entry) => entry.id),
+			};
+		}
 
 	// ── Tool activation ──────────────────────────────────────────────────────
 
@@ -271,7 +334,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 	 * Every assignment goes through here so activation cannot be forgotten at one of
 	 * the four call sites that load or create one.
 	 */
-	function setCampaign<T extends Campaign | undefined>(next: T): T {
+	function setCampaign(next: SelectedCampaign | undefined): SelectedCampaign | undefined {
 		campaign = next;
 		if (next) activatePlayTools();
 		else deactivatePlayTools();
@@ -282,22 +345,36 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 
 	pi.on("session_start", async (_event, ctx) => {
 		setCampaign(undefined);
+		recoveryBriefShown = false;
 		for (const entry of ctx.sessionManager.getEntries()) {
-			if (entry.type === "custom" && entry.customType === "portents-active-campaign") {
-				const slug = (entry.data as { slug: string | null })?.slug;
-				if (slug) {
-					try {
-						// A resumed game re-activates the play tools, so picking a session back
-						// up does not require starting a campaign again to get them.
-						setCampaign(await Campaign.open(deps, slug));
-					} catch {
-						// A campaign deleted between sessions is not an error worth
-						// crashing a session over; the briefing will say none is loaded.
-						setCampaign(undefined);
-					}
+			if (entry.type !== "custom") continue;
+			if (entry.customType === "portents-roll-recovery") {
+				const recovery = entry.data as typeof recoveredRoll;
+				if (recovery && typeof recovery.campaignId === "string" &&
+					typeof recovery.requestId === "string" && typeof recovery.expression === "string" &&
+					typeof recovery.reason === "string" && recovery.result?.type === "roll") {
+					recoveredRoll = recovery;
 				}
+				continue;
+			}
+			if (entry.customType === "portents-roll-recovery-delivered") {
+				const delivered = entry.data as { requestId?: unknown };
+				if (typeof delivered?.requestId === "string" && recoveredRoll?.requestId === delivered.requestId) {
+					recoveredRoll = undefined;
+				}
+				continue;
+			}
+			if (entry.customType !== "portents-active-campaign") continue;
+			const data = entry.data as { campaignId?: string; slug?: string | null };
+			const id = data?.campaignId ?? data?.slug;
+			if (!id) continue;
+			try {
+				setCampaign(campaignFromContext(await command({ type: "campaign.context", campaignId: id, audience: "gm" }), id));
+			} catch {
+				setCampaign(undefined);
 			}
 		}
+		if (recoveredRoll && campaign?.id !== recoveredRoll.campaignId) recoveredRoll = undefined;
 		await showStatus(ctx);
 	});
 
@@ -316,18 +393,17 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 	 * The rule that came out of it: stable content at the front, volatile content at
 	 * the end. See {@link volatileDigest}.
 	 */
-	function standingBriefing(active: Campaign): string {
+	function standingBriefing(active: SelectedCampaign): string {
 		return [
 			"# Active tabletop session",
-			`Campaign: **${active.name}** (\`${active.slug}\`) · ${describeRules(active.system, active.edition)}`,
-			`Files: \`${portentsHome()}/${active.keys.dir}\` — campaign.md, world.md, journal.md, characters/, maps/`,
+			`Campaign: **${active.name}** (\`${active.id}\`) · ${describeRules(active.system, active.edition)}`,
 			"",
 			"Rules for this session that override your usual habits:",
 			"- Never state a die result, card, or random outcome you did not get from a portents_* tool.",
 			"- **Cite the ledger id only for mechanics the player can see happening to their character**: attack rolls, damage, saves, checks against a DC. Write it inline, e.g. \`19 to hit [h-42]\`.",
 			"- **Never cite an id, name a tool, or describe the mechanism for world-generation randomness**: oracle answers, scene checks, table rolls, card draws. Those are your private scaffolding. Translate the result into fiction and say nothing about where it came from. Phrases like “the dice decided”, “the oracle says” or “scene: skewed” break the game. The ledger is the audit trail; the player can run /portents-status to look.",
 			"- Rolls that belong to the player are asked for with portents_ask_roll, never rolled for them.",
-			"- Update the sheet and journal on disk as play happens, not at the end.",
+			"- Update the persisted sheet and journal on the Portents server as play happens, not at the end.",
 			"",
 			"---",
 			"",
@@ -335,78 +411,58 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		].join("\n");
 	}
 
-	/**
-	 * The changing half: state as of this turn.
-	 *
-	 * Delivered as an injected message rather than in the system prompt, so it lands
-	 * at the END of the request where it cannot invalidate the prefix in front of it.
-	 * pi stores injected messages in the session, so this still survives a
-	 * compaction -- which was the reason the whole briefing was re-injected in the
-	 * first place.
-	 *
-	 * Returns undefined when there is nothing worth saying, so a quiet turn injects
-	 * nothing at all.
-	 */
-	async function volatileDigest(active: Campaign): Promise<string | undefined> {
+	async function volatileDigest(active: SelectedCampaign): Promise<string | undefined> {
+		const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
+		const current = campaignFromContext(context, active.id);
+		campaign = current;
 		const lines: string[] = [];
-
-		if (knownSystem(active.system) && !active.edition) {
-			const printings = KNOWN_SYSTEMS.find((system) => system.id === active.system.toLowerCase())?.editions ?? [];
+		if (knownSystem(current.system) && !current.edition) {
+			const printings = KNOWN_SYSTEMS.find((system) => system.id === current.system.toLowerCase())?.editions ?? [];
 			if (printings.length > 0) {
-				lines.push(
-					`**Printing not recorded.** Ask the player which they want — ${printings.join(" or ")} — ` +
-						'then set it with portents_campaign action "system".',
-				);
+				lines.push(`**Printing not recorded.** Ask the player which they want — ${printings.join(" or ")} — then set it with portents_campaign action "system".`);
 			}
 		}
-
-		if (active.settingId) {
-			lines.push(`Setting: ${active.settingId}. Recall named setting facts before describing them.`);
-		}
-
-		const character = active.activeCharacter;
+		if (current.settingId) lines.push(`Setting: ${current.settingId}. Recall named setting facts before describing them.`);
+		const character = current.activeCharacter;
 		if (character) {
-			const sheet = await active.readCharacter(character);
-			lines.push(
-				sheet
-					? `Character: \`${character}\` — ${statusDigest(sheet) || "no status recorded"}`
-					: `Character: \`${character}\` — **sheet missing on disk**`,
-			);
+			const sheet = context.characters.find((item) => item.name === character);
+			lines.push(sheet
+				? `Character: \`${character}\` — ${Object.entries(sheet.status).map(([key, value]) => `${key} ${String(value)}`).join(" · ") || "no status recorded"}`
+				: `Character: \`${character}\` — **sheet missing on server**`);
 		} else {
 			lines.push("Character: **none yet — build one with portents_sheet before play starts**");
 		}
-
-		const scene = active.scene;
-		if (scene) {
+		const scene = context.scene;
+		if (scene) lines.push(`Scene: ${[scene.summary, scene.location, scene.time, scene.tension].filter(Boolean).join(" · ")}`);
+		if (context.clocks.length > 0) {
+			lines.push(`Clocks: ${context.clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ")}`);
+		}
+		if (context.pendingRoll) {
+			lines.push(`**Waiting on the player** for ${context.pendingRoll.expression} (${context.pendingRoll.reason}). Do not roll it for them and do not assume a result.`);
+		}
+		if (recoveredRoll?.campaignId === active.id && !recoveryBriefShown) {
+			recoveryBriefShown = true;
 			lines.push(
-				`Scene: ${[scene.summary, scene.location, scene.time, scene.tension].filter(Boolean).join(" · ")}`,
+				`**Recovered completed player roll** (${recoveredRoll.expression}, ${recoveredRoll.reason}): ` +
+					`${recoveredRoll.result.lines.join(" · ")} ` +
+					`[${recoveredRoll.result.ledger.map((entry) => entry.id).join(", ")}]. ` +
+					`Request \`${recoveredRoll.requestId}\`; do not roll again.`,
 			);
 		}
-		const clocks = active.clocks;
-		if (clocks.length > 0) {
-			lines.push(`Clocks: ${clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ")}`);
-		}
-		const pending = active.pendingRoll;
-		if (pending) {
-			lines.push(
-				`**Waiting on the player** for ${pending.expression} (${pending.reason}). ` +
-					"Do not roll it for them and do not assume a result.",
-			);
-		}
-		const recent = active.ledger.recent(5);
+		const recent = context.recentLedger.filter((entry) => entry.result !== undefined);
 		if (recent.length > 0) {
 			lines.push(`Recent results: ${recent.map((entry) => `\`${entry.id}\` ${entry.result}`).join(" · ")}`);
 		}
-
 		if (lines.length === 0) return undefined;
-		return [`## Session state — ${active.name}`, ...lines].join("\n");
+		return [`## Session state — ${current.name}`, ...lines].join("\n");
 	}
 
 	pi.on("before_agent_start", async (event, _ctx) => {
-		if (!campaign) return;
-		const digest = await volatileDigest(campaign);
+		const active = campaign;
+		if (!active) return;
+		const digest = await volatileDigest(active);
 		return {
-			systemPrompt: `${event.systemPrompt}\n\n${standingBriefing(campaign)}`,
+			systemPrompt: `${event.systemPrompt}\n\n${standingBriefing(campaign ?? active)}`,
 			...(digest ? { message: { customType: "portents-state", content: digest, display: false } } : {}),
 		};
 	});
@@ -454,9 +510,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			dc: Type.Optional(Type.Number({ description: "Target number; the result reports success or failure" })),
 		}),
 		async execute(_id, params) {
-			requireCampaign();
 			const { body } = await rollBatch(params.expression, {
-				kind: params.kind as EventKind | undefined,
+				kind: params.kind as RollEventKind | undefined,
 				actor: params.actor ?? "gm",
 				reason: params.reason,
 				dc: params.dc,
@@ -490,23 +545,49 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		async execute(_id, params, signal, _onUpdate, ctx) {
 			const active = requireCampaign();
 			const dc = params.dc ? ` (DC ${params.dc})` : "";
-			const kind = (params.kind as EventKind | undefined) ?? "roll";
-
-			// Recorded before asking, so a crash mid-dialog leaves the request
-			// recoverable rather than lost.
-			await active.setPendingRoll({
-				expression: params.expression,
-				reason: params.reason,
-				kind,
-				dc: params.dc,
-			});
-			await showStatus(ctx);
+			if (recoveredRoll?.campaignId === active.id &&
+				recoveredRoll.expression === params.expression &&
+				recoveredRoll.reason === params.reason && recoveredRoll.dc === params.dc) {
+				const recovered = recoveredRoll;
+				const response = text(
+					`The player rolled for ${params.reason}${dc}:\n${formatRollLines(recovered.result, params.dc)}\n\nResolve it now.`,
+					{ recovered: true, requestId: recovered.requestId },
+				);
+				retireRollRecovery(recovered.requestId);
+				return response;
+			}
+			const kind = (params.kind as RollEventKind | undefined) ?? "roll";
+			const context = await getContext();
+			const requestId = randomUUID();
+			try {
+				await command({
+					type: "campaign.roll.request",
+					campaignId: active.id,
+					requestId,
+					expression: params.expression,
+					reason: params.reason,
+					kind,
+					actor: context.campaign.activeCharacter ?? "player",
+					audience: "player",
+					...(params.dc === undefined ? {} : { dc: params.dc }),
+				}, { idempotencyKey: `roll_request_${requestId}` });
+			} catch (error) {
+				const definite = error instanceof ProtocolValidationError ||
+					(error instanceof ProtocolCommandError && error.code !== "INTERNAL_ERROR");
+				return text(
+					definite
+						? `Could not create the roll request for \`${params.expression}\`: ${(error as Error).message}. No request was accepted.`
+						: `The request for \`${params.expression}\` has an ambiguous transport outcome. Check campaign context for the durable request; do not create a replacement roll.`,
+					{ error: true, ...(definite ? {} : { ambiguous: true }) },
+				);
+			}
+			await refreshStatusSafely(ctx);
 
 			if (!ctx.hasUI) {
 				return text(
 					`Asked the player to roll \`${params.expression}\` for ${params.reason}${dc}. ` +
 						"No interactive UI, so they will run /roll themselves. Stop here and wait — do not narrate an outcome yet.",
-					{ pending: true },
+					{ pending: true, requestId },
 				);
 			}
 
@@ -517,10 +598,11 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			);
 
 			if (!confirmed) {
-				// Cancelling is a choice, not a failure. Clearing it stops the next
-				// /roll answering a request the player already declined.
-				await active.setPendingRoll(undefined);
-				await showStatus(ctx);
+				await command(
+					{ type: "campaign.roll.decline", campaignId: active.id, requestId },
+					{ idempotencyKey: `roll_decline_${requestId}` },
+				);
+				await refreshStatusSafely(ctx);
 				return text(
 					`The player declined to roll ${params.expression} for ${params.reason}. ` +
 						"They want to do something else instead. Ask what they do — do not roll it for them, " +
@@ -529,28 +611,27 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				);
 			}
 
-			let body: string;
+			let result: Extract<CommandResult, { type: "roll" }>;
 			try {
-				({ body } = await rollBatch(params.expression, {
-					kind,
-					actor: active.activeCharacter ?? "player",
-					reason: params.reason,
-					dc: params.dc,
-				}));
+				result = await command(
+					{ type: "campaign.roll.resolve", campaignId: active.id, requestId },
+					{ idempotencyKey: rollResolveIdempotencyKey(requestId) },
+				);
 			} catch (error) {
-				// Clear it: a request nobody can answer would otherwise be resolved by
-				// the player's next unrelated /roll.
-				await active.setPendingRoll(undefined);
-				await showStatus(ctx);
 				return text(
-					`Could not roll \`${params.expression}\`: ${(error as Error).message}. Fix the expression and ask again.`,
-					{ error: true },
+					`Could not resolve \`${params.expression}\`: ${(error as Error).message}. The durable request remains authoritative; do not create a replacement result.`,
+					{ error: true, pending: true, requestId },
 				);
 			}
-
-			await active.setPendingRoll(undefined);
-			await showStatus(ctx);
-			return text(`The player rolled for ${params.reason}${dc}:\n${body}\n\nResolve it now.`);
+			persistRollRecovery(active, requestId, params.expression, params.reason, params.dc, result);
+			await command(
+				{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId },
+				{ idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) },
+			);
+			await refreshStatusSafely(ctx);
+			const response = text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(result, params.dc)}\n\nResolve it now.`);
+			retireRollRecovery(requestId);
+			return response;
 		},
 	});
 
@@ -566,13 +647,11 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			dc: Type.Optional(Type.Number({ description: "Report the chance of rolling at least this" })),
 		}),
 		async execute(_id, params) {
-			const distribution = analyze(params.expression);
-			const lines = [formatDistribution(distribution, params.expression)];
-			if (params.dc !== undefined) {
-				const chance = chanceOf(distribution, params.dc, "atLeast");
-				lines.push(`Chance of ${params.dc} or more: **${(chance * 100).toFixed(1)}%**`);
-			}
-			return text(lines.join("\n\n"));
+			return text((await command({
+				type: "dice.odds",
+				expression: params.expression,
+				...(params.dc === undefined ? {} : { dc: params.dc }),
+			})).text);
 		},
 	});
 
@@ -611,7 +690,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		].join(" "),
 		parameters: Type.Object({ id: Type.String({ description: 'Ledger id, e.g. "h-42"' }) }),
 		async execute(_id, params) {
-			return text(requireCampaign().ledger.describe(params.id));
+			return text((await command({ type: "ledger.verify", campaignId: requireCampaign().id, id: params.id })).text);
 		},
 	});
 
@@ -638,63 +717,52 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		}),
 		async execute(_id, params) {
 			if (params.action === "list") {
-				return text(
-					["Decks:", ...decks.map((deck) => `- \`${deck.id}\` — ${deck.name}: ${deck.description}`)].join("\n"),
-				);
+				return text(["Decks:", ...decks.map((item) => `- \`${item.id}\` — ${item.name}: ${item.description}`)].join("\n"));
 			}
 			const deck = decks.find((candidate) => candidate.id === params.deck);
 			if (!deck) {
 				throw new Error(
-					`Unknown deck ${JSON.stringify(params.deck)}. Available: ${decks.map((d) => d.id).join(", ")}`,
+					`Unknown deck ${JSON.stringify(params.deck)}. Available: ${decks.map((item) => item.id).join(", ")}`,
 				);
 			}
 			const active = campaign;
-
-			// Only a draw may fall back to an ephemeral draw. Asking for status or a
-			// shuffle used to hand back a random card, which reads as a real result.
-			if (params.action === "draw" && (params.ephemeral || !active)) {
-				const cards = drawEphemeral(deck, { count: params.count ?? 1, rng: deps.random });
-				return text(cards.map((card) => formatCard(card)).join("\n\n"));
+			if (params.action === "draw") {
+				const result = await command({
+					type: "deck.draw",
+					deckId: deck.id,
+					count: params.count ?? 1,
+					...(!params.ephemeral && active ? { campaignId: active.id } : {}),
+				});
+				const note = active && !params.ephemeral && result.reshuffled ? "\n\n_The deck ran out and was reshuffled._" : "";
+				const remaining = active && !params.ephemeral ? `\n\n_${result.remaining} of ${result.total} left._` : "";
+				return text(`${(result.cards ?? []).join("\n\n")}${note}${remaining}`, {
+					...(result.ledger?.[0] ? { id: result.ledger[0].id } : {}),
+				});
 			}
 			if (!active) {
-				throw new Error(
-					`"${params.action}" needs a loaded campaign, because the draw pile belongs to the campaign. ` +
-						'Load one, or use action "draw" with ephemeral: true.',
-				);
+				throw new Error(`"${params.action}" needs a loaded campaign, because the draw pile belongs to the campaign.`);
 			}
-
-			switch (params.action) {
-				case "shuffle": {
-					await active.reshuffle(deck);
-					return text(`Shuffled **${deck.name}**. All ${deck.cards.length} cards are back in the pile.`);
-				}
-				case "status": {
-					const pile = (await active.pileFor(deck)) ?? createPile(deck, { rng: deps.random });
-					const status = pileStatus(deck, pile);
-					return text(
-						`**${deck.name}**: ${status.remaining} of ${status.total} left, ${status.discarded} discarded.`,
-					);
-				}
-				case "recent": {
-					const pile = await active.pileFor(deck);
-					if (!pile) return text(`Nothing drawn from **${deck.name}** yet.`);
-					const cards = recentlyDrawn(deck, pile, params.count ?? 5);
-					return text(
-						cards.length === 0
-							? `Nothing drawn from **${deck.name}** yet.`
-							: cards.map((card) => `- ${card.name}`).join("\n"),
-					);
-				}
-				default: {
-					const { result, entry } = await drawAndRecord(active, deck, params.count ?? 1);
-					const note = result.reshuffled ? "\n\n_The deck ran out and was reshuffled._" : "";
-					const remaining = `\n\n_${result.remaining} of ${result.total} left._`;
-					return text(
-						`${result.cards.map((card) => formatCard(card)).join("\n\n")}${note}${remaining}`,
-						{ id: entry.id },
-					);
-				}
+			const operation = params.action;
+			if (operation !== "status" && operation !== "shuffle" && operation !== "recent") {
+				throw new Error(`Unknown deck action: ${operation}`);
 			}
+			const result = await command({
+				type: "deck.pile",
+				deckId: deck.id,
+				campaignId: active.id,
+				operation,
+				...(params.action === "recent" ? { count: params.count ?? 5 } : {}),
+			});
+			if (params.action === "shuffle") {
+				return text(`Shuffled **${deck.name}**. All ${result.total} cards are back in the pile.`);
+			}
+			if (params.action === "status") {
+				return text(`**${deck.name}**: ${result.remaining} of ${result.total} left, ${result.discarded} discarded.`);
+			}
+			const cards = result.cards ?? [];
+			return text(cards.length === 0
+				? `Nothing drawn from **${deck.name}** yet.`
+				: cards.map((card) => `- ${/^\*\*(.*?)\*\*/.exec(card)?.[1] ?? card}`).join("\n"));
 		},
 	});
 
@@ -717,29 +785,21 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		}),
 		async execute(_id, params) {
 			if (params.action === "list") {
-				return text(
-					["Tables:", ...tables.map((table) => `- \`${table.id}\` — ${table.name}`)].join("\n"),
-				);
+				return text(["Tables:", ...tables.map((table) => `- \`${table.id}\` — ${table.name}`)].join("\n"));
 			}
 			const table = tables.find((candidate) => candidate.id === params.table);
 			if (!table) {
-				throw new Error(
-					`Unknown table ${JSON.stringify(params.table)}. Available: ${tables.map((t) => t.id).join(", ")}`,
-				);
+				throw new Error(`Unknown table ${JSON.stringify(params.table)}. Available: ${tables.map((item) => item.id).join(", ")}`);
 			}
 			const count = Math.max(1, Math.min(params.count ?? 1, 10));
 			const results: string[] = [];
-			for (let i = 0; i < count; i++) {
-				// rollTable already resolves nested {{table:}} references.
-				results.push(formatTableResult(rollTable(table, { rng: deps.random, registry })));
-			}
-			if (campaign) {
-				await campaign.ledger.append({
-					kind: "table",
-					request: table.id,
-					result: results.join(" | "),
-					data: { table: table.id },
+			for (let index = 0; index < count; index++) {
+				const result = await command({
+					type: "table.roll",
+					tableId: table.id,
+					...(campaign ? { campaignId: campaign.id } : {}),
 				});
+				results.push(result.text);
 			}
 			return text(results.map((result) => `- ${result}`).join("\n"));
 		},
@@ -766,25 +826,15 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			modifier: Type.Optional(Type.Number({ description: "Modifier for a reaction roll" })),
 		}),
 		async execute(_id, params) {
-			const answer = oracleAnswer({
-				kind: params.kind as OracleKind,
-				question: params.question,
-				likelihood: params.likelihood as Likelihood | undefined,
-				expression: params.expression,
-				modifier: params.modifier,
-				rng: deps.random,
-				registry,
+			const answer = await command({
+				type: "oracle.answer",
+				kind: params.kind,
+				...(params.question ? { question: params.question } : {}),
+				...(params.likelihood ? { likelihood: params.likelihood } : {}),
+				...(params.expression ? { expression: params.expression } : {}),
+				...(params.modifier === undefined ? {} : { modifier: params.modifier }),
+				...(campaign ? { campaignId: campaign.id } : {}),
 			});
-			if (campaign) {
-				await campaign.ledger.append({
-					kind: "oracle",
-					request: params.kind,
-					reason: params.question,
-					result: answer.text,
-				});
-			}
-			// No ledger id in the body: an oracle answer is the GM's scaffolding, and
-			// an id in the text is an invitation to cite it.
 			return text(answer.text);
 		},
 	});
@@ -801,31 +851,23 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		parameters: Type.Object({
 			rooms: Type.Optional(Type.Number({ description: "Target room count (default 6)" })),
 			seed: Type.Optional(Type.String({ description: "Reuse a seed to regenerate an existing dungeon" })),
-			save_as: Type.Optional(Type.String({ description: "Save to the campaign's maps/ directory" })),
+			save_as: Type.Optional(Type.String({ description: "Save the generated map as a campaign resource" })),
 		}),
 		async execute(_id, params) {
-			const seed = params.seed ?? `m-${Date.now().toString(36)}`;
-			// Lattice dimensions rather than a room count: the generator carves a
-			// spanning tree over the lattice, so the grid is what it takes.
-			const side = Math.max(2, Math.min(Math.ceil(Math.sqrt(params.rooms ?? 6)), 5));
-			const dungeon = generateDungeon(parseTileSet(dungeonTiles), {
-				cols: side,
-				rows: side,
-				seed,
-				rng: seededRandomSource(seed),
+			const map = await command({
+				type: "map.generate",
+				...(params.rooms === undefined ? {} : { rooms: params.rooms }),
+				seed: params.seed ?? `m-${Date.now().toString(36)}`,
 			});
-			const view = revealAll(createView(dungeon.map));
-			const rendered = renderAsciiView(view);
 			if (params.save_as && campaign) {
-				await storage.write(campaign.keys.map(params.save_as), `${rendered}\n`);
-				await campaign.ledger.append({
-					kind: "map",
-					request: "dungeon",
-					result: `seed ${seed}`,
-					data: { seed, savedAs: params.save_as, cols: dungeon.map.cols, rows: dungeon.map.rows },
+				await command({
+					type: "campaign.map.save",
+					campaignId: campaign.id,
+					name: params.save_as,
+					map: { ascii: map.ascii, svg: map.svg, seed: map.seed },
 				});
 			}
-			return text(`\`\`\`\n${rendered}\n\`\`\`\n\n_Seed: \`${seed}\`_`);
+			return text(`\`\`\`\n${map.ascii}\n\`\`\`\n\n_Seed: \`${map.seed}\`_`);
 		},
 	});
 
@@ -843,11 +885,10 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			"Starting or loading a campaign activates the rest of the portents_* tools — dice, decks, oracles,",
 			"tables, maps, character sheets — and briefs you on how to run a session, so you do not need to",
 			"know any of that in advance.",
-			"Everything a human would read is markdown under",
-			`\`${portentsHome()}\`.`,
-			'Actions: "list" saved campaigns; "create" a new one; "load" one into this session; "brief" to',
+			"Campaign data and changes are handled by the selected authenticated Portents server.",
+			'Actions: "list" saved campaigns; "create" a new one; "load" one into this Pi session by campaign ID or name; "brief" to',
 			'recover context after a compaction or a break; "journal" to append what just happened; "scene" to',
-			'record where the party is; "clock" to set a countdown; "world" to read or append the legacy world file;',
+			'record where the party is; "clock" to set a countdown; "world" to read or append a world section;',
 			'"setting" to select predefined setting content; "system" to record which rules and printing are in play.',
 			"Write to the journal at the end of every scene, not at the end of the session.",
 		].join(" "),
@@ -857,7 +898,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		],
 		parameters: Type.Object({
 			action: StringEnum(["list", "create", "open", "load", "brief", "journal", "scene", "clock", "world", "setting", "system"]),
-			name: Type.Optional(Type.String({ description: "Campaign name (create) or slug (load)" })),
+			name: Type.Optional(Type.String({ description: "Campaign name (create) or server campaign ID (load)" })),
 			system: Type.Optional(
 				Type.String({ description: 'Rules and printing, freeform: "5e (2024)", "Call of Cthulhu 7e"' }),
 			),
@@ -879,11 +920,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			switch (params.action) {
 				case "list": {
-					const list = await Campaign.list(deps);
-					// The systems on offer come with the list, because session zero happens
-					// before a campaign exists and therefore before any system guidance is
-					// loaded. Generated from the registry, so a content pack someone installs
-					// later shows up here without this file changing.
+					const { campaigns } = await command({ type: "campaign.list" });
 					const settings = registry.settingIds().map((id) => registry.requireSetting(id));
 					const systems = [
 						"",
@@ -898,65 +935,64 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 							? settings.map((setting) => `- **${setting.name}** — pass \`setting: "${setting.id}"\`: ${setting.summary}`)
 							: ["- No predefined settings loaded; homebrew is available."]),
 					];
-					if (list.length === 0) {
-						return text([`No campaigns yet under \`${portentsHome()}\`.`, ...systems].join("\n"));
-					}
-					return text(
-						[
-							"Campaigns:",
-							...list.map(
-								(entry) =>
-									`- \`${entry.slug}\` — ${entry.name} (${entry.systemLine ?? entry.system})` +
-									`${entry.scene ? ` · ${entry.scene}` : ""}`,
-							),
-							...systems,
-						].join("\n"),
-					);
+					return text([
+						campaigns.length === 0 ? "No campaigns yet on this server." : "Campaigns:",
+						...campaigns.map((entry) => `- \`${entry.id}\` — ${entry.name}${entry.system ? ` (${entry.system})` : ""}`),
+						...systems,
+					].join("\n"));
 				}
 				case "create": {
 					if (!params.name) throw new Error("Creating a campaign needs a name");
 					if (!params.system) throw new Error('Creating a campaign needs a system, e.g. "5e (2024)"');
-					const created = setCampaign(
-						await Campaign.create(deps, {
-							name: params.name,
-							system: params.system,
-							premise: params.premise,
-							tone: params.tone,
-							safety: params.safety,
-							settingId: params.setting,
-						}),
-					);
-					pi.appendEntry("portents-active-campaign", { slug: created.slug });
+					const result = await command({
+						type: "campaign.create",
+						name: params.name,
+						system: params.system,
+						...(params.premise === undefined ? {} : { premise: params.premise }),
+						...(params.tone === undefined ? {} : { tone: params.tone }),
+						...(params.safety === undefined ? {} : { safety: params.safety }),
+						...(params.setting === undefined ? {} : { settingId: params.setting }),
+					});
+					const created = result.campaigns[0]!;
+					const context = await command({ type: "campaign.context", campaignId: created.id, audience: "gm" });
+					const selected = campaignFromContext(context, created.id);
+					setCampaign(selected);
+					pi.appendEntry("portents-active-campaign", { campaignId: created.id });
 					await showStatus(ctx);
 					return text(
-						`Created **${created.name}** (\`${created.slug}\`), ${describeRules(created.system, created.edition)}.\n\n` +
-							`Files under \`${portentsHome()}/${created.keys.dir}\`. Build a character with portents_sheet before play starts.`,
+						`Created **${selected.name}** (\`${selected.id}\`), ${describeRules(selected.system, selected.edition)}.\n\nBuild a character with portents_sheet before play starts.`,
 					);
 				}
 				case "open":
 				case "load": {
-					if (!params.name) throw new Error("Loading a campaign needs its slug");
-					const opened = setCampaign(await Campaign.open(deps, params.name));
-					pi.appendEntry("portents-active-campaign", { slug: opened.slug });
+					if (!params.name) throw new Error("Loading a campaign needs its server campaign ID or name");
+					const { campaigns } = await command({ type: "campaign.list" });
+					const selected = campaigns.find((entry) => entry.id === params.name || entry.name.toLowerCase() === params.name!.toLowerCase());
+					if (!selected) throw new Error(`No campaign with ID or name ${JSON.stringify(params.name)} is available.`);
+					const context = await command({ type: "campaign.context", campaignId: selected.id, audience: "gm" });
+					setCampaign(campaignFromContext(context, selected.id));
+					pi.appendEntry("portents-active-campaign", { campaignId: selected.id });
 					await showStatus(ctx);
-					return text(await opened.brief());
+					return text((await command({ type: "campaign.brief", campaignId: selected.id })).text);
 				}
 				case "brief":
-					return text(await requireCampaign().brief());
+					return text((await command({ type: "campaign.brief", campaignId: requireCampaign().id })).text);
 				case "journal": {
 					const active = requireCampaign();
 					if (!params.heading) throw new Error("A journal entry needs a heading");
-					await active.journal(params.heading, params.body ?? "");
+					await command({ type: "campaign.journal", campaignId: active.id, heading: params.heading, body: params.body ?? "" });
 					return text(`Journalled **${params.heading}**.`);
 				}
 				case "scene": {
 					const active = requireCampaign();
 					if (!params.summary) throw new Error("A scene needs a summary");
-					await active.setScene({
+					await command({
+						type: "campaign.scene",
+						campaignId: active.id,
 						summary: params.summary,
-						location: params.location,
-						time: params.time,
-						tension: params.tension,
+						...(params.location === undefined ? {} : { location: params.location }),
+						...(params.time === undefined ? {} : { time: params.time }),
+						...(params.tension === undefined ? {} : { tension: params.tension }),
 					});
 					await showStatus(ctx);
 					return text(`Scene recorded: ${params.summary}`);
@@ -964,35 +1000,43 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				case "clock": {
 					const active = requireCampaign();
 					if (!params.clock_name) throw new Error("A clock needs a name");
-					const clock = await active.setClock(
-						params.clock_name,
-						params.filled ?? 0,
-						params.segments,
-						params.body,
-					);
-					return text(`Clock **${clock.name}**: ${clock.filled}/${clock.segments}`);
+					const clock = await command({
+						type: "campaign.clock",
+						campaignId: active.id,
+						name: params.clock_name,
+						filled: params.filled ?? 0,
+						...(params.segments === undefined ? {} : { segments: params.segments }),
+						...(params.body === undefined ? {} : { body: params.body }),
+					});
+					return text(`Clock **${clock.name}**: ${clock.filled}/${clock.segments}${clock.note ? ` — ${clock.note}` : ""}`);
 				}
 				case "world": {
 					const active = requireCampaign();
-					if (!params.body) {
-						if (!params.section) return text(await active.readWorld());
-						return text(await active.worldSection(params.section as WorldSection));
+					if (params.body === undefined) {
+						const result = await command({
+							type: "campaign.world",
+							campaignId: active.id,
+							...(params.section ? { section: params.section as WorldSection } : {}),
+						});
+						if (result.type !== "text") throw new Error("World read returned an unexpected result");
+						return text(result.text);
 					}
 					if (!params.section) throw new Error(`A world note needs a section: ${WORLD_SECTIONS.join(", ")}`);
-					await active.addToWorld(params.section as WorldSection, params.body);
+					await command({ type: "campaign.world", campaignId: active.id, section: params.section as WorldSection, body: params.body });
 					return text(`Added to **${params.section}**.`);
 				}
 				case "setting": {
 					const active = requireCampaign();
-					await active.setSetting(params.setting);
+					await command({ type: "campaign.setting", campaignId: active.id, ...(params.setting === undefined ? {} : { setting: params.setting }) });
+					await showStatus(ctx);
 					return text(params.setting ? `Setting recorded: ${params.setting}` : "Predefined setting cleared.");
 				}
 				case "system": {
 					const active = requireCampaign();
 					if (!params.system) throw new Error('Recording the system needs a value, e.g. "5e (2024)"');
-					await active.setSystem(params.system);
+					await command({ type: "campaign.system", campaignId: active.id, system: params.system });
 					await showStatus(ctx);
-					return text(`System recorded: ${describeRules(active.system, active.edition)}`);
+					return text(`System recorded: ${describeRules(campaign!.system, campaign!.edition)}`);
 				}
 				default:
 					throw new Error(`Unknown campaign action ${JSON.stringify(params.action)}`);
@@ -1004,7 +1048,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		name: "portents_sheet",
 		label: "Character sheet",
 		description: [
-			"Read and write the character sheet, which is a markdown file in the campaign — never only in your",
+			"Read and write the character sheet, a Markdown resource in the server-backed campaign — never only in your",
 			"context. Machine-readable values live in frontmatter; the `## Status` and `## Ability Scores`",
 			"sections are generated from it. Everything else is ordinary markdown you can rewrite.",
 			'Actions: "create" a new sheet; "read" it; "patch_status" to change HP, conditions, slots, gold and',
@@ -1013,8 +1057,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			"Patch the sheet the moment something changes: damage, healing, a spent slot, a new item.",
 		].join(" "),
 		promptGuidelines: [
-			"Use portents_sheet to persist every change to the character: damage, healing, resources, inventory, level. The sheet on disk is the source of truth, not your memory of it.",
-			'Use portents_sheet with action "create" before play begins; a session must not start without a sheet on disk.',
+			"Use portents_sheet to persist every change to the character: damage, healing, resources, inventory, level. The server-backed sheet is the source of truth, not your memory of it.",
+			'Use portents_sheet with action "create" before play begins; a session must not start without a persisted sheet.',
 		],
 		parameters: Type.Object({
 			action: StringEnum(["create", "read", "patch_status", "set_section", "append_section", "list", "set_main"]),
@@ -1034,71 +1078,65 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const active = requireCampaign();
-
 			if (params.action === "list") {
-				const characters = await active.listCharacters();
-				return text(
-					characters.length === 0
-						? "No characters in this campaign yet."
-						: ["Characters:", ...characters.map((name) => `- ${name}`)].join("\n"),
-				);
+				return text((await command({ type: "sheet.list", campaignId: active.id })).text);
 			}
-
 			const name = params.character ?? active.activeCharacter;
-			if (!name) throw new Error("Which character? Pass `character`, or create one first.");
-
-			if (params.action === "create") {
-				// No section list here on purpose: the campaign resolves one from the
-				// content packs for its own system, and falls back to a generic scaffold.
-				// A hardcoded list stamped 5E headings onto a Call of Cthulhu character.
-				const sheet = await active.createCharacter(
-					{
-						name,
-						concept: params.concept,
-						status: params.status,
-						abilities: params.abilities,
-					},
-					params.main === undefined ? {} : { active: params.main },
-				);
-				const template = active.sheetTemplate();
-				await showStatus(ctx);
-				return text(
-					`Created a sheet for **${name}**.\n\n${statusDigest(sheet) || "No status recorded yet."}` +
-						(template?.generic
-							? `\n\n_${template.note ?? "Generic scaffold used."}_`
-							: ""),
-				);
-			}
-
-			if (params.action === "set_main") {
-				if (!(await active.readCharacter(name))) throw new Error(`No character "${name}" in this campaign.`);
-				await active.setActiveCharacter(name);
-				await showStatus(ctx);
-				return text(`**${name}** is now the main character.`);
-			}
-
-			const sheet = await active.readCharacter(name);
-			if (!sheet) throw new Error(`No character "${name}" in this campaign.`);
+			if (params.action === "create" && !name) throw new Error("Creating a sheet needs a character name.");
+			if (params.action === "set_main" && !name) throw new Error("Which character should be the main character?");
 
 			switch (params.action) {
+				case "create": {
+					const result = await command({
+						type: "sheet.create",
+						campaignId: active.id,
+						character: name!,
+						...(params.concept === undefined ? {} : { concept: params.concept }),
+						...(params.status === undefined ? {} : { status: params.status }),
+						...(params.abilities === undefined ? {} : { abilities: params.abilities }),
+						...(params.main === undefined ? {} : { main: params.main }),
+					});
+					await showStatus(ctx);
+					const templateNote = registry.sheetFor(active.systemLine) ? "" : "\n\n_Generic scaffold used._";
+					return text(`Created a sheet for **${name}**.\n\n${markdownBody(result.text)}${templateNote}`);
+				}
+				case "set_main": {
+					await command({ type: "sheet.setMain", campaignId: active.id, character: name! });
+					await showStatus(ctx);
+					return text(`**${name}** is now the main character.`);
+				}
 				case "read":
-					return text(sheet.body ? `${statusDigest(sheet)}\n\n${sheet.body}` : statusDigest(sheet));
+					return text(markdownBody((await command({
+						type: "sheet.read",
+						campaignId: active.id,
+						...(params.character ? { character: params.character } : {}),
+					})).text));
 				case "patch_status": {
 					if (!params.status) throw new Error("patch_status needs a `status` object");
-					const patched = await active.patchCharacter(name, params.status);
+					const result = await command({
+						type: "sheet.patchStatus",
+						campaignId: active.id,
+						...(params.character ? { character: params.character } : {}),
+						status: params.status,
+					});
 					await showStatus(ctx);
-					return text(`**${name}** — ${statusDigest(patched)}`);
+					return text(markdownBody(result.text));
 				}
-				default: {
+				case "set_section":
+				case "append_section": {
 					if (!params.section) throw new Error("That action needs a `section`");
 					if (params.body === undefined) throw new Error("That action needs a `body`");
-					const next =
-						params.action === "set_section"
-							? setSection(sheet, params.section, params.body)
-							: appendToSection(sheet, params.section, params.body);
-					await active.writeCharacter(next);
-					return text(`Updated **${params.section}** on ${name}'s sheet.`);
+					await command({
+						type: params.action === "set_section" ? "sheet.setSection" : "sheet.appendSection",
+						campaignId: active.id,
+						...(params.character ? { character: params.character } : {}),
+						section: params.section,
+						body: params.body,
+					});
+					return text(`Updated **${params.section}** on ${name ?? "the character"}'s sheet.`);
 				}
+				default:
+					throw new Error(`Unknown sheet action ${JSON.stringify(params.action)}`);
 			}
 		},
 	});
@@ -1122,11 +1160,14 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		}),
 		async execute(_id, params) {
 			const active = requireCampaign();
-			if (params.id) {
-				return text((await active.recallById(params.id)) ?? `No resource or setting map with id ${JSON.stringify(params.id)}.`);
-			}
-			const records = await active.queryResources({ text: params.query, kind: params.kind, limit: params.limit, audience: "gm" });
-			return text(formatResourceList(records));
+			return text((await command({
+				type: "recall",
+				campaignId: active.id,
+				...(params.id === undefined ? {} : { id: params.id }),
+				...(params.query === undefined ? {} : { query: params.query }),
+				...(params.kind === undefined ? {} : { kind: params.kind }),
+				...(params.limit === undefined ? {} : { limit: params.limit }),
+			})).text);
 		},
 	});
 
@@ -1155,11 +1196,25 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			metadata: Type.Optional(Type.Any({ description: "Additional flat frontmatter" })),
 		}),
 		async execute(_id, params) {
-			const written = await requireCampaign().rememberResource({
-				...params,
-				audience: params.audience as Array<"all" | "gm" | `participant/${string}`> | undefined,
+			const active = requireCampaign();
+			const written = await command({
+				type: "remember",
+				campaignId: active.id,
+				resource: {
+					...(params.path === undefined ? {} : { path: params.path }),
+					...(params.id === undefined ? {} : { id: params.id }),
+					...(params.kind === undefined ? {} : { kind: params.kind }),
+					...(params.name === undefined ? {} : { name: params.name }),
+					...(params.body === undefined ? {} : { body: params.body }),
+					...(params.aliases === undefined ? {} : { aliases: params.aliases }),
+					...(params.tags === undefined ? {} : { tags: params.tags }),
+					...(params.links === undefined ? {} : { links: params.links }),
+					...(params.audience === undefined ? {} : { audience: params.audience as Array<"all" | "gm" | `participant/${string}`> }),
+					...(params.supersedes === undefined ? {} : { supersedes: params.supersedes }),
+					...(params.metadata === undefined ? {} : { metadata: params.metadata }),
+				},
 			});
-			return text(`Remembered **${written.resource.name}** as \`${written.resource.id}\` in \`${written.path}\`.`);
+			return text(`Remembered **${written.name}** as \`${written.id}\` in \`${written.path}\`.`);
 		},
 	});
 
@@ -1173,94 +1228,133 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				ctx.ui.notify("Usage: /roll 2d20kh1+5 · /roll 6#4d6kh3 · /roll 4d6kh3 # stats · /roll d%", "info");
 				return;
 			}
-			if (!campaign) {
-				// Without a campaign there is nowhere to record it, so roll it plainly
-				// rather than refusing: someone may just want a number.
-				try {
-					const { times, expression } = splitRepeat(input);
-					const results = Array.from({ length: times }, () => roll(expression, { rng: deps.random }));
-					ctx.ui.notify(results.map((result) => formatRoll(result)).join("\n"), "info");
-				} catch (error) {
-					ctx.ui.notify(`Bad dice expression: ${(error as Error).message}`, "error");
-				}
-				return;
-			}
-
-			const active = campaign;
-			const pending = active.pendingRoll;
-			let body: string;
 			try {
-				({ body } = await rollBatch(input, {
-					kind: pending?.kind as EventKind | undefined,
-					actor: active.activeCharacter ?? "player",
-					reason: pending?.reason,
-					dc: pending?.dc,
-				}));
+				const active = campaign;
+				if (active && recoveredRoll?.campaignId === active.id) {
+					const recovery = recoveredRoll;
+					if (input !== recovery.expression) {
+						ctx.ui.notify(`A completed player roll is awaiting recovery: ${recovery.expression}. Do not roll a replacement.`, "error");
+						return;
+					}
+					const context = await command({
+						type: "campaign.context", campaignId: active.id, audience: "gm",
+					});
+					pi.sendMessage({
+						customType: "portents-roll",
+						content: `**Player rolled**\n${formatRollLines(recovery.result, recovery.dc)}\n\n_Requested for: ${recovery.reason}. Resolve it now._`,
+						display: true,
+					}, { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
+					const action = context.rollAction;
+					if (action && action.requestId === recovery.requestId && action.status !== "acknowledged") {
+						await command(
+							{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId: recovery.requestId },
+							{ idempotencyKey: `roll_ack_recovery_${randomUUID()}` },
+						);
+					}
+					retireRollRecovery(recovery.requestId);
+					return;
+				}
+				if (active) {
+					const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
+					const pending = context.pendingRoll;
+					if (pending) {
+						if (input !== pending.expression) {
+							ctx.ui.notify(`A player roll is pending: ${pending.expression}. Resolve that request rather than rolling a different expression.`, "error");
+							return;
+						}
+						if (pending.kind !== undefined && !isRollEventKind(pending.kind)) {
+							ctx.ui.notify("The pending roll has an unsupported kind and cannot be safely resolved.", "error");
+							return;
+						}
+						let requestId = pending.id;
+						if (!requestId) {
+							requestId = randomUUID();
+							await command({
+								type: "campaign.roll.request",
+								campaignId: active.id,
+								requestId,
+								expression: pending.expression,
+								reason: pending.reason,
+								...(pending.dc === undefined ? {} : { dc: pending.dc }),
+								...(pending.kind === undefined ? {} : { kind: pending.kind as RollEventKind }),
+								...(pending.actor === undefined ? {} : { actor: pending.actor }),
+								audience: "player",
+							}, { idempotencyKey: `roll_request_${requestId}` });
+						}
+						const result = pending.result
+							? { type: "roll" as const, ...pending.result }
+							: await command(
+								{ type: "campaign.roll.resolve", campaignId: active.id, requestId },
+								{ idempotencyKey: rollResolveIdempotencyKey(requestId) },
+							);
+						persistRollRecovery(active, requestId, pending.expression, pending.reason, pending.dc, result);
+						await command(
+							{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId },
+							{ idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) },
+						);
+						await refreshStatusSafely(ctx);
+						const body = formatRollLines(result, pending.dc);
+						pi.sendMessage(
+							{
+								customType: "portents-roll",
+								content: `**Player rolled**\n${body}\n\n_Requested for: ${pending.reason}${pending.dc ? ` (DC ${pending.dc})` : ""}. Resolve it now._`,
+								display: true,
+							},
+							{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
+						);
+						retireRollRecovery(requestId);
+						return;
+					}
+				}
+				const { body } = await rollBatch(input, {
+					actor: campaign?.activeCharacter ?? "player",
+				});
+				pi.sendMessage(
+					{ customType: "portents-roll", content: `**Player rolled**\n${body}`, display: true },
+					{ deliverAs: "followUp" },
+				);
 			} catch (error) {
 				ctx.ui.notify(`Bad dice expression: ${(error as Error).message}`, "error");
-				return;
 			}
-
-			if (pending) {
-				await active.setPendingRoll(undefined);
-				await showStatus(ctx);
-				pi.sendMessage(
-					{
-						customType: "portents-roll",
-						content: `**Player rolled**\n${body}\n\n_Requested for: ${pending.reason}${
-							pending.dc ? ` (DC ${pending.dc})` : ""
-						}. Resolve it now._`,
-						display: true,
-					},
-					{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
-				);
-				return;
-			}
-
-			// An unprompted roll should appear at once, but must not make the GM
-			// narrate at a d6 rolled out of idle curiosity. "nextTurn" would queue it
-			// until the next ordinary message, which reads as a hung command.
-			pi.sendMessage(
-				{ customType: "portents-roll", content: `**Player rolled**\n${body}`, display: true },
-				{ deliverAs: "followUp" },
-			);
 		},
 	});
 
 	pi.registerCommand("portents", {
 		description: "Start or resume a tabletop session.",
 		getArgumentCompletions: async (prefix) => {
-			const list = await Campaign.list(deps);
-			const items = list
-				.map((entry) => ({ value: entry.slug, label: `${entry.slug} — ${entry.name}` }))
+			const { campaigns } = await command({ type: "campaign.list" });
+			const items = campaigns.map((entry) => ({ value: entry.id, label: `${entry.id} — ${entry.name}` }))
 				.filter((item) => item.value.startsWith(prefix));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
-			const slug = args.trim();
-			if (!slug) {
-				const list = await Campaign.list(deps);
+			const nameOrId = args.trim();
+			const { campaigns } = await command({ type: "campaign.list" });
+			if (!nameOrId) {
 				ctx.ui.notify(
-					list.length === 0
-						? "No campaigns yet. Ask the GM to create one."
-						: `Campaigns: ${list.map((entry) => entry.slug).join(", ")}`,
+					campaigns.length === 0 ? "No campaigns yet. Ask the GM to create one." :
+						`Campaigns: ${campaigns.map((entry) => `${entry.id} (${entry.name})`).join(", ")}`,
 					"info",
 				);
 				return;
 			}
-			let opened: Campaign;
-			try {
-				opened = setCampaign(await Campaign.open(deps, slug));
-			} catch (error) {
-				ctx.ui.notify((error as Error).message, "error");
+			const selected = campaigns.find((entry) => entry.id === nameOrId || entry.name.toLowerCase() === nameOrId.toLowerCase());
+			if (!selected) {
+				ctx.ui.notify(`No campaign with server ID or name ${JSON.stringify(nameOrId)}.`, "error");
 				return;
 			}
-			pi.appendEntry("portents-active-campaign", { slug: opened.slug });
-			await showStatus(ctx);
-			pi.sendMessage(
-				{ customType: "portents-brief", content: await opened.brief(), display: true },
-				{ deliverAs: "followUp", triggerTurn: true },
-			);
+			try {
+				const context = await command({ type: "campaign.context", campaignId: selected.id, audience: "gm" });
+				setCampaign(campaignFromContext(context, selected.id));
+				pi.appendEntry("portents-active-campaign", { campaignId: selected.id });
+				await showStatus(ctx);
+				pi.sendMessage(
+					{ customType: "portents-brief", content: (await command({ type: "campaign.brief", campaignId: selected.id })).text, display: true },
+					{ deliverAs: "followUp", triggerTurn: true },
+				);
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
+			}
 		},
 	});
 
@@ -1271,53 +1365,58 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				ctx.ui.notify("No campaign loaded.", "info");
 				return;
 			}
-			const recent = campaign.ledger.recent(10);
-			const lines = [
-				`**${campaign.name}** — ${campaign.systemLine}`,
-				`Rolls: ${campaign.counters.rolls} · draws: ${campaign.counters.draws}`,
-				"",
-				...(recent.length === 0
-					? ["No rolls yet."]
-					: recent.map(
-							(entry) =>
-								`\`${entry.id}\` ${entry.reason ?? entry.kind}: ${entry.result}` +
-								(isSecretKind(entry.kind) ? " _(GM)_" : ""),
-						)),
-			];
-			const problems = await campaign.problems();
-			if (problems.length > 0) lines.push("", "Problems:", ...problems.map((problem) => `- ${problem}`));
-			pi.appendEntry("portents-status", { text: lines.join("\n") });
-			ctx.ui.notify(lines.slice(0, 3).join(" · "), "info");
+			try {
+				const context = await getContext();
+				const lines = [
+					`**${context.campaign.name}** — ${context.campaign.systemLine}`,
+					`Rolls: ${context.campaign.rolls} · draws: ${context.campaign.draws}`,
+					"",
+					...(context.recentLedger.length === 0
+						? ["No rolls yet."]
+						: context.recentLedger.map((entry) =>
+							`\`${entry.id}\` ${entry.reason ?? entry.kind}: ${entry.result ?? "recorded"}` +
+							(isSecretKind(entry.kind as EventKind) ? " _(GM)_" : ""))),
+				];
+				pi.appendEntry("portents-status", { text: lines.join("\n") });
+				ctx.ui.notify(lines.slice(0, 3).join(" · "), "info");
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
+			}
 		},
 	});
 
 	pi.registerCommand("sheet", {
 		description: "Show the active character's sheet.",
 		handler: async (_args, ctx) => {
-			if (!campaign) {
+			const active = campaign;
+			if (!active) {
 				ctx.ui.notify("No campaign loaded.", "info");
 				return;
 			}
-			const name = campaign.activeCharacter;
-			if (!name) {
-				ctx.ui.notify("No active character.", "info");
-				return;
+			try {
+				const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
+				const name = context.campaign.activeCharacter;
+				if (!name) {
+					ctx.ui.notify("No active character.", "info");
+					return;
+				}
+				const sheet = await command({ type: "sheet.read", campaignId: active.id, character: name });
+				const character = context.characters.find((entry) => entry.name === name);
+				const digest = character
+					? Object.entries(character.status).map(([key, value]) => `${key} ${String(value)}`).join(" · ") || "no status recorded"
+					: "no status recorded";
+				pi.appendEntry("portents-sheet", { text: markdownBody(sheet.text) });
+				ctx.ui.notify(`${name} — ${digest}`, "info");
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
 			}
-			const sheet = await campaign.readCharacter(name);
-			if (!sheet) {
-				ctx.ui.notify(`No sheet on disk for ${name}.`, "error");
-				return;
-			}
-			pi.appendEntry("portents-sheet", { text: sheet.body });
-			ctx.ui.notify(`${name} — ${statusDigest(sheet)}`, "info");
 		},
 	});
 
 	pi.registerCommand("draw", {
 		description: "Draw a card from a deck.",
 		getArgumentCompletions: (prefix) => {
-			const items = decks
-				.map((deck) => ({ value: deck.id, label: `${deck.id} — ${deck.name}` }))
+			const items = decks.map((deck) => ({ value: deck.id, label: `${deck.id} — ${deck.name}` }))
 				.filter((item) => item.value.startsWith(prefix));
 			return items.length > 0 ? items : null;
 		},
@@ -1327,17 +1426,24 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				ctx.ui.notify(`Decks: ${decks.map((candidate) => candidate.id).join(", ")}`, "info");
 				return;
 			}
-			const cards = campaign
-				? (await drawAndRecord(campaign, deck, 1)).result.cards
-				: drawEphemeral(deck, { count: 1, rng: deps.random });
-			pi.sendMessage(
-				{
-					customType: "portents-draw",
-					content: `**Drew from ${deck.name}**\n\n${cards.map((card) => formatCard(card)).join("\n\n")}`,
-					display: true,
-				},
-				{ deliverAs: "followUp" },
-			);
+			try {
+				const result = await command({
+					type: "deck.draw",
+					deckId: deck.id,
+					count: 1,
+					...(campaign ? { campaignId: campaign.id } : {}),
+				});
+				pi.sendMessage(
+					{
+						customType: "portents-draw",
+						content: `**Drew from ${deck.name}**\n\n${(result.cards ?? []).join("\n\n")}`,
+						display: true,
+					},
+					{ deliverAs: "followUp" },
+				);
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
+			}
 		},
 	});
 
@@ -1349,18 +1455,24 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				ctx.ui.notify("Usage: /oracle is the gate still guarded?", "info");
 				return;
 			}
-			const answer = oracleAnswer({ kind: "yes_no", question, rng: deps.random, registry });
-			if (campaign) {
-				await campaign.ledger.append({ kind: "oracle", request: "yes_no", reason: question, result: answer.text });
+			try {
+				const answer = await command({
+					type: "oracle.answer",
+					kind: "yes_no",
+					question,
+					...(campaign ? { campaignId: campaign.id } : {}),
+				});
+				pi.sendMessage(
+					{
+						customType: "portents-oracle",
+						content: `_Oracle, asked by the player:_ **${question}**\n\n${answer.text}`,
+						display: true,
+					},
+					{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
+				);
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
 			}
-			pi.sendMessage(
-				{
-					customType: "portents-oracle",
-					content: `_Oracle, asked by the player:_ **${question}**\n\n${answer.text}`,
-					display: true,
-				},
-				{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
-			);
 		},
 	});
 	};

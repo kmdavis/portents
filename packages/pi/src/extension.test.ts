@@ -8,21 +8,25 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { commonContent } from "@portents/content";
 import { type ContentRegistry, createRegistry } from "@portents/core";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
+import { type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
+import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
 
 /** The same registry the extension builds, so these tests see the shipped prose. */
 const registry: ContentRegistry = createRegistry(commonContent);
 import { after, before, describe, it } from "node:test";
 
 const home = mkdtempSync(join(tmpdir(), "portents-ext-"));
-process.env.PORTENTS_HOME = home;
+process.env.PORTENTS_DATA_DIR = home;
+delete process.env.PORTENTS_ENDPOINT;
+delete process.env.PORTENTS_CREDENTIAL;
+after(() => rmSync(home, { recursive: true, force: true }));
 
 interface ToolDef {
 	name: string;
@@ -148,6 +152,15 @@ function makeCtx(h: Harness, overrides: Record<string, unknown> = {}) {
 	};
 }
 
+function selectedCampaignId(h: Harness): string | undefined {
+	for (const entry of [...h.entries].reverse()) {
+		if (entry.customType !== "portents-active-campaign") continue;
+		const data = entry.data as { campaignId?: string };
+		if (data.campaignId) return data.campaignId;
+	}
+	return undefined;
+}
+
 /**
  * pi is an ordinary devDependency, so this suite simply runs.
  *
@@ -192,10 +205,291 @@ describe("configured content", () => {
 	});
 });
 
+describe("remote server transport", () => {
+	it("uses configured endpoint and credential for real authenticated campaign commands", async () => {
+		const remoteHome = mkdtempSync(join(tmpdir(), "portents-pi-remote-"));
+		const previousEndpoint = process.env.PORTENTS_ENDPOINT;
+		const previousCredential = process.env.PORTENTS_CREDENTIAL;
+		const extraPack = {
+			id: "remote-test-pack",
+			tables: [{ id: "remote-table", name: "Remote Table", dice: "1d1", entries: [{ range: [1, 1] as const, text: "remote pack result" }] }],
+		};
+		const registry = createRegistry([...commonContent, extraPack]);
+		const installed = await installLocalServer({ dataDir: remoteHome, host: "127.0.0.1" });
+		const server = await startServer({ dataDir: remoteHome, host: "127.0.0.1", port: 0, registry });
+		try {
+			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
+			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			const { pi, h } = makeHarness();
+			createPortentsExtension({ extraPacks: [extraPack] })(pi as never);
+			const tool = h.tools.get("portents_campaign")!;
+			const result = await tool.execute(
+				"remote-create",
+				{ action: "create", name: "Remote Pi Campaign", system: "generic" },
+				undefined,
+				undefined,
+				makeCtx(h),
+			);
+			assert.match(result.content[0].text, /Remote Pi Campaign/);
+			const table = await h.tools.get("portents_table")!.execute(
+				"remote-table-roll",
+				{ action: "roll", table: "remote-table" },
+				undefined,
+				undefined,
+				makeCtx(h),
+			);
+			assert.match(table.content[0].text, /remote pack result/);
+			const campaigns = await createHttpCommandClient({
+				endpoint: `http://127.0.0.1:${server.port}`,
+				credential: installed.credential,
+			}).execute({ type: "campaign.list" });
+			assert.equal(campaigns.campaigns.length, 1);
+			assert.equal(campaigns.campaigns[0]?.name, "Remote Pi Campaign");
+			const fallbackHome = mkdtempSync(join(tmpdir(), "portents-pi-no-fallback-"));
+			const previousDataDir = process.env.PORTENTS_DATA_DIR;
+			try {
+				process.env.PORTENTS_DATA_DIR = fallbackHome;
+				process.env.PORTENTS_CREDENTIAL = "invalid-remote-credential";
+				const { pi: fallbackPi, h: fallbackHarness } = makeHarness();
+				createPortentsExtension()(fallbackPi as never);
+				await assert.rejects(
+					() => fallbackHarness.tools.get("portents_campaign")!.execute(
+						"invalid-remote-auth",
+						{ action: "list" },
+						undefined,
+						undefined,
+						makeCtx(fallbackHarness),
+					),
+					/Authentication is required/,
+				);
+				assert.equal(existsSync(join(fallbackHome, "portents.sqlite")), false);
+			} finally {
+				if (previousDataDir === undefined) delete process.env.PORTENTS_DATA_DIR;
+				else process.env.PORTENTS_DATA_DIR = previousDataDir;
+				process.env.PORTENTS_CREDENTIAL = installed.credential;
+				rmSync(fallbackHome, { recursive: true, force: true });
+			}
+		} finally {
+			if (previousEndpoint === undefined) delete process.env.PORTENTS_ENDPOINT;
+			else process.env.PORTENTS_ENDPOINT = previousEndpoint;
+			if (previousCredential === undefined) delete process.env.PORTENTS_CREDENTIAL;
+			else process.env.PORTENTS_CREDENTIAL = previousCredential;
+			await server.close();
+			rmSync(remoteHome, { recursive: true, force: true });
+		}
+	});
+	it("binds an id-less legacy roll only when /roll supplies its exact expression", async () => {
+		let requests = 0;
+		let resolves = 0;
+		let acknowledgements = 0;
+		const legacyPending = {
+			expression: "1d20+3",
+			reason: "legacy request",
+			requestedAt: "2026-01-01T00:00:00.000Z",
+		};
+		const client: ConfiguredCommandClient = {
+			async execute<C extends Command>(command: C): Promise<ResultFor<C>> {
+				let result: unknown;
+				if (command.type === "campaign.brief") {
+					result = { type: "text", text: "legacy campaign" };
+				} else if (command.type === "campaign.context") {
+					result = {
+						type: "context",
+						audience: "gm",
+						campaign: { name: "Legacy", system: "generic", systemLine: "generic" },
+						characters: [],
+						clocks: [],
+						pendingRoll: legacyPending,
+						recentLedger: [],
+						resources: [],
+					};
+				} else if (command.type === "campaign.roll.request") {
+					requests++;
+					assert.equal(command.expression, legacyPending.expression);
+					result = { type: "empty" };
+				} else if (command.type === "campaign.roll.resolve") {
+					resolves++;
+					result = { type: "roll", lines: ["r-1  18"], totals: [18], ledger: [{ id: "r-1", kind: "roll" }] };
+				} else if (command.type === "campaign.roll.acknowledge") {
+					acknowledgements++;
+					result = { type: "empty" };
+				} else {
+					throw new Error(`Unexpected command ${command.type}`);
+				}
+				return result as ResultFor<C>;
+			},
+			async executeWithRevision<C extends Command>(command: C): Promise<{ result: ResultFor<C>; revision: number }> {
+				return { result: await this.execute(command), revision: 1 };
+			},
+		};
+		const { pi, h } = makeHarness();
+		h.entries.push({ customType: "portents-active-campaign", data: { campaignId: "legacy-campaign" } });
+		createPortentsExtension({ client })(pi as never);
+		const ctx = makeCtx(h);
+		await h.handlers.get("session_start")![0]({}, ctx);
+
+		await h.commands.get("roll")!.handler("1d20+4", ctx);
+		assert.equal(requests, 0, "mismatched expression must not bind the legacy request");
+		assert.equal(resolves, 0, "mismatched expression must not resolve the legacy request");
+		assert.equal(h.messages.length, 0, "mismatched expression must not emit a roll");
+
+		await h.commands.get("roll")!.handler("1d20+3", ctx);
+		assert.equal(requests, 1, "exact expression binds the legacy request once");
+		assert.equal(resolves, 1, "exact expression resolves once");
+		assert.equal(acknowledgements, 1, "exact expression acknowledges once");
+		assert.match(h.messages.at(-1)?.message.content as string, /`r-1`/);
+	});
+
+	it("replays a committed player roll after its HTTP response is lost", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-retry-"));
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		const httpClient = createHttpCommandClient({
+			endpoint: `http://127.0.0.1:${server.port}`,
+			credential: installed.credential,
+		});
+		let resolveAttempts = 0;
+		let losePostResolveStatus = true;
+		let loseAckResponses = 0;
+		const client: ConfiguredCommandClient = {
+			async execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
+				const result = await httpClient.execute(command, options);
+				if (command.type === "campaign.roll.resolve") {
+					resolveAttempts++;
+					if (resolveAttempts <= 2) throw new Error("simulated lost response");
+				}
+				if (command.type === "campaign.context" && resolveAttempts >= 3 && losePostResolveStatus) {
+					losePostResolveStatus = false;
+					throw new Error("simulated status refresh failure");
+				}
+				if (command.type === "campaign.roll.acknowledge" && loseAckResponses > 0) {
+					loseAckResponses--;
+					throw new Error("simulated lost acknowledgement response");
+				}
+				return result;
+			},
+			executeWithRevision: httpClient.executeWithRevision,
+		};
+		try {
+			const { pi, h } = makeHarness();
+			createPortentsExtension({ client })(pi as never);
+			const ctx = makeCtx(h);
+			await h.handlers.get("session_start")![0]({}, ctx);
+			await h.tools.get("portents_campaign")!.execute(
+				"create-for-retry",
+				{ action: "create", name: "Retry Test", system: "generic" },
+				undefined,
+				undefined,
+				ctx,
+			);
+			const campaignId = selectedCampaignId(h)!;
+			const result = await h.tools.get("portents_ask_roll")!.execute(
+				"ask-for-retry",
+				{ expression: "1d20+3", reason: "response-loss test" },
+				undefined,
+				undefined,
+				ctx,
+			);
+			assert.match(result.content[0]!.text, /Could not resolve/);
+			assert.equal(resolveAttempts, 2);
+			const { pi: restartedPi, h: restartedHarness } = makeHarness();
+			restartedHarness.entries.push(...h.entries);
+			createPortentsExtension({ client })(restartedPi as never);
+			const restartedCtx = makeCtx(restartedHarness);
+			await restartedHarness.handlers.get("session_start")![0]({}, restartedCtx);
+			await restartedHarness.tools.get("portents_campaign")!.execute(
+				"resume-after-loss", { action: "load", name: campaignId }, undefined, undefined, restartedCtx,
+			);
+			await restartedHarness.commands.get("roll")!.handler("1d20+3", restartedCtx);
+			assert.equal(resolveAttempts, 2, "recovery should use the committed result without another resolve request");
+			const context = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(context.campaign.rolls, 1);
+			assert.equal(context.recentLedger.filter((entry) => entry.kind === "roll").length, 1);
+			const rollEntry = context.recentLedger.find((entry) => entry.kind === "roll");
+			assert.ok(rollEntry);
+			const recoveredText = restartedHarness.messages.at(-1)?.message.content as string | undefined;
+			assert.ok(recoveredText?.includes(rollEntry.id), "restart recovery must return the original ledger citation");
+			assert.equal(context.pendingRoll, undefined, "recovery acknowledges the completed request");
+			const pendingRevision = await httpClient.executeWithRevision({ type: "campaign.brief", campaignId });
+			if (pendingRevision.revision === undefined) throw new Error("Server did not return a campaign revision");
+			await httpClient.execute({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "r".repeat(128),
+				expression: "1d20+4",
+				reason: "long request id",
+				kind: "roll",
+				actor: "player",
+				audience: "player",
+			}, {
+				expectedRevision: pendingRevision.revision,
+				idempotencyKey: "long-request-create",
+			});
+			await h.commands.get("roll")!.handler("1d20+4", ctx);
+			const afterLongRequest = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterLongRequest.pendingRoll, undefined);
+			assert.equal(afterLongRequest.campaign.rolls, 2);
+			loseAckResponses = 2;
+			await assert.rejects(() => h.tools.get("portents_ask_roll")!.execute(
+				"ask-lost-ack",
+				{ expression: "1d20+6", reason: "lost acknowledgement response" },
+				undefined,
+				undefined,
+				ctx,
+			));
+			const recoveryEntry = h.entries.filter((entry) => entry.customType === "portents-roll-recovery").at(-1)?.data as {
+				campaignId?: string;
+				requestId?: string;
+				result?: { ledger?: Array<{ id: string }> };
+			} | undefined;
+			assert.equal(recoveryEntry?.campaignId, campaignId);
+			assert.ok(recoveryEntry?.requestId);
+			const beforeRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(beforeRecovery.campaign.rolls, 3);
+			const acknowledgedId = beforeRecovery.recentLedger.find((entry) => entry.reason === "lost acknowledgement response")?.id;
+			assert.ok(acknowledgedId);
+			assert.ok(recoveryEntry?.result?.ledger?.some((entry) => entry.id === acknowledgedId));
+			const { pi: ackRestartPi, h: ackRestartHarness } = makeHarness();
+			ackRestartHarness.entries.push(...h.entries);
+			createPortentsExtension({ client })(ackRestartPi as never);
+			const ackRestartCtx = makeCtx(ackRestartHarness);
+			await ackRestartHarness.handlers.get("session_start")![0]({}, ackRestartCtx);
+			await ackRestartHarness.commands.get("roll")!.handler("1d20+6", ackRestartCtx);
+			assert.equal(resolveAttempts, 4, "the durable Pi transcript record recovers without another server mutation");
+			const afterRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterRecovery.campaign.rolls, 3, "post-ack recovery must not append another roll");
+			assert.equal(afterRecovery.recentLedger.filter((entry) => entry.reason === "lost acknowledgement response").length, 1);
+			const recoveryDelivery = ackRestartHarness.messages.at(-1)?.message.content;
+			assert.ok(
+				typeof recoveryDelivery === "string" && recoveryDelivery.includes(acknowledgedId!),
+				"restart recovery must cite the original acknowledged ledger entry",
+			);
+			const deliveredEntry = ackRestartHarness.entries.find((entry) => {
+				if (entry.customType !== "portents-roll-recovery-delivered") return false;
+				const data = entry.data;
+				return !!data && typeof data === "object" && "requestId" in data &&
+					data.requestId === recoveryEntry?.requestId;
+			});
+			assert.ok(deliveredEntry, "successful /roll handoff retires this recovery guard in the transcript");
+			await ackRestartHarness.commands.get("roll")!.handler("2d6", ackRestartCtx);
+			const ordinaryRollDelivery = ackRestartHarness.messages.at(-1)?.message.content;
+			assert.doesNotMatch(
+				typeof ordinaryRollDelivery === "string" ? ordinaryRollDelivery : "",
+				/lost acknowledgement response/,
+				"successful recovery must not block a later ordinary /roll",
+			);
+		} finally {
+			await server.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("extension", async () => {
 		const { pi, h } = makeHarness();
 		loaded(pi);
 		const ctx = makeCtx(h);
+		let harnessCampaignId = "";
 
 		async function call(name: string, params: Record<string, unknown> = {}, useCtx: unknown = ctx) {
 			const tool = h.tools.get(name);
@@ -211,6 +505,13 @@ describe("extension", async () => {
 				system: "5e",
 				premise: "A test.",
 			});
+			harnessCampaignId = selectedCampaignId(h)!;
+		});
+
+		it("automatically installs and starts its local authenticated server", () => {
+			assert.ok(existsSync(join(home, "cli-credentials.json")));
+			assert.ok(existsSync(join(home, "portents.sqlite")));
+			assert.ok(harnessCampaignId.length > 0);
 		});
 
 		it("registers every tool and command", () => {
@@ -322,7 +623,7 @@ describe("extension", async () => {
 				// could have rolled.
 				h.confirmAnswer = true;
 				const out = await call("portents_ask_roll", { expression: "not dice", reason: "nonsense" });
-				assert.match(out, /Could not roll/);
+				assert.match(out, /Could not create the roll request/);
 				h.messages.length = 0;
 				await h.commands.get("roll")!.handler("1d6", ctx);
 				assert.notEqual(
@@ -499,7 +800,7 @@ describe("extension", async () => {
 					setting: "portents/greywater",
 				});
 				assert.match(await call("portents_recall", { query: "old shrine" }), /Old Riverside Shrine/);
-				await call("portents_campaign", { action: "load", name: "harness-test" });
+				await call("portents_campaign", { action: "load", name: harnessCampaignId });
 			});
 
 			it("remembers and recalls a topic resource", async () => {
@@ -518,7 +819,7 @@ describe("extension", async () => {
 				const { pi: freshPi, h: freshHarness } = makeHarness();
 				loaded(freshPi);
 				const tool = freshHarness.tools.get("portents_campaign")!;
-				const out = await tool.execute("t", { action: "open", name: "harness-test" }, undefined, undefined, makeCtx(freshHarness));
+				const out = await tool.execute("t", { action: "open", name: harnessCampaignId }, undefined, undefined, makeCtx(freshHarness));
 				assert.match(out.content[0].text, /# Harness Test/);
 			});
 		});
@@ -534,21 +835,18 @@ describe("extension", async () => {
 				// hardcoded list that gave them to every system; the assertion that
 				// matters is that the sections follow the campaign, which the Cthulhu
 				// case below pins from the other direction.
-				const { readFileSync } = await import("node:fs");
-				const raw = readFileSync(join(home, "campaigns", "harness-test", "characters", "brannoc.md"), "utf8");
+				const raw = await call("portents_sheet", { action: "read", character: "Brannoc" });
 				assert.match(raw, /## Attacks & Spellcasting/, "a 5e campaign should get 5e sections");
 			});
 
 			it("gives a different system different sections", async () => {
 				await call("portents_campaign", { action: "create", name: "Arkham Harness", system: "Call of Cthulhu 7e" });
 				const out = await call("portents_sheet", { action: "create", character: "Ashcombe" });
-				assert.match(out, /Generic scaffold|generic/i, "should say it fell back");
-				const { readFileSync } = await import("node:fs");
-				const raw = readFileSync(join(home, "campaigns", "arkham-harness", "characters", "ashcombe.md"), "utf8");
-				assert.doesNotMatch(raw, /Attacks & Spellcasting/, "5E headings on an investigator");
-				assert.match(raw, /## Concept/);
+				assert.match(out, /## Concept/);
+				assert.match(out, /Generic scaffold/i, "should say it fell back");
+				assert.doesNotMatch(out, /Attacks & Spellcasting/, "5E headings on an investigator");
 				// Put the 5e campaign back for the tests that follow.
-				await call("portents_campaign", { action: "load", name: "harness-test" });
+				await call("portents_campaign", { action: "load", name: harnessCampaignId });
 			});
 
 			it("lists characters", async () => {
@@ -574,9 +872,9 @@ describe("extension", async () => {
 
 		describe("commands", () => {
 			it("/roll answers an outstanding request and makes the GM respond", async () => {
-				// Set the request up here rather than relying on an earlier test having
-				// left one behind: the headless ask_roll path does leave one, and
-				// depending on that made this block order-sensitive.
+				// A headless ask_roll test in the shared harness leaves a request behind.
+				// Resolve it before creating this test's request so ordering cannot leak state.
+				await h.commands.get("roll")!.handler("1d20", ctx);
 				await call(
 					"portents_ask_roll",
 					{ expression: "1d20+7", reason: "initiative", dc: 12 },
@@ -584,7 +882,7 @@ describe("extension", async () => {
 				);
 				h.messages.length = 0;
 				await h.commands.get("roll")!.handler("1d20+7", ctx);
-				assert.equal(h.messages.length, 1);
+				assert.equal(h.messages.length, 1, h.notifications.map((notification) => notification.text).join("\n"));
 				assert.equal(h.messages[0].options?.triggerTurn, true, "a requested roll should make the GM respond");
 				assert.match(h.messages[0].message.content as string, /Requested for: initiative/);
 			});
@@ -706,7 +1004,7 @@ describe("extension", async () => {
 			it("re-activates on a resumed session without starting a game again", async () => {
 				const { pi: freshPi, h: fresh } = makeHarness();
 				loaded(freshPi);
-				fresh.entries.push({ customType: "portents-active-campaign", data: { slug: "harness-test" } });
+				fresh.entries.push({ customType: "portents-active-campaign", data: { campaignId: harnessCampaignId } });
 				await fresh.handlers.get("session_start")![0]({}, makeCtx(fresh));
 				assert.ok(fresh.activeTools.includes("portents_sheet"), "a resumed game came back without its tools");
 			});
@@ -817,21 +1115,10 @@ describe("extension", async () => {
 			assert.deepEqual(problems, [], `skills disagree with the tools:\n  ${problems.join("\n  ")}`);
 		});
 
-		it("writes only markdown a person could read, plus the pile file", async () => {
-			const { readdirSync } = await import("node:fs");
-			const dir = join(home, "campaigns", "harness-test");
-			const files = readdirSync(dir);
-			for (const file of files) {
-				if (file === "piles.json") continue;
-				assert.ok(
-					file.endsWith(".md") || file.endsWith(".jsonl") || !file.includes("."),
-					`unexpected file type: ${file}`,
-				);
-			}
-			assert.ok(files.includes("campaign.md"));
-			assert.ok(files.includes("journal.md"));
-			assert.ok(files.includes("world.md"));
-			assert.ok(!files.includes("state.json"), "there should be no state file");
+		it("reads campaign and sheet data through server-backed projections", async () => {
+			assert.match(await call("portents_campaign", { action: "brief" }), /# Harness Test/);
+			assert.match(await call("portents_campaign", { action: "world", section: "NPCs" }), /Nesta/);
+			assert.match(await call("portents_sheet", { action: "read", character: "Brannoc" }), /HP/);
 		});
 	},
 );

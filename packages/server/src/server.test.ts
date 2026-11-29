@@ -8,12 +8,12 @@ import { after, describe, it } from "node:test";
 import { LocalCredentialProvider } from "@portents/identity";
 import { MemoryStorage } from "@portents/core/memory";
 import {
-	assertValidKey, createPile, createSheet, fixedClock, InvalidKeyError, Ledger,
+	assertValidKey, createPile, createRegistry, createSheet, fixedClock, InvalidKeyError, Ledger,
 	parseDocument, seededRandomSource, StorageError, StorageUnavailableError,
-	stringifyDocument, stringifyResourceDocument, stringifySheet,
+	stringifyDocument, stringifyResourceDocument, stringifySheet, type ContentPack, type ContentRegistry,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
+import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
 import { PROTOCOL_VERSION, WebSession, type CommandResponse } from "@portents/web";
 import { createServerApp } from "./app.ts";
 import { DATABASE_FILENAME, installLocalServer, startServer } from "./runtime.ts";
@@ -142,12 +142,42 @@ describe("local and self-hosted command server", () => {
 			assert.equal((journal?.match(/## Opening/g) ?? []).length, 1);
 			const deckId = new WebSession({ storage: new MemoryStorage(), seed: "server-deck-catalog" }).deckIds()[0];
 			assert.ok(deckId);
+			const rejectedOldDraw = await app.request("/api/commands", {
+				method: "POST",
+				headers: { authorization: `Bearer ${owner.credential}`, "content-type": "application/json" },
+				body: JSON.stringify({
+					version: 1,
+					command: { type: "deck.draw", campaignId, deckId },
+					expectedRevision: 1,
+					idempotencyKey: "old-client-draw",
+				}),
+			});
+			assert.equal(rejectedOldDraw.status, 400);
+			assert.equal((await rejectedOldDraw.json() as CommandResponse).error?.code, "UNSUPPORTED_VERSION");
+			assert.equal(await storage.read(`campaigns/${campaignId}/campaigns/greywater/piles.json`), undefined);
 			const draw = await postCommand(app, owner.credential, {
 				type: "deck.draw", campaignId, deckId,
 			}, { expectedRevision: 1, idempotencyKey: "draw-1" });
 			assert.equal(draw.status, 200);
-			assert.equal(draw.body.result?.type, "text");
+			assert.equal(draw.body.result?.type, "deck-state");
+			if (draw.body.result?.type !== "deck-state") throw new Error("deck.draw returned no pile metadata");
+			assert.equal(draw.body.result.total, draw.body.result.remaining + draw.body.result.discarded);
+			assert.equal(draw.body.result.ledger?.length, 1);
 			assert.equal(draw.body.revision, 2);
+			const savedMap = await postCommand(app, owner.credential, {
+				type: "campaign.map.save", campaignId, name: "Lower Hall",
+				map: { ascii: "###", svg: "<svg/>", seed: "seed-1" },
+			}, { expectedRevision: 2, idempotencyKey: "map-save-1" });
+			assert.equal(savedMap.status, 200);
+			assert.equal(savedMap.body.result?.type, "remembered");
+			if (savedMap.body.result?.type !== "remembered") throw new Error("campaign.map.save returned no resource");
+			assert.equal(savedMap.body.result.ledger?.kind, "map");
+			assert.equal(savedMap.body.revision, 3);
+			const recalledMap = await postCommand(app, owner.credential, {
+				type: "recall", campaignId, id: savedMap.body.result.id,
+			});
+			assert.equal(recalledMap.body.result?.type, "text");
+			if (recalledMap.body.result?.type === "text") assert.match(recalledMap.body.result.text, /###/);
 
 			const conflict = await postCommand(app, owner.credential, {
 				type: "campaign.scene", campaignId, summary: "Different request",
@@ -215,16 +245,37 @@ describe("local and self-hosted command server", () => {
 				type: "campaign.roll.decline", campaignId, requestId: "roll_1",
 			}, { expectedRevision: 1, idempotencyKey: "roll-resolve" });
 			assert.equal(changed.body.error?.code, "IDEMPOTENCY_CONFLICT");
-			const stale = await postCommand(replayApp, owner.credential, resolution, { expectedRevision: 2, idempotencyKey: "roll-resolve-again" });
+			const stale = await postCommand(replayApp, owner.credential, resolution, { expectedRevision: 1, idempotencyKey: "roll-resolve-again" });
 			const reusedId = await postCommand(replayApp, owner.credential, {
 				...request, expression: "2d20", reason: "changed",
 			}, { expectedRevision: 2, idempotencyKey: "roll-reuse" });
 			assert.equal(reusedId.body.error?.code, "IDEMPOTENCY_CONFLICT");
 			assert.equal(stale.body.error?.code, "STALE_REVISION");
+			const acknowledged = await postCommand(replayApp, owner.credential, {
+				type: "campaign.roll.acknowledge", campaignId, requestId: "roll_1",
+			}, { expectedRevision: 2, idempotencyKey: "roll-acknowledge" });
+			assert.equal(acknowledged.body.revision, 3);
+			const acknowledgedReplay = await postCommand(replayApp, owner.credential, resolution, {
+				expectedRevision: 3,
+				idempotencyKey: "roll-resolve-after-ack",
+			});
+			assert.deepEqual(acknowledgedReplay.body.result, first.body.result);
+			const acknowledgedContext = await postCommand(replayApp, owner.credential, {
+				type: "campaign.context", campaignId, audience: "player",
+			});
+			assert.equal(acknowledgedContext.body.result?.type, "context");
+			if (acknowledgedContext.body.result?.type === "context" && first.body.result?.type === "roll") {
+				assert.equal(acknowledgedContext.body.result.rollAction?.status, "acknowledged");
+				assert.deepEqual(acknowledgedContext.body.result.rollAction?.result, {
+					lines: first.body.result.lines,
+					totals: first.body.result.totals,
+					ledger: first.body.result.ledger,
+				});
+			}
 
 			const root = `campaigns/${campaignId}/campaigns/roll-resume`;
 			const action = JSON.parse((await storage.read(`${root}/actions/roll_1.json`))!);
-			assert.equal(action.status, "completed");
+			assert.equal(action.status, "acknowledged");
 			const ledger = await storage.read(`${root}/rolls.jsonl`);
 			assert.equal((ledger?.match(/"kind":"roll"/g) ?? []).length, 1);
 		} finally {
@@ -543,6 +594,7 @@ describe("local and self-hosted command server", () => {
 		try {
 			const provider = new LocalCredentialProvider(storage);
 			const sourceOwner = await provider.issue("archive-source-owner");
+			const customRecipient = await provider.issue("archive-custom-recipient");
 			const recipient = await provider.issue("archive-recipient");
 			const app = createServerApp(storage);
 
@@ -639,6 +691,100 @@ describe("local and self-hosted command server", () => {
 			]) assert.ok(archive.files.some((file) => file.path === path), `missing ${path}`);
 			assert.match(archive.files.find((file) => file.path === "campaign.md")!.contents, /pendingRoll/);
 			assert.doesNotMatch(JSON.stringify(archive), /credentials|idempotency|server\/owners/i);
+			const legacyPackVersions = commonContent.map(contentPackVersion).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+			const legacyPayload = {
+				format: archive.format,
+				version: 1,
+				campaignSlug: archive.campaignSlug,
+				packVersions: legacyPackVersions,
+				files: archive.files,
+			};
+			const legacyArchive = parseCampaignArchive({
+				...legacyPayload,
+				sha256: archiveDigest(archiveCanonicalJson(legacyPayload)),
+			});
+			const legacyImport = await app.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-v1-legacy-packs",
+				},
+				body: JSON.stringify(legacyArchive),
+			});
+			assert.equal(legacyImport.status, 201, JSON.stringify(await legacyImport.clone().json()));
+			const customDeck = commonContent.flatMap((pack) => pack.decks ?? [])[0]!;
+			const customPack: ContentPack = {
+				id: "test-custom-deck-override",
+				decks: [{ ...customDeck, name: `${customDeck.name} Custom` }],
+				overrides: [{ kind: "deck", id: customDeck.id, reason: "test custom deck version" }],
+			};
+			const secondCustomPack: ContentPack = {
+				id: "test-custom-deck-override-second",
+				decks: [{ ...customDeck, name: `${customDeck.name} Second` }],
+				overrides: [{ kind: "deck", id: customDeck.id, reason: "test override order" }],
+			};
+			const customRegistry = createRegistry([...commonContent, customPack]);
+			const customDeckForPile = customRegistry.deck(deckId);
+			assert.ok(customDeckForPile);
+			await storage.write(`${root}/piles.json`, `${JSON.stringify({
+				[deckId]: createPile(customDeckForPile, {
+					rng: seededRandomSource("archive-custom-pile"),
+					now: () => "2025-01-01T00:00:00.000Z",
+				}),
+			}, null, "\t")}\n`);
+			const customApp = createServerApp(storage, { registry: customRegistry });
+			assert.throws(
+				() => createServerApp(storage, { registry: { ...customRegistry, packs: undefined } as unknown as ContentRegistry }),
+				/pack provenance/,
+			);
+			const incompatibleImport = await customApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-mismatch",
+				},
+				body: JSON.stringify(archive),
+			});
+			assert.equal(incompatibleImport.status, 400);
+			assert.equal((await incompatibleImport.json() as CommandResponse).error?.code, "INVALID_INPUT");
+			const customExportResponse = await customApp.request(`/api/campaigns/${sourceId}/archive`, {
+				headers: { authorization: `Bearer ${sourceOwner.credential}` },
+			});
+			assert.equal(customExportResponse.status, 200);
+			const customArchive = parseCampaignArchive(await customExportResponse.json());
+			const matchingImport = await customApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-match",
+				},
+				body: JSON.stringify(customArchive),
+			});
+			assert.equal(matchingImport.status, 201, JSON.stringify(await matchingImport.clone().json()));
+			const orderedApp = createServerApp(storage, {
+				registry: createRegistry([...commonContent, customPack, secondCustomPack]),
+			});
+			const orderedExportResponse = await orderedApp.request(`/api/campaigns/${sourceId}/archive`, {
+				headers: { authorization: `Bearer ${sourceOwner.credential}` },
+			});
+			assert.equal(orderedExportResponse.status, 200);
+			const orderedArchive = parseCampaignArchive(await orderedExportResponse.json());
+			const reorderedApp = createServerApp(storage, {
+				registry: createRegistry([...commonContent, secondCustomPack, customPack]),
+			});
+			const reorderedImport = await reorderedApp.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-custom-reordered",
+				},
+				body: JSON.stringify(orderedArchive),
+			});
+			assert.equal(reorderedImport.status, 400);
 			await storage.write(`${root}/journal.md`, "# Changed after export\n");
 
 			const importRequest = async (credential: string, key: string, value: unknown) =>
@@ -739,6 +885,7 @@ describe("local and self-hosted command server", () => {
 				["archive-action-wrong-total", (action: Record<string, any>) => { action.result.totals[0] = 18; }],
 				["archive-action-wrong-expression", (action: Record<string, any>) => { action.expression = "1d20"; }],
 				["archive-action-wrong-reason", (action: Record<string, any>) => { action.reason = "unrelated"; }],
+				["archive-action-non-roll-kind", (action: Record<string, any>) => { action.kind = "oracle"; }],
 				["archive-action-invalid-expression", (action: Record<string, any>) => { action.expression = "not dice"; }],
 				["archive-action-inconsistent-line", (action: Record<string, any>) => { action.result.lines[0] = "unrelated"; }],
 			] as const) {

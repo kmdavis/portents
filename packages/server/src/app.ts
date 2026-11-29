@@ -2,9 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import {
 	defaultRandomSource,
 	assertValidKey,
+	createRegistry,
 	deckSize,
 	executeCampaignCommand,
 	IdempotencyConflictError,
+	isRollEventKind,
 	parse,
 	parseDocument,
 	pileMatchesDeck,
@@ -19,6 +21,7 @@ import {
 	type StorageKey,
 	type StorageTransaction,
 	type TransactionalStorage,
+	type ContentRegistry,
 } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
 import {
@@ -55,15 +58,32 @@ import {
 } from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
-function serverSession(storage: Storage): WebSession {
-	return new WebSession({ storage, random: defaultRandomSource() });
+function serverSession(storage: Storage, registry?: ContentRegistry): WebSession {
+	return new WebSession({ storage, random: defaultRandomSource(), ...(registry ? { registry } : {}) });
 }
 
 const campaignMetadata = (id: string, field: "owner" | "slug") => assertValidKey(`server/campaigns/${id}/${field}`);
 const ownerIndexPrefix = (principalId: string) => `server/owners/${principalId}/`;
-const archivePackVersions = commonContent.map(contentPackVersion).sort((left, right) =>
-	left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-);
+function archiveVersionsForRegistry(registry: ContentRegistry): readonly { readonly id: string; readonly version: string }[] {
+	if (typeof registry.packs !== "function") {
+		throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
+	}
+	return registry.packs().map((pack, index) => {
+		const contentVersion = contentPackVersion(pack);
+		const orderedVersion = createHash("sha256")
+			.update(JSON.stringify([index, contentVersion.version]), "utf8")
+			.digest("hex");
+		return { id: contentVersion.id, version: `sha256:${orderedVersion}` };
+	}).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly { readonly id: string; readonly version: string }[] {
+	if (typeof registry.packs !== "function") throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
+	const packs = registry.packs();
+	const installedIds = packs.map(({ id }) => id).sort();
+	const defaultIds = commonContent.map(({ id }) => id).sort();
+	if (installedIds.length !== defaultIds.length || installedIds.some((id, index) => id !== defaultIds[index])) return [];
+	return packs.map(contentPackVersion).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
 
 export interface ServerCommandOutcome {
 	readonly result: CommandResult;
@@ -137,7 +157,9 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): 
 
 function enforceCommandBounds(request: CommandRequest): void {
 	const command = request.command;
-	if ("expression" in command && command.expression.length > 4096) throw new ProtocolValidationError("Dice expression exceeds the 4096-character server limit");
+	if ("expression" in command && typeof command.expression === "string" && command.expression.length > 4096) {
+		throw new ProtocolValidationError("Dice expression exceeds the 4096-character server limit");
+	}
 	if (command.type === "map.generate" && (command.rooms ?? 20) > 100) throw new ProtocolValidationError("Map generation is limited to 100 rooms per command");
 	if (command.type === "deck.draw" && (command.count ?? 1) > 50) throw new ProtocolValidationError("Deck draws are limited to 50 cards per command");
 	if (command.type === "map.moveActor" && (command.actors.length > 256 || (command.explored?.length ?? 0) > 10_000)) {
@@ -219,13 +241,18 @@ function campaignMutation(command: Command): boolean {
 		case "campaign.roll.request":
 		case "campaign.roll.resolve":
 		case "campaign.roll.decline":
+		case "campaign.roll.acknowledge":
 		case "sheet.create":
 		case "sheet.setMain":
 		case "sheet.patchStatus":
 		case "sheet.setSection":
 		case "sheet.appendSection":
+		case "campaign.map.save":
+			return true;
 		case "remember":
 			return true;
+		case "deck.pile":
+			return command.operation !== "recent";
 		case "campaign.world":
 			return command.body !== undefined;
 		case "dice.roll":
@@ -278,7 +305,7 @@ function parseCreateReplay(value: string, expectedFingerprint: string, key: stri
 	}
 }
 
-async function createCampaign(storage: SqliteStorage, principal: Principal, request: CommandRequest): Promise<ServerCommandOutcome> {
+async function createCampaign(storage: SqliteStorage, principal: Principal, request: CommandRequest, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
 	validateMetadata(request, "create");
 	const key = requireIdempotencyKey(request);
 	const replayKey = assertValidKey(`server/create-replays/${requireOpaqueSegment(principal.id, "Principal ID")}/${key}`);
@@ -293,7 +320,7 @@ async function createCampaign(storage: SqliteStorage, principal: Principal, requ
 		}
 		const campaignId = randomUUID();
 		const root = campaignRoot(campaignId);
-		const session = serverSession(campaignStorage(transaction, root));
+		const session = serverSession(campaignStorage(transaction, root), registry);
 		const result = await executeCommand(session, request, { campaignIdentity: identityMap(campaignId, "") });
 		const created = result.type === "campaigns" ? result.campaigns[0] : undefined;
 		if (!created || created.id !== campaignId || !session.campaign) {
@@ -308,7 +335,7 @@ async function createCampaign(storage: SqliteStorage, principal: Principal, requ
 	});
 }
 
-async function listCampaigns(storage: TransactionalStorage, principal: Principal): Promise<ServerCommandOutcome> {
+async function listCampaigns(storage: TransactionalStorage, principal: Principal, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
 	return storage.transaction(async (transaction) => {
 		const ownership = new TransactionCampaignOwnership(transaction);
 		const ids = await ownership.listOwnedCampaignIds(principal.id);
@@ -317,7 +344,7 @@ async function listCampaigns(storage: TransactionalStorage, principal: Principal
 			const campaignId = requireOpaqueSegment(id, "Campaign ID");
 			await requireOwnedCampaign(principal, campaignId, ownership);
 			const slug = await campaignSlug(transaction, campaignId);
-			const session = new WebSession({ storage: campaignStorage(transaction, campaignRoot(campaignId), true) });
+			const session = new WebSession({ storage: campaignStorage(transaction, campaignRoot(campaignId), true), ...(registry ? { registry } : {}) });
 			const campaign = await session.loadCampaign(slug);
 			campaigns.push({ id: campaignId, name: campaign.name, system: campaign.systemLine });
 		}
@@ -330,6 +357,7 @@ async function executeCampaignRead(
 	principal: Principal,
 	request: CommandRequest,
 	campaignId: string,
+	registry?: ContentRegistry,
 ): Promise<ServerCommandOutcome> {
 	validateMetadata(request, "read");
 	const id = requireOpaqueSegment(campaignId, "Campaign ID");
@@ -338,7 +366,7 @@ async function executeCampaignRead(
 		await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(transaction));
 		const slug = await campaignSlug(transaction, id);
 		const revision = await readCampaignRevision(transaction, root);
-		const session = serverSession(campaignStorage(transaction, root, true));
+		const session = serverSession(campaignStorage(transaction, root, true), registry);
 		const result = await executeCommand(session, request, { campaignIdentity: identityMap(id, slug) });
 		return { result, revision };
 	});
@@ -349,6 +377,7 @@ async function executeCampaignMutation(
 	principal: Principal,
 	request: CommandRequest,
 	campaignId: string,
+	registry?: ContentRegistry,
 ): Promise<ServerCommandOutcome> {
 	validateMetadata(request, "campaign-mutation");
 	const id = requireOpaqueSegment(campaignId, "Campaign ID");
@@ -365,27 +394,27 @@ async function executeCampaignMutation(
 			slug = await campaignSlug(view, id);
 		},
 		execute: async (transaction) => {
-			const session = serverSession(campaignStorage(transaction, root));
+			const session = serverSession(campaignStorage(transaction, root), registry);
 			return (await executeCommand(session, request, { campaignIdentity: identityMap(id, slug) })) as unknown as JsonValue;
 		},
 	});
 	return { result: receipt.result as CommandResult, revision: receipt.revision };
 }
 
-async function executeAuthenticatedCommand(storage: SqliteStorage, principal: Principal, request: CommandRequest): Promise<ServerCommandOutcome> {
+async function executeAuthenticatedCommand(storage: SqliteStorage, principal: Principal, request: CommandRequest, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
 	const command = request.command;
-	if (command.type === "campaign.create") return createCampaign(storage, principal, request);
+	if (command.type === "campaign.create") return createCampaign(storage, principal, request, registry);
 	if (command.type === "campaign.list") {
 		validateMetadata(request, "read");
-		return listCampaigns(storage, principal);
+		return listCampaigns(storage, principal, registry);
 	}
 	if ("campaignId" in command && command.campaignId !== undefined) {
 		return campaignMutation(command)
-			? executeCampaignMutation(storage, principal, request, command.campaignId)
-			: executeCampaignRead(storage, principal, request, command.campaignId);
+			? executeCampaignMutation(storage, principal, request, command.campaignId, registry)
+			: executeCampaignRead(storage, principal, request, command.campaignId, registry);
 	}
 	validateMetadata(request, "read");
-	const session = serverSession(new MemoryStorage());
+	const session = serverSession(new MemoryStorage(), registry);
 	return { result: await executeCommand(session, request) };
 }
 
@@ -418,14 +447,16 @@ function requireArchiveIdempotencyKey(value: string | undefined): string {
 	return value;
 }
 
-function requireCompatibleArchivePacks(archive: CampaignArchiveV1): void {
-	if (archive.packVersions.length !== archivePackVersions.length ||
-		archive.packVersions.some((required, index) => {
-			const installed = archivePackVersions[index];
-			return required.id !== installed?.id || required.version !== installed.version;
-		})) {
-		throw new ProtocolValidationError("Campaign archive requires unavailable or incompatible content packs");
-	}
+function requireCompatibleArchivePacks(
+	archive: CampaignArchiveV1,
+	packVersions: readonly { readonly id: string; readonly version: string }[],
+	legacyPackVersions: readonly { readonly id: string; readonly version: string }[],
+): void {
+	const currentMatches = archive.packVersions.length === packVersions.length &&
+		archive.packVersions.every((required, index) => required.id === packVersions[index]?.id && required.version === packVersions[index]?.version);
+	const legacyMatches = archive.packVersions.length === legacyPackVersions.length &&
+		archive.packVersions.every((required, index) => required.id === legacyPackVersions[index]?.id && required.version === legacyPackVersions[index]?.version);
+	if (!currentMatches && !legacyMatches) throw new ProtocolValidationError("Campaign archive requires unavailable or incompatible content packs");
 }
 
 function parseArchiveImportReplay(value: string): { readonly version: 1; readonly fingerprint: string; readonly campaignId: string } {
@@ -456,12 +487,12 @@ function invalidCampaignArchiveData(): never {
 	throw new ProtocolValidationError("Campaign archive contains invalid campaign data");
 }
 
-async function validateCampaignArchiveData(storage: Storage, slug: string): Promise<void> {
+async function validateCampaignArchiveData(storage: Storage, slug: string, registry?: ContentRegistry): Promise<void> {
 	try {
 		const overviewText = await storage.read(`campaigns/${slug}/campaign.md`);
 		if (overviewText === undefined) invalidCampaignArchiveData();
 		const overview = parseDocument(overviewText);
-		const session = serverSession(storage);
+		const session = serverSession(storage, registry);
 		const campaign = await session.loadCampaign(slug);
 		if (typeof overview.data.name !== "string" || !overview.data.name.trim() ||
 			overview.data.slug !== slug || typeof overview.data.system !== "string" || !overview.data.system.trim()) {
@@ -482,7 +513,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 				typeof pending.reason !== "string" ||
 				typeof pending.requestedAt !== "string" || Number.isNaN(Date.parse(pending.requestedAt)) ||
 				(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
-				(pending.kind !== undefined && typeof pending.kind !== "string") ||
+				(pending.kind !== undefined && (typeof pending.kind !== "string" || !isRollEventKind(pending.kind))) ||
 				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
 			)) invalidCampaignArchiveData();
 			if (fields.length > 0) {
@@ -508,7 +539,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 			const actionId = match[1]!;
 			const action = await campaign.readRollAction(actionId);
 			if (!action || action.id !== actionId) invalidCampaignArchiveData();
-			if (action.status !== "completed") {
+			if (action.status !== "completed" && action.status !== "acknowledged") {
 				try {
 					parse(splitRepeat(action.expression).expression);
 				} catch {
@@ -518,10 +549,17 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 			if (action.status === "pending") {
 				if (pendingActionId !== undefined || typeof pendingId !== "string" || pendingId !== actionId ||
 					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
-					action.dc !== pendingRecord?.dc) invalidCampaignArchiveData();
+					action.dc !== pendingRecord?.dc || action.kind !== pendingRecord?.kind ||
+					action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
-			if (action.status === "completed") {
+			if ((action.status === "completed" || action.status === "acknowledged") && pendingId === actionId) {
+				if (pendingActionId !== undefined || action.expression !== pendingRecord?.expression ||
+					action.reason !== pendingRecord?.reason || action.dc !== pendingRecord?.dc ||
+					action.kind !== pendingRecord?.kind || action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
+				pendingActionId = actionId;
+			}
+			if (action.status === "completed" || action.status === "acknowledged") {
 				let repeated: ReturnType<typeof splitRepeat>;
 				try {
 					repeated = splitRepeat(action.expression);
@@ -537,10 +575,10 @@ async function validateCampaignArchiveData(storage: Storage, slug: string): Prom
 					const total = action.result!.totals[index]!;
 					const line = action.result!.lines[index]!;
 					const expectedOutcome = action.dc === undefined ? undefined : total >= action.dc ? "success" : "failure";
-					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== "roll" ||
+					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== (action.kind ?? "roll") ||
 						entry.kind !== reference.kind || entry.total !== total ||
 						entry.request !== repeated.expression || (entry.reason ?? "") !== action.reason ||
-						entry.dc !== action.dc || entry.outcome !== expectedOutcome ||
+						(entry.actor ?? "") !== (action.actor ?? "") || entry.dc !== action.dc || entry.outcome !== expectedOutcome ||
 						line !== `${entry.id}  ${entry.result}${expectedOutcome === undefined ? "" : ` — ${expectedOutcome}`}`) {
 						invalidCampaignArchiveData();
 					}
@@ -595,6 +633,7 @@ async function importArchiveForPrincipal(
 	principal: Principal,
 	archive: CampaignArchiveV1,
 	idempotencyKey: string,
+	registry?: ContentRegistry,
 ): Promise<{ readonly campaignId: string; readonly replayed: boolean }> {
 	const principalId = requireOpaqueSegment(principal.id, "Principal ID");
 	const replayKey = assertValidKey(`server/archive-imports/${principalId}/${idempotencyKey}`);
@@ -619,7 +658,7 @@ async function importArchiveForPrincipal(
 		}
 
 		await importCampaignArchive(archive, campaignStorage(transaction, root));
-		await validateCampaignArchiveData(campaignStorage(transaction, root, true), archive.campaignSlug);
+		await validateCampaignArchiveData(campaignStorage(transaction, root, true), archive.campaignSlug, registry);
 		await transaction.write(campaignMetadata(campaignId, "owner"), principalId);
 		await transaction.write(campaignMetadata(campaignId, "slug"), archive.campaignSlug);
 		await transaction.write(assertValidKey(`${ownerIndexPrefix(principalId)}${campaignId}`), "1");
@@ -633,9 +672,12 @@ async function importArchiveForPrincipal(
 }
 
 /** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
-export function createServerApp(storage: SqliteStorage): Hono {
+export function createServerApp(storage: SqliteStorage, options: { readonly registry?: ContentRegistry } = {}): Hono {
 	const credentials = new LocalCredentialProvider(storage);
 	const app = new Hono();
+	const registry = options.registry ?? createRegistry(commonContent);
+	const archivePackVersions = archiveVersionsForRegistry(registry);
+	const legacyArchivePackVersions = legacyArchiveVersionsForRegistry(registry);
 	let admittedRequests = 0;
 	let admittedArchiveTransfers = 0;
 	const maxAdmittedRequests = 64;
@@ -656,7 +698,7 @@ export function createServerApp(storage: SqliteStorage): Hono {
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const request = parseCommandRequest(await readRequestBody(context.req.raw));
 			enforceCommandBounds(request);
-			const outcome = await executeAuthenticatedCommand(storage, principal, request);
+			const outcome = await executeAuthenticatedCommand(storage, principal, request, registry);
 			return context.json({ version: PROTOCOL_VERSION, result: outcome.result, ...(outcome.revision === undefined ? {} : { revision: outcome.revision }) } satisfies CommandResponse);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError) {
@@ -727,8 +769,8 @@ export function createServerApp(storage: SqliteStorage): Hono {
 				}
 				throw error;
 			}
-			requireCompatibleArchivePacks(archive);
-			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey);
+			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
+			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry);
 			return context.json(
 				{ campaignId: imported.campaignId, slug: archive.campaignSlug },
 				imported.replayed ? 200 : 201,

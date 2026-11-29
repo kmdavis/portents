@@ -38,6 +38,16 @@ const result = await executeCommand(session, {
 leaving HTTP encoding and authentication to the transport binding. Unsupported
 versions, malformed results, and remote protocol errors fail explicitly.
 
+Protocol version 2 is an explicit compatibility boundary: version 1 clients are
+rejected with `UNSUPPORTED_VERSION` before command execution, so an old client
+cannot mutate state and then reject a changed v2 result shape. Upgrade clients
+and servers together; clients should treat a mismatched response version as
+unsupported and never retry the command with a guessed schema. Existing v1
+idempotency receipts are retained, but their versioned fingerprints do not match
+v2 requests; reuse of such a key fails safely as an idempotency conflict rather
+than re-executing the operation. Campaign archives remain independently versioned
+as v1.
+
 The client infers the result type from the command and rejects a well-formed
 response whose result belongs to a different command.
 
@@ -62,11 +72,17 @@ revision and idempotency key before displaying confirmation. Requests without an
 audience marker default to GM-only and are never returned by player context.
 `campaign.roll.resolve` and `campaign.roll.decline` accept only that request ID;
 resolution cannot replace the expression. The server commits terminal action
-state, roll ledger entry, counter and cleared pending state in one campaign
-transaction. Reuse the same idempotency key to replay a committed response after
-a lost reply. Disconnects leave requests pending; they are never resolved
-automatically. A restarted player can use `campaign.context` to recover an
-explicitly player-visible pending request, including its ID and frozen details.
+state, roll ledger entry and counter in one campaign transaction. A completed
+request retains its frozen result and ledger citation after acknowledgement;
+`campaign.roll.resolve` remains a request-ID lookup and returns that same result
+without rolling again. Pi writes the campaign ID, request ID and result to its
+session transcript before acknowledging, so it can rehydrate delivery after a
+restart even if the acknowledgement committed before output was delivered.
+Disconnects leave requests pending; they are never resolved automatically.
+`campaign.context` exposes the explicitly player-visible request status/result
+for pending, completed and acknowledged actions, while GM-only actions remain
+absent from player context. These mechanisms recover the committed result; they
+do not guarantee exactly-once delivery across an HTTP or transcript boundary.
 
 `campaign.context` rehydrates structured campaign state. Its `audience` is
 explicit: GM context includes private campaign material, while player context

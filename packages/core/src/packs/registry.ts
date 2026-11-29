@@ -165,11 +165,13 @@ export interface AppliedOverride extends ContentOverride {
 	readonly replaced: string;
 }
 
-/** Read-only content lookup. */
+/** Read-only content lookup and the packs used to build it. */
 export interface ContentRegistry {
 	deck(id: string): Deck | undefined;
 	table(id: string): Table | undefined;
 	sheet(id: string): SheetTemplate | undefined;
+	/** Packs in registry/override order. */
+	packs(): readonly ContentPack[];
 	/** Throws {@link UnknownContentError} listing what is available. */
 	requireDeck(id: string): Deck;
 	requireTable(id: string): Table;
@@ -257,6 +259,7 @@ export function createRegistry(
 	const resources = new Map<string, ResourceDocument>();
 	const imageMaps = new Map<string, SettingImageMap>();
 	const owners = new Map<string, string>();
+	const packSnapshot = Object.freeze(packs.map((pack) => Object.freeze({ ...pack })));
 	const applied: AppliedOverride[] = [];
 
 	const store = <T extends { id: string }>(
@@ -325,6 +328,7 @@ export function createRegistry(
 	}
 
 	return {
+		packs: () => packSnapshot,
 		deck: (id) => decks.get(id),
 		table: (id) => tables.get(id),
 		sheet: (id) => sheets.get(id),

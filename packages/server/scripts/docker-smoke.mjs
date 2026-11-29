@@ -30,7 +30,7 @@ function containerRequest(body) {
 async function command(credential, command, metadata = {}) {
 	const { status, payload } = containerRequest({
 		credential,
-		body: { version: 1, command, ...metadata },
+		body: { version: 2, command, ...metadata },
 	});
 	if (status < 200 || status >= 300 || payload.error) {
 		throw new Error(`Authenticated ${command.type} request failed (${status}): ${payload.error?.code ?? "invalid response"}`);

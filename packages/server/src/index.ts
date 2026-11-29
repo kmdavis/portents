@@ -10,6 +10,12 @@ export {
 	type RunningServer,
 	type ServerRuntimeOptions,
 } from "./runtime.ts";
+export {
+	saveLocalCommandConfig,
+	saveRemoteCommandConfig,
+	withCommandClient,
+	type ConfiguredCommandClient,
+} from "./server-client.ts";
 export { SqliteStorage } from "./sqlite-storage.ts";
 export {
 	CampaignArchiveError,

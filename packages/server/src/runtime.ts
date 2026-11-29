@@ -3,7 +3,7 @@ import { access, chmod, copyFile, lstat, mkdir, open, rm } from "node:fs/promise
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
-import { assertValidKey } from "@portents/core";
+import { assertValidKey, type ContentRegistry } from "@portents/core";
 import { LocalCredentialProvider } from "@portents/identity";
 import { createServerApp } from "./app.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
@@ -18,6 +18,8 @@ export interface ServerRuntimeOptions {
 	readonly dataDir?: string;
 	readonly host?: string;
 	readonly port?: number;
+	/** Trusted server-side content registry for this process. */
+	readonly registry?: ContentRegistry;
 }
 
 export interface LocalInstallResult {
@@ -158,7 +160,7 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 		const installation = await assertInstalled(storage);
 		const host = configuredHost(options.host, installation.host);
 		const port = configuredPort(options.port, installation.port, options.port === 0);
-		const activeServer = serve({ fetch: createServerApp(storage).fetch, hostname: host, port });
+		const activeServer = serve({ fetch: createServerApp(storage, { registry: options.registry }).fetch, hostname: host, port });
 		server = activeServer;
 		if (!activeServer.listening) {
 			await new Promise<void>((resolveListening, rejectListening) => {

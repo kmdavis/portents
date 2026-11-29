@@ -16,7 +16,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { createCommandClient } from "@portents/web";
+import { createCommandClient, PROTOCOL_VERSION } from "@portents/web";
 import { installLocalServer, startServer } from "@portents/server";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { buildMap, MISSING_RASTERISER, run } from "./index.ts";
@@ -605,7 +605,7 @@ describe("server-backed campaign commands", () => {
 
 	it("uses the typed client and reports authentication errors without local fallback", async () => {
 		const client = createCommandClient(async () => ({
-			version: 1,
+			version: PROTOCOL_VERSION,
 			error: { code: "UNAUTHENTICATED", message: "Authentication is required" },
 		}));
 		const result = await run(["campaign", "list"], { client });
@@ -619,7 +619,7 @@ describe("server-backed campaign commands", () => {
 		const client = createCommandClient(async (body) => {
 			request = JSON.parse(body) as Record<string, unknown>;
 			return {
-				version: 1,
+				version: PROTOCOL_VERSION,
 				revision: 0,
 				result: { type: "campaigns", campaigns: [{ id: "id-1", name: "One", system: "dnd5e" }] },
 			};
@@ -635,7 +635,7 @@ describe("server-backed campaign commands", () => {
 			requests.push(JSON.parse(body) as Record<string, unknown>);
 			if (requests.length === 1) throw new Error("simulated lost response after commit");
 			return {
-				version: 1,
+				version: PROTOCOL_VERSION,
 				revision: 3,
 				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "roll-1", kind: "roll" }] },
 			};

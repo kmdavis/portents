@@ -372,6 +372,8 @@ export {
 	type EventKind,
 	formatId,
 	isEventKind,
+	isRollEventKind,
+	type RollEventKind,
 	isSecretKind,
 	kindLabel,
 	Ledger,

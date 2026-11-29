@@ -48,7 +48,7 @@ import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
 import { ProtocolCommandError } from "@portents/web";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
-import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type CliCommandClient } from "./server-client.ts";
+import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type ConfiguredCommandClient } from "@portents/server";
 
 export interface RunResult {
 	readonly code: number;
@@ -387,7 +387,7 @@ async function cmdConfig(argv: readonly string[]): Promise<RunResult> {
 	return flags.json ? json({ saved: true, mode: "remote" }) : ok("Saved the configured remote endpoint and credential locally.");
 }
 
-async function cmdCampaign(argv: readonly string[], injected?: CliCommandClient): Promise<RunResult> {
+async function cmdCampaign(argv: readonly string[], injected?: ConfiguredCommandClient): Promise<RunResult> {
 	const [action, ...rest] = argv;
 	if (action === "list") {
 		const { positional, flags } = parseArgs(rest, { boolean: ["json"] });
@@ -522,7 +522,7 @@ ${dim("Stateless commands keep local library behavior. Campaign commands use the
 ${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL before config save; use --local with PORTENTS_CREDENTIAL to recover local automatic startup.")}`;
 export interface RunOptions {
 	/** Inject a typed command client for embedding and tests. */
-	readonly client?: CliCommandClient;
+	readonly client?: ConfiguredCommandClient;
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────────

@@ -69,8 +69,16 @@ export const EVENT_KINDS = [
 	{ prefix: "m", kind: "map", label: "map seed" },
 	{ prefix: "z", kind: "shuffle", label: "deck shuffle" },
 ] as const;
-
 export type EventKind = (typeof EVENT_KINDS)[number]["kind"];
+
+export type RollEventKind = Extract<EventKind, "roll" | "hit" | "damage" | "skill" | "save" | "death-save" | "initiative">;
+
+const ROLL_EVENT_KINDS: readonly RollEventKind[] = ["roll", "hit", "damage", "skill", "save", "death-save", "initiative"];
+
+export function isRollEventKind(value: string): value is RollEventKind {
+	return (ROLL_EVENT_KINDS as readonly string[]).includes(value);
+}
+
 
 /**
  * Kinds whose results must not be shown to the player.
@@ -92,6 +100,7 @@ const ID_PATTERN = /^([a-z])-(\d+)([a-z])?$/;
 export function isEventKind(value: string): value is EventKind {
 	return BY_KIND.has(value);
 }
+
 
 export function kindLabel(kind: EventKind): string {
 	return BY_KIND.get(kind)?.label ?? kind;
