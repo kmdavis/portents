@@ -307,12 +307,14 @@ export async function executeCommand(
 			case "campaign.roll.resolve": {
 				const campaign = await getCampaign(command.campaignId);
 				const action = await campaign.readRollAction(command.requestId);
+				if (!action) throw new ProtocolValidationError("Roll request was not found", "NOT_FOUND");
+				if ((action.status === "completed" || action.status === "acknowledged") && action.result) {
+					return { type: "roll", ...action.result };
+				}
 				const pending = campaign.pendingRoll;
-				if (!action || !pending || pending.id !== command.requestId) {
+				if (!pending || pending.id !== command.requestId || action.status !== "pending") {
 					throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
 				}
-				if (action.status === "completed" && action.result) return { type: "roll", ...action.result };
-				if (action.status !== "pending") throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
 				if (action.kind !== undefined && !isRollEventKind(action.kind)) {
 					throw new ProtocolValidationError("Stored roll kind is unsupported", "INVALID_INPUT");
 				}
@@ -324,10 +326,15 @@ export async function executeCommand(
 			case "campaign.roll.acknowledge": {
 				const campaign = await getCampaign(command.campaignId);
 				const action = await campaign.readRollAction(command.requestId);
-				if (!action || action.status !== "completed" || campaign.pendingRoll?.id !== command.requestId) {
+				if (!action || (action.status !== "completed" && action.status !== "acknowledged")) {
 					throw new ProtocolValidationError("Roll result is not awaiting acknowledgement", "STALE_REVISION");
 				}
-				await campaign.setPendingRoll(undefined);
+				if (action.status === "acknowledged") return { type: "empty" };
+				if (campaign.pendingRoll?.id !== command.requestId) {
+					throw new ProtocolValidationError("Roll result is not awaiting acknowledgement", "STALE_REVISION");
+				}
+				await campaign.writeRollAction({ ...action, status: "acknowledged" });
+				await campaign.acknowledgeRollAction(command.requestId);
 				return { type: "empty" };
 			}
 			case "campaign.roll.decline": {
@@ -343,6 +350,9 @@ export async function executeCommand(
 			case "campaign.context": {
 				const campaign = await getCampaign(command.campaignId);
 				const gm = command.audience === "gm";
+				const latestAction = campaign.pendingRoll
+					? campaign.pendingRoll.id ? await campaign.readRollAction(campaign.pendingRoll.id) : undefined
+					: campaign.lastRollActionId ? await campaign.readRollAction(campaign.lastRollActionId) : undefined;
 				const characters: { name: string; status: Record<string, Scalar> }[] = [];
 				for (const name of await campaign.listCharacters()) {
 					const sheet = await campaign.readCharacter(name);
@@ -369,6 +379,16 @@ export async function executeCommand(
 						...(gm ? campaign.counters : {}),
 					},
 					audience: command.audience,
+					...(latestAction && latestAction.status !== "declined" && (gm || latestAction.audience === "player") ? {
+						rollAction: {
+							requestId: latestAction.id,
+							expression: latestAction.expression,
+							reason: latestAction.reason,
+							...(latestAction.dc === undefined ? {} : { dc: latestAction.dc }),
+							status: latestAction.status,
+							...(latestAction.result ? { result: latestAction.result } : {}),
+						},
+					} : {}),
 					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
 					characters,
 					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],

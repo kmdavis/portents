@@ -539,7 +539,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 			const actionId = match[1]!;
 			const action = await campaign.readRollAction(actionId);
 			if (!action || action.id !== actionId) invalidCampaignArchiveData();
-			if (action.status !== "completed") {
+			if (action.status !== "completed" && action.status !== "acknowledged") {
 				try {
 					parse(splitRepeat(action.expression).expression);
 				} catch {
@@ -553,13 +553,13 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 					action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
-			if (action.status === "completed" && pendingId === actionId) {
+			if ((action.status === "completed" || action.status === "acknowledged") && pendingId === actionId) {
 				if (pendingActionId !== undefined || action.expression !== pendingRecord?.expression ||
 					action.reason !== pendingRecord?.reason || action.dc !== pendingRecord?.dc ||
 					action.kind !== pendingRecord?.kind || action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
-			if (action.status === "completed") {
+			if (action.status === "completed" || action.status === "acknowledged") {
 				let repeated: ReturnType<typeof splitRepeat>;
 				try {
 					repeated = splitRepeat(action.expression);

@@ -376,12 +376,29 @@ describe("shared gameplay commands", () => {
 		assert.equal(context.campaign.name, "Durable");
 		assert.equal(context.campaign.systemLine, "generic");
 		assert.equal(context.pendingRoll?.reason, "open the gate");
+		assert.equal(context.rollAction?.requestId, "request_1");
+		assert.equal(context.rollAction?.status, "pending");
 		const result = await executeCommand(resumed, request({
 			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
 		}));
 		assert.equal(result.type, "roll");
 		if (result.type !== "roll") return;
 		assert.equal(result.ledger.length, 1);
+		const completedPlayer = await executeCommand(resumed, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		const completedGm = await executeCommand(resumed, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(completedPlayer.type, "context");
+		assert.equal(completedGm.type, "context");
+		if (completedPlayer.type === "context" && completedGm.type === "context") {
+			assert.equal(completedPlayer.rollAction?.status, "completed");
+			assert.deepEqual(completedPlayer.rollAction?.result, {
+				lines: result.lines, totals: result.totals, ledger: result.ledger,
+			});
+			assert.equal(completedGm.rollAction?.status, "completed");
+		}
 		const restarted = new WebSession({ storage, seed: "durable-roll" });
 		const recovered = await executeCommand(restarted, request({
 			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
@@ -396,15 +413,78 @@ describe("shared gameplay commands", () => {
 		assert.equal(afterResolve.ledger.recent(1)[0]?.reason, "open the gate");
 		assert.equal(afterResolve.ledger.recent(1)[0]?.actor, "Alda");
 		const action = await afterResolve.readRollAction("request_1");
-		assert.equal(action?.status, "completed");
+		assert.equal(action?.status, "acknowledged");
 		assert.equal(action?.kind, "hit");
 		assert.equal(action?.actor, "Alda");
 		assert.deepEqual(action?.result?.ledger, result.ledger);
 		assert.equal(afterResolve.ledger.recent(10).length, 1);
-		await assert.rejects(() => executeCommand(resumed, request({
+		const acknowledgedPlayer = await executeCommand(restarted, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		const acknowledgedGm = await executeCommand(restarted, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(acknowledgedPlayer.type, "context");
+		assert.equal(acknowledgedGm.type, "context");
+		if (acknowledgedPlayer.type === "context" && acknowledgedGm.type === "context") {
+			assert.equal(acknowledgedPlayer.rollAction?.status, "acknowledged");
+			assert.deepEqual(acknowledgedPlayer.rollAction?.result, {
+				lines: result.lines, totals: result.totals, ledger: result.ledger,
+			});
+			assert.equal(acknowledgedGm.rollAction?.status, "acknowledged");
+		}
+		const recoveredAfterAck = await executeCommand(restarted, request({
 			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
-		})));
-		assert.equal((await resumed.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+		}));
+		assert.deepEqual(recoveredAfterAck, result);
+		assert.equal((await restarted.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+	});
+	it("never projects GM-only roll requests or results to players", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "private-roll-projection" });
+		const campaign = await session.createCampaign("Private Roll", "generic");
+		const actionCommand = (type: "campaign.roll.resolve" | "campaign.roll.acknowledge") => request({
+			type, campaignId: campaign.slug, requestId: "gm_roll_1",
+		});
+		await executeCommand(session, request({
+			type: "campaign.roll.request",
+			campaignId: campaign.slug,
+			requestId: "gm_roll_1",
+			expression: "1d20+3",
+			reason: "hidden check",
+			audience: "gm",
+		}));
+		for (const audience of ["player", "gm"] as const) {
+			const pending = await executeCommand(session, request({
+				type: "campaign.context", campaignId: campaign.slug, audience,
+			}));
+			assert.equal(pending.type, "context");
+			if (pending.type === "context") {
+				assert.equal(pending.rollAction?.status, audience === "gm" ? "pending" : undefined);
+				assert.equal(pending.pendingRoll?.id, audience === "gm" ? "gm_roll_1" : undefined);
+			}
+		}
+		await executeCommand(session, actionCommand("campaign.roll.resolve"));
+		for (const audience of ["player", "gm"] as const) {
+			const completed = await executeCommand(session, request({
+				type: "campaign.context", campaignId: campaign.slug, audience,
+			}));
+			assert.equal(completed.type, "context");
+			if (completed.type === "context") {
+				assert.equal(completed.rollAction?.status, audience === "gm" ? "completed" : undefined);
+				assert.equal(completed.rollAction?.result !== undefined, audience === "gm");
+			}
+		}
+		await executeCommand(session, actionCommand("campaign.roll.acknowledge"));
+		const player = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "player",
+		}));
+		const gm = await executeCommand(session, request({
+			type: "campaign.context", campaignId: campaign.slug, audience: "gm",
+		}));
+		assert.equal(player.type, "context");
+		assert.equal(gm.type, "context");
+		if (player.type === "context") assert.equal(player.rollAction, undefined);
+		if (gm.type === "context") assert.equal(gm.rollAction?.status, "acknowledged");
 	});
 	it("binds an id-less legacy pending roll only to its original details", async () => {
 		const storage = new MemoryStorage();

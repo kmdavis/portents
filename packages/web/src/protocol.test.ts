@@ -236,6 +236,28 @@ describe("typed gameplay protocol", () => {
 			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
 		);
 	});
+	it("strictly rejects malformed roll state in context responses", () => {
+		const context = {
+			type: "context",
+			audience: "player",
+			campaign: { name: "Campaign", system: "generic", systemLine: "generic" },
+			characters: [],
+			clocks: [],
+			recentLedger: [],
+			resources: [],
+		};
+		for (const rollAction of [
+			{ requestId: "request_1", expression: "1d20", reason: "test", status: "pending", result: { lines: [], totals: [], ledger: [] } },
+			{ requestId: "request_1", expression: "1d20", reason: "test", status: "completed", result: { lines: ["x"], totals: [], ledger: [] } },
+			{ requestId: "../bad", expression: "1d20", reason: "test", status: "acknowledged", result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit", leaked: true }] } },
+			{ requestId: "request_1", expression: "1d20", reason: "test", status: "acknowledged", result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit" }] }, audience: "gm" },
+		]) {
+			assert.throws(() => parseCommandResponse({
+				version: PROTOCOL_VERSION,
+				result: { ...context, rollAction },
+			}), ProtocolValidationError);
+		}
+	});
 	it("reports an unsupported-version response from an older server", async () => {
 		const client = createCommandClient(async (body) => {
 			const request = JSON.parse(body) as { version: number; command: { type: string } };

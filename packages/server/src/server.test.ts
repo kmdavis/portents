@@ -255,10 +255,27 @@ describe("local and self-hosted command server", () => {
 				type: "campaign.roll.acknowledge", campaignId, requestId: "roll_1",
 			}, { expectedRevision: 2, idempotencyKey: "roll-acknowledge" });
 			assert.equal(acknowledged.body.revision, 3);
+			const acknowledgedReplay = await postCommand(replayApp, owner.credential, resolution, {
+				expectedRevision: 3,
+				idempotencyKey: "roll-resolve-after-ack",
+			});
+			assert.deepEqual(acknowledgedReplay.body.result, first.body.result);
+			const acknowledgedContext = await postCommand(replayApp, owner.credential, {
+				type: "campaign.context", campaignId, audience: "player",
+			});
+			assert.equal(acknowledgedContext.body.result?.type, "context");
+			if (acknowledgedContext.body.result?.type === "context" && first.body.result?.type === "roll") {
+				assert.equal(acknowledgedContext.body.result.rollAction?.status, "acknowledged");
+				assert.deepEqual(acknowledgedContext.body.result.rollAction?.result, {
+					lines: first.body.result.lines,
+					totals: first.body.result.totals,
+					ledger: first.body.result.ledger,
+				});
+			}
 
 			const root = `campaigns/${campaignId}/campaigns/roll-resume`;
 			const action = JSON.parse((await storage.read(`${root}/actions/roll_1.json`))!);
-			assert.equal(action.status, "completed");
+			assert.equal(action.status, "acknowledged");
 			const ledger = await storage.read(`${root}/rolls.jsonl`);
 			assert.equal((ledger?.match(/"kind":"roll"/g) ?? []).length, 1);
 		} finally {

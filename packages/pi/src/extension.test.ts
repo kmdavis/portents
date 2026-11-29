@@ -350,6 +350,7 @@ describe("remote server transport", () => {
 		});
 		let resolveAttempts = 0;
 		let losePostResolveStatus = true;
+		let loseAckResponses = 0;
 		const client: ConfiguredCommandClient = {
 			async execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
 				const result = await httpClient.execute(command, options);
@@ -360,6 +361,10 @@ describe("remote server transport", () => {
 				if (command.type === "campaign.context" && resolveAttempts >= 3 && losePostResolveStatus) {
 					losePostResolveStatus = false;
 					throw new Error("simulated status refresh failure");
+				}
+				if (command.type === "campaign.roll.acknowledge" && loseAckResponses > 0) {
+					loseAckResponses--;
+					throw new Error("simulated lost acknowledgement response");
 				}
 				return result;
 			},
@@ -388,6 +393,7 @@ describe("remote server transport", () => {
 			assert.match(result.content[0]!.text, /Could not resolve/);
 			assert.equal(resolveAttempts, 2);
 			const { pi: restartedPi, h: restartedHarness } = makeHarness();
+			restartedHarness.entries.push(...h.entries);
 			createPortentsExtension({ client })(restartedPi as never);
 			const restartedCtx = makeCtx(restartedHarness);
 			await restartedHarness.handlers.get("session_start")![0]({}, restartedCtx);
@@ -423,6 +429,55 @@ describe("remote server transport", () => {
 			const afterLongRequest = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(afterLongRequest.pendingRoll, undefined);
 			assert.equal(afterLongRequest.campaign.rolls, 2);
+			loseAckResponses = 2;
+			await assert.rejects(() => h.tools.get("portents_ask_roll")!.execute(
+				"ask-lost-ack",
+				{ expression: "1d20+6", reason: "lost acknowledgement response" },
+				undefined,
+				undefined,
+				ctx,
+			));
+			const recoveryEntry = h.entries.filter((entry) => entry.customType === "portents-roll-recovery").at(-1)?.data as {
+				campaignId?: string;
+				requestId?: string;
+				result?: { ledger?: Array<{ id: string }> };
+			} | undefined;
+			assert.equal(recoveryEntry?.campaignId, campaignId);
+			assert.ok(recoveryEntry?.requestId);
+			const beforeRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(beforeRecovery.campaign.rolls, 3);
+			const acknowledgedId = beforeRecovery.recentLedger.find((entry) => entry.reason === "lost acknowledgement response")?.id;
+			assert.ok(acknowledgedId);
+			assert.ok(recoveryEntry?.result?.ledger?.some((entry) => entry.id === acknowledgedId));
+			const { pi: ackRestartPi, h: ackRestartHarness } = makeHarness();
+			ackRestartHarness.entries.push(...h.entries);
+			createPortentsExtension({ client })(ackRestartPi as never);
+			const ackRestartCtx = makeCtx(ackRestartHarness);
+			await ackRestartHarness.handlers.get("session_start")![0]({}, ackRestartCtx);
+			await ackRestartHarness.commands.get("roll")!.handler("1d20+6", ackRestartCtx);
+			assert.equal(resolveAttempts, 4, "the durable Pi transcript record recovers without another server mutation");
+			const afterRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterRecovery.campaign.rolls, 3, "post-ack recovery must not append another roll");
+			assert.equal(afterRecovery.recentLedger.filter((entry) => entry.reason === "lost acknowledgement response").length, 1);
+			const recoveryDelivery = ackRestartHarness.messages.at(-1)?.message.content;
+			assert.ok(
+				typeof recoveryDelivery === "string" && recoveryDelivery.includes(acknowledgedId!),
+				"restart recovery must cite the original acknowledged ledger entry",
+			);
+			const deliveredEntry = ackRestartHarness.entries.find((entry) => {
+				if (entry.customType !== "portents-roll-recovery-delivered") return false;
+				const data = entry.data;
+				return !!data && typeof data === "object" && "requestId" in data &&
+					data.requestId === recoveryEntry?.requestId;
+			});
+			assert.ok(deliveredEntry, "successful /roll handoff retires this recovery guard in the transcript");
+			await ackRestartHarness.commands.get("roll")!.handler("2d6", ackRestartCtx);
+			const ordinaryRollDelivery = ackRestartHarness.messages.at(-1)?.message.content;
+			assert.doesNotMatch(
+				typeof ordinaryRollDelivery === "string" ? ordinaryRollDelivery : "",
+				/lost acknowledgement response/,
+				"successful recovery must not block a later ordinary /roll",
+			);
 		} finally {
 			await server.close();
 			rmSync(dataDir, { recursive: true, force: true });

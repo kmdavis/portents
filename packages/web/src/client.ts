@@ -50,6 +50,17 @@ function isRollOutcome(value: unknown): boolean {
 		Object.keys(value).every((key) => ["lines", "totals", "ledger"].includes(key));
 }
 
+function isContextRollAction(value: unknown): boolean {
+	return isProtocolRecord(value) &&
+		typeof value.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value.requestId) &&
+		typeof value.expression === "string" && typeof value.reason === "string" &&
+		(value.dc === undefined || typeof value.dc === "number" && Number.isFinite(value.dc)) &&
+		(value.status === "pending" || value.status === "completed" || value.status === "acknowledged") &&
+		(value.result === undefined || isRollOutcome(value.result)) &&
+		((value.status === "pending") === (value.result === undefined)) &&
+		Object.keys(value).every((key) => ["requestId", "expression", "reason", "dc", "status", "result"].includes(key));
+}
+
 function isRecentLedger(value: unknown): boolean {
 	return Array.isArray(value) && value.every((entry) =>
 		isProtocolRecord(entry) && typeof entry.id === "string" && typeof entry.kind === "string" &&
@@ -152,8 +163,9 @@ function isResult(value: unknown): value is CommandResult {
 					typeof value.pendingRoll.requestedAt === "string" &&
 					(value.pendingRoll.result === undefined || isRollOutcome(value.pendingRoll.result)) &&
 					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt", "result"].includes(key))) &&
+				(value.rollAction === undefined || isContextRollAction(value.rollAction)) &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
-				Object.keys(value).every((key) => ["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "recentJournal", "recentLedger", "resources"].includes(key)) &&
+				Object.keys(value).every((key) => ["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "rollAction", "recentJournal", "recentLedger", "resources"].includes(key)) &&
 				(value.audience !== "player" || (value.scene === undefined && value.recentJournal === undefined &&
 					value.clocks.length === 0 && value.recentLedger.length === 0));
 		case "empty":
