@@ -149,11 +149,7 @@ describe("the core is isomorphic", () => {
 			for (const { pattern, what, instead } of BANNED) {
 				for (const [i, line] of codeLines.entries()) {
 					if (pattern.test(line)) {
-						assert.fail(
-							`${rel}:${i + 1} contains ${what}, which does not exist in a browser.\n` +
-								`  ${sourceLines[i].trim()}\n` +
-								`  Instead: ${instead}`,
-						);
+						assert.fail(`${rel}:${i + 1} contains ${what}, which does not exist in a browser.\n` + `  ${sourceLines[i].trim()}\n` + `  Instead: ${instead}`);
 					}
 				}
 			}
@@ -168,18 +164,11 @@ describe("the core is isomorphic", () => {
 			.map(({ rel }) => rel);
 
 		for (const rel of offenders) {
-			assert.ok(
-				rel.startsWith("adapters/node/"),
-				`${rel} imports a node: module but is not part of the Node adapter`,
-			);
+			assert.ok(rel.startsWith("adapters/node/"), `${rel} imports a node: module but is not part of the Node adapter`);
 		}
 		// Listed explicitly so adding a Node-only file is a deliberate act with a
 		// test to update, rather than something that slips in unnoticed.
-		assert.deepEqual(
-			offenders,
-			["adapters/node/home.ts", "adapters/node/index.ts"],
-			"the set of Node-only files changed",
-		);
+		assert.deepEqual(offenders, ["adapters/node/home.ts", "adapters/node/index.ts"], "the set of Node-only files changed");
 	});
 
 	it("keeps every DOM reference inside the browser adapter", () => {
@@ -187,19 +176,12 @@ describe("the core is isomorphic", () => {
 			.filter(({ code }) => /\b(document|window|localStorage|indexedDB|navigator)\s*\./.test(code))
 			.map(({ rel }) => rel);
 		for (const rel of offenders) {
-			assert.ok(
-				rel.startsWith("adapters/browser/"),
-				`${rel} touches a DOM global but is not part of the browser adapter`,
-			);
+			assert.ok(rel.startsWith("adapters/browser/"), `${rel} touches a DOM global but is not part of the browser adapter`);
 		}
 	});
 
 	it("exempts only the two platform adapters", () => {
-		assert.deepEqual(
-			PLATFORM_EXEMPT,
-			["adapters/browser/", "adapters/node/"],
-			"the exemption list changed; that needs justifying",
-		);
+		assert.deepEqual(PLATFORM_EXEMPT, ["adapters/browser/", "adapters/node/"], "the exemption list changed; that needs justifying");
 	});
 
 	it("reaches for a global only where a platform is being detected", () => {
@@ -210,11 +192,7 @@ describe("the core is isomorphic", () => {
 			.filter(({ code }) => /globalThis\s*(\.|\[|\s+as)/.test(code))
 			.map(({ rel }) => rel)
 			.sort();
-		assert.deepEqual(
-			readers,
-			["ports/random.ts"],
-			"a global is being read somewhere new; keep that at an adapter or port boundary",
-		);
+		assert.deepEqual(readers, ["ports/random.ts"], "a global is being read somewhere new; keep that at an adapter or port boundary");
 	});
 });
 

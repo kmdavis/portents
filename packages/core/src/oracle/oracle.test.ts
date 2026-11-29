@@ -3,18 +3,7 @@ import { describe, it } from "node:test";
 import { createRegistry } from "../packs/registry.ts";
 import type { RandomSource } from "../ports/random.ts";
 import type { Table } from "../tables/table.ts";
-import {
-	formatYesNo,
-	gmMove,
-	howMany,
-	LIKELIHOODS,
-	meaning,
-	missingOracleTables,
-	ORACLE_TABLES,
-	reaction,
-	sceneCheck,
-	yesNo,
-} from "./oracle.ts";
+import { formatYesNo, gmMove, howMany, LIKELIHOODS, meaning, missingOracleTables, ORACLE_TABLES, reaction, sceneCheck, yesNo } from "./oracle.ts";
 
 /** Minimal stand-ins for the tables a real pack supplies. */
 function table(id: string, text: string): Table {
@@ -79,7 +68,10 @@ describe("yesNo", () => {
 
 	it("orders the thresholds from certain down to impossible", () => {
 		const thresholds = LIKELIHOODS.map((l) => yesNo("q", l, { rng: fixed(50) }).threshold);
-		assert.deepEqual(thresholds, [...thresholds].sort((a, b) => b - a));
+		assert.deepEqual(
+			thresholds,
+			[...thresholds].sort((a, b) => b - a),
+		);
 	});
 
 	it("rejects an unknown likelihood", () => {

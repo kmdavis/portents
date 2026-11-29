@@ -15,7 +15,7 @@
 import "fake-indexeddb/auto";
 
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { BrowserStorage } from "@portents/core/browser";
 import { storageConformanceCases } from "@portents/core/testing";
 import { createRegistry, type ContentPack, type Storage } from "@portents/core";
@@ -74,10 +74,7 @@ describe("content injection", () => {
 	});
 
 	it("rejects two conflicting configuration sources", () => {
-		assert.throws(
-			() => new WebSession({ storage: freshStorage(), registry: createRegistry([]), extraPacks: [settingPack] }),
-			/either registry or extraPacks/,
-		);
+		assert.throws(() => new WebSession({ storage: freshStorage(), registry: createRegistry([]), extraPacks: [settingPack] }), /either registry or extraPacks/);
 	});
 });
 

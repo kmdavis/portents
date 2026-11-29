@@ -25,24 +25,9 @@ import { roll } from "../dice/index.ts";
 import { defaultRandomSource, type RandomSource } from "../ports/random.ts";
 import { rollTable } from "../tables/table.ts";
 
-export type Likelihood =
-	| "certain"
-	| "very likely"
-	| "likely"
-	| "even"
-	| "unlikely"
-	| "very unlikely"
-	| "impossible";
+export type Likelihood = "certain" | "very likely" | "likely" | "even" | "unlikely" | "very unlikely" | "impossible";
 
-export const LIKELIHOODS: readonly Likelihood[] = [
-	"certain",
-	"very likely",
-	"likely",
-	"even",
-	"unlikely",
-	"very unlikely",
-	"impossible",
-];
+export const LIKELIHOODS: readonly Likelihood[] = ["certain", "very likely", "likely", "even", "unlikely", "very unlikely", "impossible"];
 
 /** d100 thresholds. Ordered from most to least likely. */
 const THRESHOLDS: Record<Likelihood, number> = {
@@ -83,11 +68,7 @@ export interface OracleOptions {
 	readonly registry?: ContentRegistry;
 }
 
-export function yesNo(
-	question: string,
-	likelihood: Likelihood = "even",
-	options: OracleOptions = {},
-): YesNoResult {
+export function yesNo(question: string, likelihood: Likelihood = "even", options: OracleOptions = {}): YesNoResult {
 	const rng = options.rng ?? defaultRandomSource();
 	const threshold = THRESHOLDS[likelihood];
 	if (threshold === undefined) {
@@ -105,17 +86,7 @@ export function yesNo(
 	const softYes = isYes && d100 > Math.floor(yesBand * 0.8);
 	const softNo = !isYes && d100 <= threshold + Math.max(1, Math.floor(noBand * 0.2));
 
-	const answer: YesNoAnswer = isYes
-		? emphaticYes
-			? "yes, and"
-			: softYes
-				? "yes, but"
-				: "yes"
-		: emphaticNo
-			? "no, and"
-			: softNo
-				? "no, but"
-				: "no";
+	const answer: YesNoAnswer = isYes ? (emphaticYes ? "yes, and" : softYes ? "yes, but" : "yes") : emphaticNo ? "no, and" : softNo ? "no, but" : "no";
 
 	const twist = d100 % 11 === 0 && d100 !== 100;
 	let complication: string | undefined;
@@ -152,8 +123,7 @@ export interface OracleDetail {
 function tableRoll(id: string, options: OracleOptions): { text: string; trace: string } {
 	if (!options.registry) {
 		throw new Error(
-			`The oracle needs a content pack for the ${JSON.stringify(id)} table. ` +
-				"Pass { registry } built from @portents/content or your own pack.",
+			`The oracle needs a content pack for the ${JSON.stringify(id)} table. ` + "Pass { registry } built from @portents/content or your own pack.",
 		);
 	}
 	const table = options.registry.requireTable(id);
@@ -227,10 +197,7 @@ export function gmMove(options: OracleOptions = {}): OracleDetail {
 }
 
 export function formatYesNo(result: YesNoResult): string {
-	const lines = [
-		`**${result.answer.toUpperCase()}** — ${result.question}`,
-		`_${result.likelihood}, d100 ${result.d100} vs ${result.threshold}_`,
-	];
+	const lines = [`**${result.answer.toUpperCase()}** — ${result.question}`, `_${result.likelihood}, d100 ${result.d100} vs ${result.threshold}_`];
 	if (result.complication) lines.push(`Twist: ${result.complication}`);
 	return lines.join("\n");
 }

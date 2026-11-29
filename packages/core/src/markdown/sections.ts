@@ -87,9 +87,7 @@ export function setSectionBody(text: string, heading: string, body: string): str
 		return tidy(`${trimmed}${separator}## ${heading}\n\n${body.trim()}`);
 	}
 	const lines = text.split("\n");
-	return tidy(
-		[...lines.slice(0, section.start + 1), "", body.trim(), "", ...lines.slice(section.end)].join("\n"),
-	);
+	return tidy([...lines.slice(0, section.start + 1), "", body.trim(), "", ...lines.slice(section.end)].join("\n"));
 }
 
 /**

@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	emitFrontmatter,
-	type Frontmatter,
-	FrontmatterError,
-	hasFrontmatter,
-	parseDocument,
-	stringifyDocument,
-} from "./frontmatter.ts";
+import { emitFrontmatter, type Frontmatter, FrontmatterError, hasFrontmatter, parseDocument, stringifyDocument } from "./frontmatter.ts";
 
 describe("parseDocument", () => {
 	it("returns the whole text as body when there is no frontmatter", () => {

@@ -4,14 +4,7 @@ import { seededRandomSource } from "../ports/random.ts";
 import { connects } from "../tiles/cells.ts";
 import { connectorPositions, STANDARD_TILE_SIZE, standardTileProblems } from "../tiles/standard.ts";
 import { parseTile, renderAscii, type Tile } from "../tiles/tile.ts";
-import {
-	describeSignature,
-	generateDungeon,
-	GenerationError,
-	indexBySignature,
-	missingSignatures,
-	tileSignature,
-} from "./generate.ts";
+import { describeSignature, generateDungeon, GenerationError, indexBySignature, missingSignatures, tileSignature } from "./generate.ts";
 import { reachableCells } from "./visibility.ts";
 
 /** The minimum viable set: one tile per shape class. Rotations do the rest. */
@@ -114,11 +107,7 @@ describe("generateDungeon", () => {
 		for (const [row, tiles] of lattice.entries()) {
 			for (const [col, tile] of tiles.entries()) {
 				if (!tile) continue;
-				assert.equal(
-					tileSignature(tile),
-					signatures[row][col],
-					`(${col},${row}) tile ${tile.id} does not match its required shape`,
-				);
+				assert.equal(tileSignature(tile), signatures[row][col], `(${col},${row}) tile ${tile.id} does not match its required shape`);
 			}
 		}
 	});
@@ -191,8 +180,7 @@ describe("generateDungeon", () => {
 	it("makes loops when asked and dead ends when not", () => {
 		const countDeadEnds = (loopChance: number): number => {
 			const { lattice } = generateDungeon(SHAPE_CLASSES, { cols: 6, rows: 6, seed: "loops", loopChance });
-			return lattice.flat().filter((tile) => tile && tileSignature(tile) && popcount(tileSignature(tile)) === 1)
-				.length;
+			return lattice.flat().filter((tile) => tile && tileSignature(tile) && popcount(tileSignature(tile)) === 1).length;
 		};
 		assert.ok(countDeadEnds(0) >= countDeadEnds(0.9), "loops should reduce dead ends");
 	});
@@ -213,8 +201,7 @@ describe("generateDungeon", () => {
 		const entrance = entrances[0];
 		// The entrance is on the map boundary and is a connector.
 		assert.ok(connects(map.cells[entrance.y][entrance.x]), "the entrance should be a doorway");
-		const onBoundary =
-			entrance.x === 0 || entrance.y === 0 || entrance.x === map.width - 1 || entrance.y === map.height - 1;
+		const onBoundary = entrance.x === 0 || entrance.y === 0 || entrance.x === map.width - 1 || entrance.y === map.height - 1;
 		assert.ok(onBoundary, `entrance at (${entrance.x},${entrance.y}) is not on the map boundary`);
 	});
 

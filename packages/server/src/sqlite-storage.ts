@@ -1,7 +1,15 @@
 import Database from "better-sqlite3";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { assertValidKey, InvalidKeyError, StorageUnavailableError, type Storage, type StorageFailureDetails, type StorageKey, type TransactionalStorage } from "@portents/core";
+import {
+	assertValidKey,
+	InvalidKeyError,
+	StorageUnavailableError,
+	type Storage,
+	type StorageFailureDetails,
+	type StorageKey,
+	type TransactionalStorage,
+} from "@portents/core";
 import type { LocalCredentialRecord, LocalCredentialRepository } from "@portents/identity";
 
 const APPEND_CHUNK_SIZE = 64 * 1024;
@@ -22,7 +30,7 @@ function canonicalDatabaseKey(path: string): string {
 }
 
 function* textChunks(value: string): Generator<string> {
-	for (let offset = 0; offset < value.length;) {
+	for (let offset = 0; offset < value.length; ) {
 		let end = Math.min(offset + APPEND_CHUNK_SIZE, value.length);
 		if (end < value.length) {
 			const last = value.charCodeAt(end - 1);
@@ -43,9 +51,14 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 	readonly #viewActivity = new WeakMap<object, () => boolean>();
 
 	constructor(database: Database.Database | string) {
-		const queueKey = typeof database === "string"
-			? database === ":memory:" ? `memory:${++nextMemoryQueue}` : canonicalDatabaseKey(database)
-			: database.name && database.name !== ":memory:" ? canonicalDatabaseKey(database.name) : `memory:${++nextMemoryQueue}`;
+		const queueKey =
+			typeof database === "string"
+				? database === ":memory:"
+					? `memory:${++nextMemoryQueue}`
+					: canonicalDatabaseKey(database)
+				: database.name && database.name !== ":memory:"
+					? canonicalDatabaseKey(database.name)
+					: `memory:${++nextMemoryQueue}`;
 		if ((inFlight.get(queueKey) ?? 0) > 0) {
 			throw new Error("Cannot initialize SQLite storage while operations on the same database are queued or active");
 		}
@@ -75,14 +88,16 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 	#run<T>(operation: () => T | Promise<T>): Promise<T> {
 		const previous = queues.get(this.#queueKey) ?? Promise.resolve();
 		inFlight.set(this.#queueKey, (inFlight.get(this.#queueKey) ?? 0) + 1);
-		const result = Promise.all([this.#tail, previous]).then(() => {
-			if (this.#closed) throw new StorageUnavailableError("SQLite storage is closed");
-			return operation();
-		}).finally(() => {
-			const count = inFlight.get(this.#queueKey)! - 1;
-			if (count === 0) inFlight.delete(this.#queueKey);
-			else inFlight.set(this.#queueKey, count);
-		});
+		const result = Promise.all([this.#tail, previous])
+			.then(() => {
+				if (this.#closed) throw new StorageUnavailableError("SQLite storage is closed");
+				return operation();
+			})
+			.finally(() => {
+				const count = inFlight.get(this.#queueKey)! - 1;
+				if (count === 0) inFlight.delete(this.#queueKey);
+				else inFlight.set(this.#queueKey, count);
+			});
 		const settled = result.catch(() => undefined);
 		this.#tail = settled;
 		queues.set(this.#queueKey, settled);
@@ -116,33 +131,59 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 			read: async (key: StorageKey) => {
 				const valid = assertValidKey(key);
 				ensureActive("read", valid);
-				try { return this.#read(valid); } catch (error) { this.#storageFailure(error, "read", valid); }
+				try {
+					return this.#read(valid);
+				} catch (error) {
+					this.#storageFailure(error, "read", valid);
+				}
 			},
 			write: async (key: StorageKey, value: string) => {
 				const valid = assertValidKey(key);
 				ensureActive("write", valid);
-				try { this.#replace(valid, value); } catch (error) { this.#storageFailure(error, "write", valid); }
+				try {
+					this.#replace(valid, value);
+				} catch (error) {
+					this.#storageFailure(error, "write", valid);
+				}
 			},
 			append: async (key: StorageKey, value: string) => {
 				const valid = assertValidKey(key);
 				ensureActive("append", valid);
-				try { this.#appendChunks(valid, value); } catch (error) { this.#storageFailure(error, "append", valid); }
+				try {
+					this.#appendChunks(valid, value);
+				} catch (error) {
+					this.#storageFailure(error, "append", valid);
+				}
 			},
 			exists: async (key: StorageKey) => {
 				const valid = assertValidKey(key);
 				ensureActive("exists", valid);
-				try { return this.#read(valid) !== undefined; } catch (error) { this.#storageFailure(error, "exists", valid); }
+				try {
+					return this.#read(valid) !== undefined;
+				} catch (error) {
+					this.#storageFailure(error, "exists", valid);
+				}
 			},
 			list: async (prefix: string) => {
 				ensureActive("list");
-				try { return this.#list(prefix); } catch (error) { this.#storageFailure(error, "list"); }
+				try {
+					return this.#list(prefix);
+				} catch (error) {
+					this.#storageFailure(error, "list");
+				}
 			},
 			remove: async (key: StorageKey) => {
 				const valid = assertValidKey(key);
 				ensureActive("remove", valid);
-				try { this.#remove(valid); } catch (error) { this.#storageFailure(error, "remove", valid); }
+				try {
+					this.#remove(valid);
+				} catch (error) {
+					this.#storageFailure(error, "remove", valid);
+				}
 			},
-			expire: () => { active = false; },
+			expire: () => {
+				active = false;
+			},
 		};
 		this.#viewActivity.set(view, isActive);
 		return view;
@@ -163,7 +204,9 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 			},
 			findByDigest: async (digest) => {
 				assertActive();
-				const row = this.#db.prepare("SELECT id, digest, principal_id AS principalId FROM local_credentials WHERE digest = ?").get(digest) as LocalCredentialRecord | undefined;
+				const row = this.#db.prepare("SELECT id, digest, principal_id AS principalId FROM local_credentials WHERE digest = ?").get(digest) as
+					| LocalCredentialRecord
+					| undefined;
 				return row ?? null;
 			},
 			deleteById: async (principalId, credentialId) => {
@@ -206,7 +249,11 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 		if (next.sequence === 0 && value.length === 0) this.#db.prepare("INSERT INTO storage_chunks(key, sequence, value) VALUES(?, 0, '')").run(key);
 	}
 	#list(prefix: string): StorageKey[] {
-		return (this.#db.prepare("SELECT DISTINCT key FROM storage_chunks WHERE substr(key, 1, ?) = ? ORDER BY key COLLATE BINARY").all(prefix.length, prefix) as { key: StorageKey }[]).map(({ key }) => key);
+		return (
+			this.#db.prepare("SELECT DISTINCT key FROM storage_chunks WHERE substr(key, 1, ?) = ? ORDER BY key COLLATE BINARY").all(prefix.length, prefix) as {
+				key: StorageKey;
+			}[]
+		).map(({ key }) => key);
 	}
 	#remove(key: StorageKey): void {
 		this.#db.prepare("DELETE FROM storage_chunks WHERE key = ?").run(key);
@@ -279,7 +326,9 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 
 	findByDigest(digest: string): Promise<LocalCredentialRecord | null> {
 		return this.#run(() => {
-			const row = this.#db.prepare("SELECT id, digest, principal_id AS principalId FROM local_credentials WHERE digest = ?").get(digest) as LocalCredentialRecord | undefined;
+			const row = this.#db.prepare("SELECT id, digest, principal_id AS principalId FROM local_credentials WHERE digest = ?").get(digest) as
+				| LocalCredentialRecord
+				| undefined;
 			return row ?? null;
 		});
 	}
@@ -289,7 +338,9 @@ export class SqliteStorage implements Storage, TransactionalStorage, LocalCreden
 	}
 
 	backup(destination: string): Promise<void> {
-		return this.#run(async () => { await this.#db.backup(destination); });
+		return this.#run(async () => {
+			await this.#db.backup(destination);
+		});
 	}
 
 	close(): Promise<void> {

@@ -12,7 +12,6 @@ import {
 	setSection,
 	stringifySheet,
 	type Campaign,
-	type EventKind,
 	type MapView,
 	type Scalar,
 } from "@portents/core";
@@ -44,11 +43,7 @@ function fail(error: unknown): never {
 }
 
 /** Validate and execute one versioned command against the local session facade. */
-export async function executeCommand(
-	session: WebSession,
-	input: unknown,
-	options: ExecuteCommandOptions = {},
-): Promise<CommandResult> {
+export async function executeCommand(session: WebSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
 	const request = parseCommandRequest(input);
 	if (request.version !== PROTOCOL_VERSION) {
 		throw new ProtocolValidationError("Unsupported protocol version", "UNSUPPORTED_VERSION");
@@ -59,9 +54,7 @@ export async function executeCommand(
 	const getCampaign = async (id: string): Promise<Campaign> => {
 		const slug = resolveSlug(id);
 		if (!slug) throw new ProtocolValidationError("Campaign ID does not resolve", "NOT_FOUND");
-		const campaign = session.campaign?.slug === slug
-			? session.campaign
-			: await session.loadCampaign(slug);
+		const campaign = session.campaign?.slug === slug ? session.campaign : await session.loadCampaign(slug);
 		if (campaign.slug !== slug) throw new ProtocolValidationError("Campaign ID does not resolve", "NOT_FOUND");
 		return campaign;
 	};
@@ -180,20 +173,19 @@ export async function executeCommand(
 					reshuffled = true;
 					if (operation === "status") await campaign.savePile(deck.id, pile);
 				}
-				const shuffleEntry = operation === "shuffle"
-					? await campaign.ledger.append({
-						kind: "shuffle",
-						request: deck.id,
-						result: `Shuffled ${deck.name}; ${pile.draw.length} cards returned to the draw pile`,
-					})
-					: undefined;
+				const shuffleEntry =
+					operation === "shuffle"
+						? await campaign.ledger.append({
+								kind: "shuffle",
+								request: deck.id,
+								result: `Shuffled ${deck.name}; ${pile.draw.length} cards returned to the draw pile`,
+							})
+						: undefined;
 				return {
 					type: "deck-state",
 					...pileStatus(deck, pile),
 					reshuffled,
-					...(operation === "recent"
-						? { cards: recentlyDrawn(deck, pile, command.count ?? 5).map((card) => formatCard(card)) }
-						: {}),
+					...(operation === "recent" ? { cards: recentlyDrawn(deck, pile, command.count ?? 5).map((card) => formatCard(card)) } : {}),
 					...(shuffleEntry ? { ledger: [{ id: shuffleEntry.id, kind: shuffleEntry.kind }] } : {}),
 				};
 			}
@@ -283,11 +275,18 @@ export async function executeCommand(
 			}
 			case "campaign.roll.request": {
 				const campaign = await getCampaign(command.campaignId);
-				if (await campaign.readRollAction(command.requestId)) throw new ProtocolValidationError("Roll request ID has already been used", "IDEMPOTENCY_CONFLICT");
+				if (await campaign.readRollAction(command.requestId))
+					throw new ProtocolValidationError("Roll request ID has already been used", "IDEMPOTENCY_CONFLICT");
 				const legacy = campaign.pendingRoll;
 				if (legacy?.id) throw new ProtocolValidationError("Campaign already has a pending roll", "STALE_REVISION");
-				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc ||
-					(legacy.kind ?? "roll") !== (command.kind ?? "roll") || legacy.actor !== command.actor)) {
+				if (
+					legacy &&
+					(legacy.expression !== command.expression ||
+						legacy.reason !== command.reason ||
+						legacy.dc !== command.dc ||
+						(legacy.kind ?? "roll") !== (command.kind ?? "roll") ||
+						legacy.actor !== command.actor)
+				) {
 					throw new ProtocolValidationError("A legacy pending roll can only be resumed with its original details", "IDEMPOTENCY_CONFLICT");
 				}
 				const action = {
@@ -318,7 +317,14 @@ export async function executeCommand(
 				if (action.kind !== undefined && !isRollEventKind(action.kind)) {
 					throw new ProtocolValidationError("Stored roll kind is unsupported", "INVALID_INPUT");
 				}
-				const outcome = await session.roll(action.expression, { dc: action.dc, reason: action.reason, kind: action.kind, actor: action.actor, record: true, campaign });
+				const outcome = await session.roll(action.expression, {
+					dc: action.dc,
+					reason: action.reason,
+					kind: action.kind,
+					actor: action.actor,
+					record: true,
+					campaign,
+				});
 				const result = { lines: outcome.lines, totals: outcome.totals, ledger: outcome.ids.map((id) => ({ id, kind: action.kind ?? "roll" })) };
 				await campaign.writeRollAction({ ...action, status: "completed", result });
 				return { type: "roll", ...result };
@@ -351,22 +357,38 @@ export async function executeCommand(
 				const campaign = await getCampaign(command.campaignId);
 				const gm = command.audience === "gm";
 				const latestAction = campaign.pendingRoll
-					? campaign.pendingRoll.id ? await campaign.readRollAction(campaign.pendingRoll.id) : undefined
-					: campaign.lastRollActionId ? await campaign.readRollAction(campaign.lastRollActionId) : undefined;
+					? campaign.pendingRoll.id
+						? await campaign.readRollAction(campaign.pendingRoll.id)
+						: undefined
+					: campaign.lastRollActionId
+						? await campaign.readRollAction(campaign.lastRollActionId)
+						: undefined;
 				const characters: { name: string; status: Record<string, Scalar> }[] = [];
 				for (const name of await campaign.listCharacters()) {
 					const sheet = await campaign.readCharacter(name);
-					if (!sheet || typeof sheet.data.name !== "string" || (!gm && sheet.data.audience !== "all" &&
-						!(Array.isArray(sheet.data.audience) && sheet.data.audience.includes("all")))) continue;
+					if (
+						!sheet ||
+						typeof sheet.data.name !== "string" ||
+						(!gm && sheet.data.audience !== "all" && !(Array.isArray(sheet.data.audience) && sheet.data.audience.includes("all")))
+					)
+						continue;
 					const rawStatus = sheet.data.status;
-					const status = rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
-						? Object.fromEntries(Object.entries(rawStatus).filter(([, value]) =>
-							typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)))) as Record<string, Scalar>
-						: {};
+					const status =
+						rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
+							? (Object.fromEntries(
+									Object.entries(rawStatus).filter(
+										([, value]) => typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)),
+									),
+								) as Record<string, Scalar>)
+							: {};
 					characters.push({ name: sheet.data.name, status });
 				}
-				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 }))
-					.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
+				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 })).map(({ resource }) => ({
+					id: resource.id,
+					kind: resource.kind,
+					name: resource.name,
+					body: resource.body,
+				}));
 				return {
 					type: "context",
 					campaign: {
@@ -379,34 +401,41 @@ export async function executeCommand(
 						...(gm ? campaign.counters : {}),
 					},
 					audience: command.audience,
-					...(latestAction && latestAction.status !== "declined" && (gm || latestAction.audience === "player") ? {
-						rollAction: {
-							requestId: latestAction.id,
-							expression: latestAction.expression,
-							reason: latestAction.reason,
-							...(latestAction.dc === undefined ? {} : { dc: latestAction.dc }),
-							status: latestAction.status,
-							...(latestAction.result ? { result: latestAction.result } : {}),
-						},
-					} : {}),
+					...(latestAction && latestAction.status !== "declined" && (gm || latestAction.audience === "player")
+						? {
+								rollAction: {
+									requestId: latestAction.id,
+									expression: latestAction.expression,
+									reason: latestAction.reason,
+									...(latestAction.dc === undefined ? {} : { dc: latestAction.dc }),
+									status: latestAction.status,
+									...(latestAction.result ? { result: latestAction.result } : {}),
+								},
+							}
+						: {}),
 					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
 					characters,
 					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],
-					...(gm && campaign.pendingRoll ? {
-						pendingRoll: await (async () => {
-							const pending = campaign.pendingRoll!;
-							const action = pending.id ? await campaign.readRollAction(pending.id) : undefined;
-							return {
-								...pending,
-								...(action?.status === "completed" && action.result ? { result: action.result } : {}),
-							};
-						})(),
-					} :
-						!gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
+					...(gm && campaign.pendingRoll
+						? {
+								pendingRoll: await (async () => {
+									const pending = campaign.pendingRoll!;
+									const action = pending.id ? await campaign.readRollAction(pending.id) : undefined;
+									return {
+										...pending,
+										...(action?.status === "completed" && action.result ? { result: action.result } : {}),
+									};
+								})(),
+							}
+						: !gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),
 					...(gm ? { recentJournal: await campaign.recentJournal(3) } : {}),
-					recentLedger: gm ? campaign.ledger.recent(10).map(({ id, kind, reason, result }) => ({ id, kind, ...(reason === undefined ? {} : { reason }), ...(result === undefined ? {} : { result }) })) : [],
+					recentLedger: gm
+						? campaign.ledger
+								.recent(10)
+								.map(({ id, kind, reason, result }) => ({ id, kind, ...(reason === undefined ? {} : { reason }), ...(result === undefined ? {} : { result }) }))
+						: [],
 					resources,
 				};
 			}
@@ -420,12 +449,15 @@ export async function executeCommand(
 			}
 			case "sheet.create": {
 				const campaign = await getCampaign(command.campaignId);
-				const sheet = await campaign.createCharacter({
-					name: command.character,
-					...(command.concept === undefined ? {} : { concept: command.concept }),
-					...(command.status === undefined ? {} : { status: command.status }),
-					...(command.abilities === undefined ? {} : { abilities: command.abilities }),
-				}, command.main === undefined ? {} : { active: command.main });
+				const sheet = await campaign.createCharacter(
+					{
+						name: command.character,
+						...(command.concept === undefined ? {} : { concept: command.concept }),
+						...(command.status === undefined ? {} : { status: command.status }),
+						...(command.abilities === undefined ? {} : { abilities: command.abilities }),
+					},
+					command.main === undefined ? {} : { active: command.main },
+				);
 				return text(stringifySheet(sheet));
 			}
 			case "sheet.setMain":
@@ -450,9 +482,8 @@ export async function executeCommand(
 				const name = command.character ?? campaign.activeCharacter;
 				if (!name) throw new ProtocolValidationError("Updating a sheet needs a character");
 				const sheet = await campaign.requireCharacter(name);
-				const next = command.type === "sheet.setSection"
-					? setSection(sheet, command.section, command.body)
-					: appendToSection(sheet, command.section, command.body);
+				const next =
+					command.type === "sheet.setSection" ? setSection(sheet, command.section, command.body) : appendToSection(sheet, command.section, command.body);
 				await campaign.writeCharacter(next);
 				return { type: "empty" };
 			}

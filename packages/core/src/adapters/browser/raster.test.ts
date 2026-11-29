@@ -57,10 +57,13 @@ describe("svgToPngBlob without a browser", () => {
 	it("fails with an actionable message rather than a cryptic one", async () => {
 		// Node has neither OffscreenCanvas nor document. Someone hitting this on a
 		// server should be told what to use instead.
-		await assert.rejects(() => svgToPngBlob(renderSvg(tile)), (error: Error) => {
-			assert.match(error.message, /No canvas available/);
-			assert.match(error.message, /@resvg\/resvg-js/, "should name a Node alternative");
-			return true;
-		});
+		await assert.rejects(
+			() => svgToPngBlob(renderSvg(tile)),
+			(error: Error) => {
+				assert.match(error.message, /No canvas available/);
+				assert.match(error.message, /@resvg\/resvg-js/, "should name a Node alternative");
+				return true;
+			},
+		);
 	});
 });

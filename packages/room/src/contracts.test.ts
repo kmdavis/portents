@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-	assertRoomState,
-	participantResponded,
-	responseWindowReady,
-	roomStateProblems,
-	type ResponseWindow,
-	type RoomState,
-} from "./contracts.ts";
+import { assertRoomState, participantResponded, responseWindowReady, roomStateProblems, type ResponseWindow, type RoomState } from "./contracts.ts";
 
 const participants = [
 	{ id: "alice", displayName: "Alice", roles: ["host", "player"] as const },
@@ -41,10 +34,7 @@ describe("response readiness", () => {
 	it("all waits for every required participant to answer or pass", () => {
 		const one = window({ responses: [{ participantId: "alice", kind: "response", body: "I bar the door." }] });
 		assert.equal(responseWindowReady(one), false);
-		assert.equal(
-			responseWindowReady({ ...one, responses: [...one.responses, { participantId: "ben", kind: "pass" }] }),
-			true,
-		);
+		assert.equal(responseWindowReady({ ...one, responses: [...one.responses, { participantId: "ben", kind: "pass" }] }), true);
 	});
 
 	it("any becomes ready after the first answer or pass", () => {
@@ -54,14 +44,8 @@ describe("response readiness", () => {
 
 	it("ordered ignores everyone except the active participant", () => {
 		const ordered = window({ mode: "ordered", activeParticipantId: "ben" });
-		assert.equal(
-			responseWindowReady({ ...ordered, responses: [{ participantId: "alice", kind: "response", body: "Not my turn." }] }),
-			false,
-		);
-		assert.equal(
-			responseWindowReady({ ...ordered, responses: [{ participantId: "ben", kind: "response", body: "I strike." }] }),
-			true,
-		);
+		assert.equal(responseWindowReady({ ...ordered, responses: [{ participantId: "alice", kind: "response", body: "Not my turn." }] }), false);
+		assert.equal(responseWindowReady({ ...ordered, responses: [{ participantId: "ben", kind: "response", body: "I strike." }] }), true);
 	});
 
 	it("explicit host advance is ready; silence alone is not", () => {
@@ -90,11 +74,13 @@ describe("room contract", () => {
 	});
 
 	it("requires identity, a host, valid controllers and a revision", () => {
-		const problems = roomStateProblems(room({
-			revision: -1,
-			participants: [{ id: "Alice", displayName: "", roles: [] }],
-			controllers: [{ characterId: "ossiran", participantIds: ["ghost"] }],
-		}));
+		const problems = roomStateProblems(
+			room({
+				revision: -1,
+				participants: [{ id: "Alice", displayName: "", roles: [] }],
+				controllers: [{ characterId: "ossiran", participantIds: ["ghost"] }],
+			}),
+		);
 		assert.ok(problems.some((problem) => problem.includes("revision")));
 		assert.ok(problems.some((problem) => problem.includes("invalid participant")));
 		assert.ok(problems.some((problem) => problem.includes("display name")));
@@ -105,21 +91,21 @@ describe("room contract", () => {
 	});
 
 	it("rejects duplicate participants and controller records", () => {
-		const problems = roomStateProblems(room({
-			participants: [participants[0], participants[0]],
-			controllers: [
-				{ characterId: "campaign/hollow-oath/character/ossiran", participantIds: ["alice"] },
-				{ characterId: "campaign/hollow-oath/character/ossiran", participantIds: ["alice"] },
-			],
-		}));
+		const problems = roomStateProblems(
+			room({
+				participants: [participants[0], participants[0]],
+				controllers: [
+					{ characterId: "campaign/hollow-oath/character/ossiran", participantIds: ["alice"] },
+					{ characterId: "campaign/hollow-oath/character/ossiran", participantIds: ["alice"] },
+				],
+			}),
+		);
 		assert.ok(problems.some((problem) => problem.includes("duplicate participant")));
 		assert.ok(problems.some((problem) => problem.includes("duplicate controller")));
 	});
 
 	it("validates ordered and non-ordered active participants", () => {
-		assert.ok(
-			roomStateProblems(room({ responseWindow: window({ mode: "ordered" }) })).some((problem) => problem.includes("needs an active")),
-		);
+		assert.ok(roomStateProblems(room({ responseWindow: window({ mode: "ordered" }) })).some((problem) => problem.includes("needs an active")));
 		assert.ok(
 			roomStateProblems(room({ responseWindow: window({ mode: "all", activeParticipantId: "alice" }) })).some((problem) => problem.includes("must not have")),
 		);
@@ -147,22 +133,20 @@ describe("room contract", () => {
 			{ participantId: "ben", kind: "pass" as const },
 		];
 		assert.ok(roomStateProblems(room({ responseWindow: window({ responses }) })).some((problem) => problem.includes("still marked collecting")));
-		assert.ok(
-			roomStateProblems(room({ responseWindow: window({ status: "ready" }) })).some((problem) => problem.includes("is not ready")),
-		);
+		assert.ok(roomStateProblems(room({ responseWindow: window({ status: "ready" }) })).some((problem) => problem.includes("is not ready")));
 	});
 
 	it("allows only a host to advance", () => {
-		assert.ok(
-			roomStateProblems(room({ responseWindow: window({ advancedBy: "ben", status: "ready" }) })).some((problem) => problem.includes("non-host")),
-		);
+		assert.ok(roomStateProblems(room({ responseWindow: window({ advancedBy: "ben", status: "ready" }) })).some((problem) => problem.includes("non-host")));
 	});
 
 	it("does not allow a model turn before the window resolves", () => {
-		const problems = roomStateProblems(room({
-			responseWindow: window(),
-			modelTurn: { windowId: "round-4", claimId: "claim-1", status: "claimed" },
-		}));
+		const problems = roomStateProblems(
+			room({
+				responseWindow: window(),
+				modelTurn: { windowId: "round-4", claimId: "claim-1", status: "claimed" },
+			}),
+		);
 		assert.ok(problems.some((problem) => problem.includes("before the response window")));
 	});
 });

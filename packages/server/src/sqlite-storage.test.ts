@@ -22,11 +22,14 @@ after(async () => {
 });
 
 describe("SqliteStorage storage contract", () => {
-	const cases = storageConformanceCases(() => {
-		const store = new SqliteStorage(":memory:");
-		conformanceStores.push(store);
-		return store;
-	}, { caseSensitive: true });
+	const cases = storageConformanceCases(
+		() => {
+			const store = new SqliteStorage(":memory:");
+			conformanceStores.push(store);
+			return store;
+		},
+		{ caseSensitive: true },
+	);
 	for (const testCase of cases) it(testCase.name, testCase.run);
 });
 
@@ -66,7 +69,8 @@ describe("SqliteStorage", () => {
 		await store.close();
 		await assert.rejects(
 			() => store.read("missing"),
-			(error: unknown) => error instanceof StorageUnavailableError &&
+			(error: unknown) =>
+				error instanceof StorageUnavailableError &&
 				error.kind === "storage-unavailable" &&
 				error.details.operation === "read" &&
 				error.details.key === "missing",
@@ -82,11 +86,14 @@ describe("SqliteStorage", () => {
 			await transaction.write("two", "also committed");
 		});
 		assert.equal(await store.read("two"), "also committed");
-		await assert.rejects(store.transaction(async (transaction) => {
-			await transaction.write("one", "uncommitted");
-			await transaction.write("three", "uncommitted");
-			throw new Error("abort");
-		}), /abort/);
+		await assert.rejects(
+			store.transaction(async (transaction) => {
+				await transaction.write("one", "uncommitted");
+				await transaction.write("three", "uncommitted");
+				throw new Error("abort");
+			}),
+			/abort/,
+		);
 		assert.equal(await store.read("one"), "first second");
 		assert.equal(await store.read("three"), undefined);
 		await store.close();
@@ -95,7 +102,9 @@ describe("SqliteStorage", () => {
 	it("serializes outside operations behind an async transaction", async () => {
 		const store = new SqliteStorage(":memory:");
 		let release!: () => void;
-		const gate = new Promise<void>((resolve) => { release = resolve; });
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
 		const transaction = store.transaction(async (view) => {
 			await view.write("state", "inside");
 			await gate;
@@ -139,10 +148,13 @@ describe("SqliteStorage", () => {
 		await store.append("ledger", "tail");
 		assert.equal(await store.read("ledger"), first + "b".repeat(64 * 1024 + 5) + "tail");
 		assert.deepEqual(await store.list("ledger"), ["ledger"]);
-		await assert.rejects(store.transaction(async (transaction) => {
-			await transaction.append("ledger", "rolled-back");
-			throw new Error("rollback chunks");
-		}), /rollback chunks/);
+		await assert.rejects(
+			store.transaction(async (transaction) => {
+				await transaction.append("ledger", "rolled-back");
+				throw new Error("rollback chunks");
+			}),
+			/rollback chunks/,
+		);
 		assert.equal((await store.read("ledger"))?.endsWith("tail"), true);
 		await store.write("ledger", "replacement");
 		assert.equal(await store.read("ledger"), "replacement");
@@ -185,11 +197,14 @@ describe("SqliteStorage", () => {
 		});
 		assert.equal(await store.read("state"), "later");
 		let rolledBack!: Storage;
-		await assert.rejects(store.transaction(async (transaction) => {
-			rolledBack = transaction;
-			await transaction.write("state", "rolled back");
-			throw new Error("abort");
-		}), /abort/);
+		await assert.rejects(
+			store.transaction(async (transaction) => {
+				rolledBack = transaction;
+				await transaction.write("state", "rolled back");
+				throw new Error("abort");
+			}),
+			/abort/,
+		);
 		await store.transaction(async (transaction) => {
 			await transaction.write("state", "final");
 			await assert.rejects(rolledBack.append("state", " escaped"));
@@ -209,8 +224,12 @@ describe("SqliteStorage", () => {
 		const second = new SqliteStorage(alias);
 		let release!: () => void;
 		let entered!: () => void;
-		const gate = new Promise<void>((resolve) => { release = resolve; });
-		const started = new Promise<void>((resolve) => { entered = resolve; });
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
 		const transaction = first.transaction(async (view) => {
 			await view.write("shared", "inside");
 			entered();
@@ -241,11 +260,14 @@ describe("SqliteStorage", () => {
 		});
 		assert.equal(await store.findByDigest("late"), null);
 		let failed!: LocalCredentialRepository;
-		await assert.rejects(store.transaction(async (transaction) => {
-			failed = store.credentialsFor(transaction);
-			await failed.insert({ id: "rolled-back", principalId: "owner", digest: "rolled-back" });
-			throw new Error("credential rollback");
-		}), /credential rollback/);
+		await assert.rejects(
+			store.transaction(async (transaction) => {
+				failed = store.credentialsFor(transaction);
+				await failed.insert({ id: "rolled-back", principalId: "owner", digest: "rolled-back" });
+				throw new Error("credential rollback");
+			}),
+			/credential rollback/,
+		);
 		await store.transaction(async (transaction) => {
 			await transaction.write("install", "final");
 			await assert.rejects(failed.insert({ id: "late-failed", principalId: "owner", digest: "late-failed" }));

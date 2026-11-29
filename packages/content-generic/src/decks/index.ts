@@ -15,11 +15,4 @@ export { playingCards } from "./playing-cards.ts";
 export { wildMagic } from "./wild-magic.ts";
 
 /** Every bundled deck, in a stable order. */
-export const decks: readonly Deck[] = [
-	critFumbles,
-	critHits,
-	monsterTactics,
-	npcSparks,
-	playingCards,
-	wildMagic,
-];
+export const decks: readonly Deck[] = [critFumbles, critHits, monsterTactics, npcSparks, playingCards, wildMagic];

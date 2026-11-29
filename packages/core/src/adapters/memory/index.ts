@@ -79,7 +79,10 @@ export class MemoryTransactionalStorage implements TransactionalStorage {
 			this.#values = new Map(Object.entries(working.snapshot()));
 			return value;
 		});
-		this.#tail = result.then(() => undefined, () => undefined);
+		this.#tail = result.then(
+			() => undefined,
+			() => undefined,
+		);
 		return result;
 	}
 

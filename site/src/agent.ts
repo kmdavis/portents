@@ -160,11 +160,7 @@ export async function stateDigest(session: WebSession): Promise<string | undefin
 	const character = campaign.activeCharacter;
 	if (character) {
 		const sheet = await campaign.readCharacter(character);
-		lines.push(
-			sheet
-				? `Character: ${character} — ${statusDigest(sheet) || "no status recorded"}`
-				: `Character: ${character} — **sheet missing**`,
-		);
+		lines.push(sheet ? `Character: ${character} — ${statusDigest(sheet) || "no status recorded"}` : `Character: ${character} — **sheet missing**`);
 	} else {
 		lines.push("Character: **none yet — build one before play starts**");
 	}

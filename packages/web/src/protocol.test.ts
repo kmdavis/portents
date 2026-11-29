@@ -3,12 +3,7 @@ import { describe, it } from "node:test";
 
 import { createHttpCommandClient } from "./http-client.ts";
 import { createCommandClient, parseCommandResponse, ProtocolCommandError } from "./client.ts";
-import {
-	parseCommandRequest,
-	ProtocolValidationError,
-	PROTOCOL_VERSION,
-	serializeCommandRequest,
-} from "./protocol.ts";
+import { parseCommandRequest, ProtocolValidationError, PROTOCOL_VERSION, serializeCommandRequest } from "./protocol.ts";
 
 describe("typed gameplay protocol", () => {
 	it("accepts and serializes a supported standalone command", () => {
@@ -29,10 +24,7 @@ describe("typed gameplay protocol", () => {
 	});
 
 	it("requires campaign identity and rejects unknown operation fields", () => {
-		assert.throws(
-			() => parseCommandRequest({ version: PROTOCOL_VERSION, command: { type: "campaign.brief" } }),
-			ProtocolValidationError,
-		);
+		assert.throws(() => parseCommandRequest({ version: PROTOCOL_VERSION, command: { type: "campaign.brief" } }), ProtocolValidationError);
 		assert.throws(
 			() => parseCommandRequest({ version: PROTOCOL_VERSION, command: { type: "dice.roll", expression: "1d20", hidden: true } }),
 			ProtocolValidationError,
@@ -55,10 +47,14 @@ describe("typed gameplay protocol", () => {
 			command: { type: "oracle.answer", kind: "reaction", modifier: -2 },
 		};
 		assert.deepEqual(parseCommandRequest(reaction), reaction);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION,
-			command: { type: "oracle.answer", kind: "reaction", modifier: 1.5 },
-		}), ProtocolValidationError);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "oracle.answer", kind: "reaction", modifier: 1.5 },
+				}),
+			ProtocolValidationError,
+		);
 	});
 
 	it("validates identity-bound roll lifecycle and context operations", () => {
@@ -74,39 +70,63 @@ describe("typed gameplay protocol", () => {
 			},
 		};
 		assert.deepEqual(parseCommandRequest(request), request);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION,
-			command: { ...request.command, requestId: "../invalid" },
-		}), ProtocolValidationError);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION,
-			command: { type: "campaign.roll.resolve", campaignId: "outer-id", requestId: "roll_1", expression: "2d20" },
-		}), ProtocolValidationError);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION,
-			command: { type: "campaign.context", campaignId: "outer-id", audience: "unknown" },
-		}), ProtocolValidationError);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { ...request.command, requestId: "../invalid" },
+				}),
+			ProtocolValidationError,
+		);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "campaign.roll.resolve", campaignId: "outer-id", requestId: "roll_1", expression: "2d20" },
+				}),
+			ProtocolValidationError,
+		);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "campaign.context", campaignId: "outer-id", audience: "unknown" },
+				}),
+			ProtocolValidationError,
+		);
 	});
 	it("accepts only roll event kinds for dice and durable player-roll commands", () => {
 		for (const kind of ["roll", "hit", "damage", "skill", "save", "death-save", "initiative"]) {
-			assert.doesNotThrow(() => parseCommandRequest({
-				version: PROTOCOL_VERSION,
-				command: { type: "dice.roll", expression: "1d20", kind },
-			}));
-			assert.doesNotThrow(() => parseCommandRequest({
-				version: PROTOCOL_VERSION,
-				command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
-			}));
+			assert.doesNotThrow(() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "dice.roll", expression: "1d20", kind },
+				}),
+			);
+			assert.doesNotThrow(() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
+				}),
+			);
 		}
 		for (const kind of ["card", "table", "oracle", "map", "shuffle"]) {
-			assert.throws(() => parseCommandRequest({
-				version: PROTOCOL_VERSION,
-				command: { type: "dice.roll", expression: "1d20", kind },
-			}), ProtocolValidationError);
-			assert.throws(() => parseCommandRequest({
-				version: PROTOCOL_VERSION,
-				command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
-			}), ProtocolValidationError);
+			assert.throws(
+				() =>
+					parseCommandRequest({
+						version: PROTOCOL_VERSION,
+						command: { type: "dice.roll", expression: "1d20", kind },
+					}),
+				ProtocolValidationError,
+			);
+			assert.throws(
+				() =>
+					parseCommandRequest({
+						version: PROTOCOL_VERSION,
+						command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
+					}),
+				ProtocolValidationError,
+			);
 		}
 	});
 
@@ -162,7 +182,9 @@ describe("typed gameplay protocol", () => {
 			});
 			await assert.rejects(
 				() => client.execute({ type: "campaign.list" }),
-				(error: unknown) => error instanceof ProtocolCommandError && error.code === "INTERNAL_ERROR" &&
+				(error: unknown) =>
+					error instanceof ProtocolCommandError &&
+					error.code === "INTERNAL_ERROR" &&
 					error.message === `HTTP command failed with status ${status}` &&
 					error.details?.status === status,
 			);
@@ -181,7 +203,9 @@ describe("typed gameplay protocol", () => {
 			});
 			await assert.rejects(
 				() => client.execute({ type: "campaign.list" }),
-				(error: unknown) => error instanceof ProtocolCommandError && error.code === "INTERNAL_ERROR" &&
+				(error: unknown) =>
+					error instanceof ProtocolCommandError &&
+					error.code === "INTERNAL_ERROR" &&
 					error.details?.status === response.status &&
 					error.message === `HTTP command failed with status ${response.status}` &&
 					!error.message.includes("secret") &&
@@ -223,10 +247,7 @@ describe("typed gameplay protocol", () => {
 			version: PROTOCOL_VERSION,
 			result: { type: "empty" },
 		}));
-		await assert.rejects(
-			() => mismatchedClient.execute(request),
-			ProtocolValidationError,
-		);
+		await assert.rejects(() => mismatchedClient.execute(request), ProtocolValidationError);
 		assert.throws(
 			() => parseCommandResponse({ version: PROTOCOL_VERSION, result: { type: "roll", lines: [], totals: [], ledger: [], fabricated: true } }),
 			ProtocolValidationError,
@@ -249,13 +270,30 @@ describe("typed gameplay protocol", () => {
 		for (const rollAction of [
 			{ requestId: "request_1", expression: "1d20", reason: "test", status: "pending", result: { lines: [], totals: [], ledger: [] } },
 			{ requestId: "request_1", expression: "1d20", reason: "test", status: "completed", result: { lines: ["x"], totals: [], ledger: [] } },
-			{ requestId: "../bad", expression: "1d20", reason: "test", status: "acknowledged", result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit", leaked: true }] } },
-			{ requestId: "request_1", expression: "1d20", reason: "test", status: "acknowledged", result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit" }] }, audience: "gm" },
+			{
+				requestId: "../bad",
+				expression: "1d20",
+				reason: "test",
+				status: "acknowledged",
+				result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit", leaked: true }] },
+			},
+			{
+				requestId: "request_1",
+				expression: "1d20",
+				reason: "test",
+				status: "acknowledged",
+				result: { lines: ["x"], totals: [1], ledger: [{ id: "h-1", kind: "hit" }] },
+				audience: "gm",
+			},
 		]) {
-			assert.throws(() => parseCommandResponse({
-				version: PROTOCOL_VERSION,
-				result: { ...context, rollAction },
-			}), ProtocolValidationError);
+			assert.throws(
+				() =>
+					parseCommandResponse({
+						version: PROTOCOL_VERSION,
+						result: { ...context, rollAction },
+					}),
+				ProtocolValidationError,
+			);
 		}
 	});
 	it("reports an unsupported-version response from an older server", async () => {
@@ -290,7 +328,10 @@ describe("typed gameplay protocol", () => {
 		await assert.rejects(() => clientFor({ ...context, scene: { summary: "private" } }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, pendingRoll: { ...context.pendingRoll, kind: 12 } }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, campaign: { ...context.campaign, rolls: 1 } }).execute(command), ProtocolValidationError);
-		await assert.rejects(() => clientFor({ ...context, campaign: { ...context.campaign, activeCharacter: "Hidden" } }).execute(command), ProtocolValidationError);
+		await assert.rejects(
+			() => clientFor({ ...context, campaign: { ...context.campaign, activeCharacter: "Hidden" } }).execute(command),
+			ProtocolValidationError,
+		);
 		assert.deepEqual(await clientFor(context).execute(command), context);
 	});
 	it("rejects inherited command names and malformed domain inputs", () => {
@@ -335,10 +376,14 @@ describe("typed gameplay protocol", () => {
 		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command }).command, command);
 		const result = { type: "map-view", tile: command.tile, actors: command.actors, explored: [0], visible: [7], sightRadius: 2 };
 		assert.deepEqual(parseCommandResponse({ version: PROTOCOL_VERSION, result }), { version: PROTOCOL_VERSION, result });
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION,
-			command: { ...command, actors: [{ ...command.actors[0], kind: "unknown" }] },
-		}), ProtocolValidationError);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { ...command, actors: [{ ...command.actors[0], kind: "unknown" }] },
+				}),
+			ProtocolValidationError,
+		);
 	});
 	it("validates campaign metadata, durable attribution and deck pile operations", () => {
 		const metadata = { type: "campaign.metadata", campaignId: "public-id" };
@@ -346,20 +391,37 @@ describe("typed gameplay protocol", () => {
 		const pile = { type: "deck.pile", campaignId: "public-id", deckId: "ordinary", operation: "recent", count: 3 };
 		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: pile }).command, pile);
 		const attributed = {
-			type: "campaign.roll.request", campaignId: "public-id", requestId: "req_1",
-			expression: "1d20", reason: "attack", kind: "hit", actor: "Alda",
+			type: "campaign.roll.request",
+			campaignId: "public-id",
+			requestId: "req_1",
+			expression: "1d20",
+			reason: "attack",
+			kind: "hit",
+			actor: "Alda",
 		};
 		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: attributed }).command, attributed);
 		const savedMap = {
-			type: "campaign.map.save", campaignId: "public-id", name: "Lower Hall",
+			type: "campaign.map.save",
+			campaignId: "public-id",
+			name: "Lower Hall",
 			map: { ascii: "##", svg: "<svg/>", seed: "seed-1" },
 		};
 		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: savedMap }).command, savedMap);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION, command: { ...savedMap, map: { ...savedMap.map, svg: 1 } },
-		}), ProtocolValidationError);
-		assert.throws(() => parseCommandRequest({
-			version: PROTOCOL_VERSION, command: { ...attributed, kind: "unknown" },
-		}), ProtocolValidationError);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { ...savedMap, map: { ...savedMap.map, svg: 1 } },
+				}),
+			ProtocolValidationError,
+		);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { ...attributed, kind: "unknown" },
+				}),
+			ProtocolValidationError,
+		);
 	});
-	});
+});

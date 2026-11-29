@@ -204,9 +204,7 @@ export function settingsProblems(settings: Partial<Settings>): string[] {
 	// Advisory rather than fatal: an unrecognised prefix is fine with a base URL, and a
 	// visitor may have a key shape we have not seen.
 	if (key && !base && detectProvider(key).id === "custom") {
-		problems.push(
-			"That key does not look like sk-, sk-ant- or shopify-. Add a base URL so the demo knows where to send it.",
-		);
+		problems.push("That key does not look like sk-, sk-ant- or shopify-. Add a base URL so the demo knows where to send it.");
 	}
 
 	return problems;

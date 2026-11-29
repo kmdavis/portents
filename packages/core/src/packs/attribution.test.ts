@@ -58,10 +58,7 @@ describe("checking a provenance block", () => {
 	});
 
 	it("passes a complete CC-BY block", () => {
-		assert.deepEqual(
-			provenanceProblems("table:wild-magic", { source: "SRD 5.2.1", license: "CC-BY-4.0", attribution: adapted }),
-			[],
-		);
+		assert.deepEqual(provenanceProblems("table:wild-magic", { source: "SRD 5.2.1", license: "CC-BY-4.0", attribution: adapted }), []);
 	});
 
 	it("refuses a CC0 claim on work that is not yours", () => {
@@ -79,14 +76,15 @@ describe("checking a provenance block", () => {
 	});
 
 	it("refuses CC-BY with no attribution at all", () => {
-		assert.match(
-			provenanceProblems("t", { source: "SRD", license: "CC-BY-4.0" })[0],
-			/requires an attribution block, and has none/,
-		);
+		assert.match(provenanceProblems("t", { source: "SRD", license: "CC-BY-4.0" })[0], /requires an attribution block, and has none/);
 	});
 
 	it("requires the creator, title and licence URI", () => {
-		for (const [field, value] of [["creator", ""], ["title", ""], ["licenseUrl", ""]] as const) {
+		for (const [field, value] of [
+			["creator", ""],
+			["title", ""],
+			["licenseUrl", ""],
+		] as const) {
 			const problems = provenanceProblems("t", {
 				source: "SRD",
 				license: "CC-BY-4.0",
@@ -129,10 +127,7 @@ describe("checking a provenance block", () => {
 
 	it("catches an attribution block on a licence that imposes none", () => {
 		// Either the licence is wrong or the block implies an obligation nobody has.
-		assert.match(
-			provenanceProblems("t", { source: "original writing", license: "CC0-1.0", attribution: adapted })[0],
-			/imposes no attribution condition/,
-		);
+		assert.match(provenanceProblems("t", { source: "original writing", license: "CC0-1.0", attribution: adapted })[0], /imposes no attribution condition/);
 	});
 
 	it("reports a missing provenance rather than assuming the best", () => {
@@ -177,9 +172,7 @@ describe("rendering a notice", () => {
 	});
 
 	it("says the unlisted content is CC0, so the notice is not read as exhaustive", () => {
-		const notice = renderNotice("@portents/content-dnd", [
-			{ id: "t", provenance: { source: "SRD", license: "CC-BY-4.0", attribution: adapted } },
-		])!;
+		const notice = renderNotice("@portents/content-dnd", [{ id: "t", provenance: { source: "SRD", license: "CC-BY-4.0", attribution: adapted } }])!;
 		assert.match(notice, /Content not listed here is original writing/);
 		assert.match(notice, /generated from the provenance/);
 		assert.ok(notice.endsWith("\n"));
@@ -234,10 +227,7 @@ describe("content nobody may redistribute", () => {
 	});
 
 	it("refuses an attribution block, which would imply a right that does not exist", () => {
-		assert.match(
-			provenanceProblems("t", { ...personal, attribution: adapted })[0],
-			/attribution does not create a right to redistribute/,
-		);
+		assert.match(provenanceProblems("t", { ...personal, attribution: adapted })[0], /attribution does not create a right to redistribute/);
 	});
 
 	it("still has to say where it came from", () => {
@@ -248,7 +238,10 @@ describe("content nobody may redistribute", () => {
 		// An expression like "CC0-1.0 AND UNLICENSED" would imply the CC0 parts could
 		// be extracted and shared, which is the wrong signal on a private package.
 		assert.equal(
-			packageLicenseFor([{ id: "a", provenance: original }, { id: "b", provenance: personal }]),
+			packageLicenseFor([
+				{ id: "a", provenance: original },
+				{ id: "b", provenance: personal },
+			]),
 			"UNLICENSED",
 		);
 	});
@@ -267,12 +260,7 @@ describe("content nobody may redistribute", () => {
 
 	it("is never listed in a NOTICE", () => {
 		// A NOTICE is a document you ship. This content is not shipped.
-		assert.equal(
-			renderNotice("a local-only pack", [
-				{ id: "a", provenance: { ...personal, license: "UNLICENSED" } },
-			]),
-			undefined,
-		);
+		assert.equal(renderNotice("a local-only pack", [{ id: "a", provenance: { ...personal, license: "UNLICENSED" } }]), undefined);
 	});
 
 	it("does not suppress the notice for content that does need one", () => {

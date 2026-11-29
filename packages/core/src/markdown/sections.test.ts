@@ -1,15 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	appendToSectionBody,
-	hasSection,
-	lastSections,
-	removeSection,
-	sectionBody,
-	sectionHeadings,
-	sections,
-	setSectionBody,
-} from "./sections.ts";
+import { appendToSectionBody, hasSection, lastSections, removeSection, sectionBody, sectionHeadings, sections, setSectionBody } from "./sections.ts";
 
 const DOC = `# Brannoc
 
@@ -120,10 +111,7 @@ describe("setting a body", () => {
 
 describe("appending to a body", () => {
 	it("adds to what is there", () => {
-		assert.equal(
-			sectionBody(appendToSectionBody(DOC, "Notes", "Also owes the smith."), "Notes"),
-			"Owes the harbourmaster.\nAlso owes the smith.",
-		);
+		assert.equal(sectionBody(appendToSectionBody(DOC, "Notes", "Also owes the smith."), "Notes"), "Owes the harbourmaster.\nAlso owes the smith.");
 	});
 
 	it("replaces a _TBD_ stub rather than appending below it", () => {

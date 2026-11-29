@@ -130,15 +130,11 @@ export function resolveEdition(system: string, requested?: string): string | und
 
 	const available = editionsFor(system);
 	if (available.length === 0) {
-		throw new SystemError(
-			`System ${JSON.stringify(system)} has no printings, so ${JSON.stringify(wanted)} does not apply`,
-		);
+		throw new SystemError(`System ${JSON.stringify(system)} has no printings, so ${JSON.stringify(wanted)} does not apply`);
 	}
 	const matched = available.find((known) => known.toLowerCase() === wanted.toLowerCase());
 	if (!matched) {
-		const elsewhere = KNOWN_SYSTEMS.find((candidate) =>
-			candidate.editions.some((edition) => edition.toLowerCase() === wanted.toLowerCase()),
-		);
+		const elsewhere = KNOWN_SYSTEMS.find((candidate) => candidate.editions.some((edition) => edition.toLowerCase() === wanted.toLowerCase()));
 		throw new SystemError(
 			elsewhere
 				? `${JSON.stringify(wanted)} is a printing of ${JSON.stringify(elsewhere.id)}, not ${JSON.stringify(system)}. Use one of: ${available.join(", ")}`
@@ -159,9 +155,7 @@ export function resolveSystemLine(line: string, extraEdition?: string): Required
 	const parsed = parseSystem(line);
 	const extra = extraEdition?.trim();
 	if (parsed.edition && extra && parsed.edition.toLowerCase() !== extra.toLowerCase()) {
-		throw new SystemError(
-			`${JSON.stringify(line)} says ${JSON.stringify(parsed.edition)} but the edition given was ${JSON.stringify(extra)}; pick one`,
-		);
+		throw new SystemError(`${JSON.stringify(line)} says ${JSON.stringify(parsed.edition)} but the edition given was ${JSON.stringify(extra)}; pick one`);
 	}
 	const edition = resolveEdition(parsed.system, parsed.edition ?? extra);
 	return edition ? { system: parsed.system, edition } : { system: parsed.system };

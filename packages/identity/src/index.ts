@@ -58,9 +58,7 @@ export class LocalCredentialProvider implements IdentityProvider {
 		if (!credential.startsWith(localCredentialPrefix)) return { type: "unrecognized" };
 		if (!localCredentialPattern.test(credential)) return { type: "rejected" };
 		const record = await this.repository.findByDigest(credentialDigest(credential));
-		return record
-			? { type: "authenticated", principal: { id: record.principalId } }
-			: { type: "rejected" };
+		return record ? { type: "authenticated", principal: { id: record.principalId } } : { type: "rejected" };
 	}
 
 	async revoke(principalId: string, credentialId: string): Promise<boolean> {
@@ -106,9 +104,7 @@ export class FederatedIdentityProvider implements IdentityProvider {
 		const { issuer, subject } = verification.identity;
 		if (!issuer || !subject) return { type: "rejected" };
 		const principalId = await this.directory.findPrincipal(issuer, subject);
-		return principalId
-			? { type: "authenticated", principal: { id: principalId } }
-			: { type: "rejected" };
+		return principalId ? { type: "authenticated", principal: { id: principalId } } : { type: "rejected" };
 	}
 }
 
@@ -156,19 +152,12 @@ export class ResourceUnavailableError extends Error {
 	}
 }
 
-export async function listOwnedCampaignIds(
-	principal: Principal,
-	ownership: CampaignOwnership,
-): Promise<readonly string[]> {
+export async function listOwnedCampaignIds(principal: Principal, ownership: CampaignOwnership): Promise<readonly string[]> {
 	return ownership.listOwnedCampaignIds(principal.id);
 }
 
 /** Use the same outcome for absent and foreign-owned campaigns. */
-export async function requireOwnedCampaign(
-	principal: Principal,
-	campaignId: string,
-	ownership: CampaignOwnership,
-): Promise<string> {
+export async function requireOwnedCampaign(principal: Principal, campaignId: string, ownership: CampaignOwnership): Promise<string> {
 	const owner = await ownership.findCampaignOwner(campaignId);
 	if (owner !== principal.id) throw new ResourceUnavailableError();
 	return campaignId;
@@ -183,11 +172,7 @@ export interface CampaignAssetOwnership extends CampaignOwnership {
  * Return the authorized campaign ID. Callers must keep association and ownership reads
  * consistent with the asset read, using the same transaction or immutable association.
  */
-export async function requireOwnedCampaignAsset(
-	principal: Principal,
-	assetId: string,
-	ownership: CampaignAssetOwnership,
-): Promise<string> {
+export async function requireOwnedCampaignAsset(principal: Principal, assetId: string, ownership: CampaignAssetOwnership): Promise<string> {
 	const campaignId = await ownership.findAssetCampaignId(assetId);
 	if (!campaignId) throw new ResourceUnavailableError();
 	return requireOwnedCampaign(principal, campaignId, ownership);

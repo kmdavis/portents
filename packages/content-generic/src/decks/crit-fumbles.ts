@@ -8,7 +8,8 @@ import type { Deck } from "@portents/core";
 export const critFumbles = {
 	id: "crit-fumbles",
 	name: "Fumble Deck",
-	description: "Optional. Draw on a natural 1 for an attack. Use it on enemies as freely as on the player, or not at all \u2014 fumble decks punish martial characters more than casters, so agree before switching this on.",
+	description:
+		"Optional. Draw on a natural 1 for an attack. Use it on enemies as freely as on the player, or not at all \u2014 fumble decks punish martial characters more than casters, so agree before switching this on.",
 	provenance: {
 		source: "original writing for Portents",
 		license: "CC0-1.0",

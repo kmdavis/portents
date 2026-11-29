@@ -21,16 +21,7 @@ import { renderMarkdown } from "./markdown.ts";
 import { ALWAYS_SHOWN, isHurt, PARTY_STAT_KEYS, statusOf } from "./party.ts";
 import { createThinkingBlock, type ThinkingBlock } from "./thinking.ts";
 import { Transcript } from "./transcript.ts";
-import {
-	clearSettings,
-	defaultModelFor,
-	detectProvider,
-	loadSettings,
-	modelsFor,
-	saveSettings,
-	type Settings,
-	settingsProblems,
-} from "./setup.ts";
+import { clearSettings, defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
 import { portentsTools, type ToolTrace } from "./tools.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -86,9 +77,7 @@ let busy = false;
 /** Repopulate the model list for whatever the key looks like now. */
 function refreshModels(): void {
 	const provider = detectProvider(keyInput.value, baseInput.value);
-	providerHint.textContent = keyInput.value.trim()
-		? `Detected: ${provider.label}`
-		: "Recognised from the prefix.";
+	providerHint.textContent = keyInput.value.trim() ? `Detected: ${provider.label}` : "Recognised from the prefix.";
 
 	const wanted = modelSelect.value;
 	const offered = modelsFor(provider);
@@ -293,10 +282,7 @@ async function askRoll(expression: string, reason: string, dc?: number): Promise
 	}
 
 	const outcome = await rollCommand(expression, { reason, ...(dc === undefined ? {} : { dc }) });
-	view.add(
-		"turn roll",
-		`**Rolled ${expression}** — ${reason}\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`,
-	);
+	view.add("turn roll", `**Rolled ${expression}** — ${reason}\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`);
 	void refreshCard();
 	return outcome.lines.join("\n");
 }
@@ -485,9 +471,7 @@ function openLedger(): void {
 	if (entries.length === 0) {
 		const empty = document.createElement("p");
 		empty.id = "ledger-empty";
-		empty.textContent = campaign
-			? "Nothing rolled yet."
-			: "No campaign is open, so nothing has been recorded.";
+		empty.textContent = campaign ? "Nothing rolled yet." : "No campaign is open, so nothing has been recorded.";
 		body.append(empty);
 	} else {
 		const table = document.createElement("table");
@@ -586,8 +570,7 @@ async function send(text: string, options: { show?: boolean } = {}): Promise<voi
 	// ask_roll has no server-side execute: it has to wait for a human.
 	tools.portents_ask_roll = {
 		...tools.portents_ask_roll,
-		execute: async ({ expression, reason, dc }: { expression: string; reason: string; dc?: number }) =>
-			askRoll(expression, reason, dc),
+		execute: async ({ expression, reason, dc }: { expression: string; reason: string; dc?: number }) => askRoll(expression, reason, dc),
 	} as typeof tools.portents_ask_roll;
 
 	// Draw the map beside the chat whenever one is generated.
@@ -615,7 +598,6 @@ async function send(text: string, options: { show?: boolean } = {}): Promise<voi
 			return result.ascii;
 		},
 	} as typeof tools.portents_map;
-
 
 	try {
 		const produced = await runTurn({
@@ -684,10 +666,7 @@ async function runCommand(text: string): Promise<boolean> {
 		case "roll": {
 			try {
 				const outcome = await rollCommand(command.expression);
-				view.add(
-					"turn roll",
-					`**Rolled ${command.expression}**\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`,
-				);
+				view.add("turn roll", `**Rolled ${command.expression}**\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`);
 				// The GM is told, so it can use the number rather than asking again.
 				history.push({
 					role: "user",
@@ -766,10 +745,7 @@ function showGame(): void {
 		// messages at all is rejected by the API before it reaches a model, which is
 		// exactly what "messages must not be empty" was. Sent but not shown, so the
 		// transcript starts with the GM rather than with an instruction nobody typed.
-		void send(
-			"Begin. Check for saved campaigns first, then greet me and either resume one or run session zero.",
-			{ show: false },
-		);
+		void send("Begin. Check for saved campaigns first, then greet me and either resume one or run session zero.", { show: false });
 	}
 }
 

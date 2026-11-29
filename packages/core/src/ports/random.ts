@@ -124,7 +124,7 @@ export function defaultRandomSource(): RandomSource {
 	return cached;
 }
 
-/** Hash a string seed to a 32-bit integer (xmur3). */function hashSeed(seed: string): number {
+/** Hash a string seed to a 32-bit integer (xmur3). */ function hashSeed(seed: string): number {
 	let h = 1779033703 ^ seed.length;
 	for (let i = 0; i < seed.length; i++) {
 		h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);

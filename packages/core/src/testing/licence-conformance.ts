@@ -31,14 +31,7 @@
  * ```
  */
 
-import {
-	type AttributedItem,
-	isDistributable,
-	type ContentLicense,
-	packageLicenseFor,
-	provenanceProblems,
-	renderNotice,
-} from "../packs/attribution.ts";
+import { type AttributedItem, isDistributable, type ContentLicense, packageLicenseFor, provenanceProblems, renderNotice } from "../packs/attribution.ts";
 import type { ContentPack } from "../packs/registry.ts";
 
 export interface LicenceConformanceOptions {
@@ -129,9 +122,7 @@ export function licenceConformanceCases(options: LicenceConformanceOptions): Lic
 					.filter((item) => item.provenance?.license && !allowed.has(item.provenance.license))
 					.map((item) => `${item.id} (${item.provenance!.license})`);
 				if (offenders.length > 0) {
-					fail(
-						`licences outside this package's policy [${options.allow.join(", ")}]: ${offenders.join(", ")}`,
-					);
+					fail(`licences outside this package's policy [${options.allow.join(", ")}]: ${offenders.join(", ")}`);
 				}
 			},
 		},
@@ -154,10 +145,7 @@ export function licenceConformanceCases(options: LicenceConformanceOptions): Lic
 				// is the one field every scanner reads.
 				const expected = packageLicenseFor(items);
 				if (options.declaredLicense !== expected) {
-					fail(
-						`the package declares ${JSON.stringify(options.declaredLicense)} but its content is ` +
-							`${JSON.stringify(expected)}`,
-					);
+					fail(`the package declares ${JSON.stringify(options.declaredLicense)} but its content is ` + `${JSON.stringify(expected)}`);
 				}
 			},
 		});
@@ -167,9 +155,7 @@ export function licenceConformanceCases(options: LicenceConformanceOptions): Lic
 		cases.push({
 			name: "is private if it holds anything non-distributable",
 			run: () => {
-				const offenders = items
-					.filter((item) => item.provenance?.license && !isDistributable(item.provenance.license))
-					.map((item) => item.id);
+				const offenders = items.filter((item) => item.provenance?.license && !isDistributable(item.provenance.license)).map((item) => item.id);
 				if (offenders.length > 0 && options.publishable) {
 					fail(
 						`this package holds content nobody may redistribute (${offenders.join(", ")}) but is ` +

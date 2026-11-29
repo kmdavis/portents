@@ -68,13 +68,16 @@ function archiveVersionsForRegistry(registry: ContentRegistry): readonly { reado
 	if (typeof registry.packs !== "function") {
 		throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
 	}
-	return registry.packs().map((pack, index) => {
-		const contentVersion = contentPackVersion(pack);
-		const orderedVersion = createHash("sha256")
-			.update(JSON.stringify([index, contentVersion.version]), "utf8")
-			.digest("hex");
-		return { id: contentVersion.id, version: `sha256:${orderedVersion}` };
-	}).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+	return registry
+		.packs()
+		.map((pack, index) => {
+			const contentVersion = contentPackVersion(pack);
+			const orderedVersion = createHash("sha256")
+				.update(JSON.stringify([index, contentVersion.version]), "utf8")
+				.digest("hex");
+			return { id: contentVersion.id, version: `sha256:${orderedVersion}` };
+		})
+		.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly { readonly id: string; readonly version: string }[] {
 	if (typeof registry.packs !== "function") throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
@@ -82,7 +85,7 @@ function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly {
 	const installedIds = packs.map(({ id }) => id).sort();
 	const defaultIds = commonContent.map(({ id }) => id).sort();
 	if (installedIds.length !== defaultIds.length || installedIds.some((id, index) => id !== defaultIds[index])) return [];
-	return packs.map(contentPackVersion).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+	return packs.map(contentPackVersion).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
 export interface ServerCommandOutcome {
@@ -115,11 +118,13 @@ function fingerprint(request: CommandRequest): string {
 		if (typeof value !== "object" || value === null) return value;
 		return Object.fromEntries(
 			Object.entries(value)
-				.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
 				.map(([key, child]) => [key, canonical(child)]),
 		);
 	};
-	return createHash("sha256").update(JSON.stringify({ version: request.version, command: canonical(request.command) })).digest("hex");
+	return createHash("sha256")
+		.update(JSON.stringify({ version: request.version, command: canonical(request.command) }))
+		.digest("hex");
 }
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -290,9 +295,17 @@ function parseCreateReplay(value: string, expectedFingerprint: string, key: stri
 	} catch {
 		throw new StorageError("Campaign creation replay record is corrupt", assertValidKey("server/create-replays"));
 	}
-	if (typeof replay !== "object" || replay === null || !("version" in replay) || replay.version !== 1 ||
-		!("fingerprint" in replay) || typeof replay.fingerprint !== "string" ||
-		!("campaignId" in replay) || typeof replay.campaignId !== "string" || !("result" in replay)) {
+	if (
+		typeof replay !== "object" ||
+		replay === null ||
+		!("version" in replay) ||
+		replay.version !== 1 ||
+		!("fingerprint" in replay) ||
+		typeof replay.fingerprint !== "string" ||
+		!("campaignId" in replay) ||
+		typeof replay.campaignId !== "string" ||
+		!("result" in replay)
+	) {
 		throw new StorageError("Campaign creation replay record is corrupt", assertValidKey("server/create-replays"));
 	}
 	if (replay.fingerprint !== expectedFingerprint) throw new IdempotencyConflictError(key);
@@ -305,7 +318,12 @@ function parseCreateReplay(value: string, expectedFingerprint: string, key: stri
 	}
 }
 
-async function createCampaign(storage: SqliteStorage, principal: Principal, request: CommandRequest, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
+async function createCampaign(
+	storage: SqliteStorage,
+	principal: Principal,
+	request: CommandRequest,
+	registry?: ContentRegistry,
+): Promise<ServerCommandOutcome> {
 	validateMetadata(request, "create");
 	const key = requireIdempotencyKey(request);
 	const replayKey = assertValidKey(`server/create-replays/${requireOpaqueSegment(principal.id, "Principal ID")}/${key}`);
@@ -401,7 +419,12 @@ async function executeCampaignMutation(
 	return { result: receipt.result as CommandResult, revision: receipt.revision };
 }
 
-async function executeAuthenticatedCommand(storage: SqliteStorage, principal: Principal, request: CommandRequest, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
+async function executeAuthenticatedCommand(
+	storage: SqliteStorage,
+	principal: Principal,
+	request: CommandRequest,
+	registry?: ContentRegistry,
+): Promise<ServerCommandOutcome> {
 	const command = request.command;
 	if (command.type === "campaign.create") return createCampaign(storage, principal, request, registry);
 	if (command.type === "campaign.list") {
@@ -425,11 +448,18 @@ function protocolFailure(error: unknown): { readonly error: ProtocolError; reado
 	if (error instanceof IdempotencyConflictError) return { error: { code: "IDEMPOTENCY_CONFLICT", message: error.message }, status: 409 };
 	if (error instanceof SyntaxError) return { error: { code: "INVALID_INPUT", message: "Request body must be valid JSON" }, status: 400 };
 	const protocolError = normalizeProtocolError(error);
-	const status = protocolError.code === "UNAUTHENTICATED" ? 401
-		: protocolError.code === "UNAUTHORIZED" ? 403
-			: protocolError.code === "NOT_FOUND" ? 404
-				: protocolError.code === "STALE_REVISION" || protocolError.code === "IDEMPOTENCY_CONFLICT" ? 409
-					: protocolError.code === "STORAGE_FAILURE" || protocolError.code === "INTERNAL_ERROR" ? 500 : 400;
+	const status =
+		protocolError.code === "UNAUTHENTICATED"
+			? 401
+			: protocolError.code === "UNAUTHORIZED"
+				? 403
+				: protocolError.code === "NOT_FOUND"
+					? 404
+					: protocolError.code === "STALE_REVISION" || protocolError.code === "IDEMPOTENCY_CONFLICT"
+						? 409
+						: protocolError.code === "STORAGE_FAILURE" || protocolError.code === "INTERNAL_ERROR"
+							? 500
+							: 400;
 	return {
 		error: {
 			code: protocolError.code,
@@ -452,9 +482,11 @@ function requireCompatibleArchivePacks(
 	packVersions: readonly { readonly id: string; readonly version: string }[],
 	legacyPackVersions: readonly { readonly id: string; readonly version: string }[],
 ): void {
-	const currentMatches = archive.packVersions.length === packVersions.length &&
+	const currentMatches =
+		archive.packVersions.length === packVersions.length &&
 		archive.packVersions.every((required, index) => required.id === packVersions[index]?.id && required.version === packVersions[index]?.version);
-	const legacyMatches = archive.packVersions.length === legacyPackVersions.length &&
+	const legacyMatches =
+		archive.packVersions.length === legacyPackVersions.length &&
 		archive.packVersions.every((required, index) => required.id === legacyPackVersions[index]?.id && required.version === legacyPackVersions[index]?.version);
 	if (!currentMatches && !legacyMatches) throw new ProtocolValidationError("Campaign archive requires unavailable or incompatible content packs");
 }
@@ -466,10 +498,16 @@ function parseArchiveImportReplay(value: string): { readonly version: 1; readonl
 	} catch {
 		throw new StorageError("Campaign archive import replay is corrupt", assertValidKey("server/archive-imports"));
 	}
-	if (typeof replay !== "object" || replay === null ||
-		!("version" in replay) || replay.version !== 1 ||
-		!("fingerprint" in replay) || typeof replay.fingerprint !== "string" ||
-		!("campaignId" in replay) || typeof replay.campaignId !== "string") {
+	if (
+		typeof replay !== "object" ||
+		replay === null ||
+		!("version" in replay) ||
+		replay.version !== 1 ||
+		!("fingerprint" in replay) ||
+		typeof replay.fingerprint !== "string" ||
+		!("campaignId" in replay) ||
+		typeof replay.campaignId !== "string"
+	) {
 		throw new StorageError("Campaign archive import replay is corrupt", assertValidKey("server/archive-imports"));
 	}
 	return {
@@ -494,28 +532,40 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 		const overview = parseDocument(overviewText);
 		const session = serverSession(storage, registry);
 		const campaign = await session.loadCampaign(slug);
-		if (typeof overview.data.name !== "string" || !overview.data.name.trim() ||
-			overview.data.slug !== slug || typeof overview.data.system !== "string" || !overview.data.system.trim()) {
+		if (
+			typeof overview.data.name !== "string" ||
+			!overview.data.name.trim() ||
+			overview.data.slug !== slug ||
+			typeof overview.data.system !== "string" ||
+			!overview.data.system.trim()
+		) {
 			invalidCampaignArchiveData();
 		}
 		const counters = overview.data.counters;
-		if (!archiveRecord(counters) ||
+		if (
+			!archiveRecord(counters) ||
 			!["sessions", "rolls", "draws"].every((key) => {
 				const value = counters[key];
 				return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-			})) invalidCampaignArchiveData();
+			})
+		)
+			invalidCampaignArchiveData();
 		const pending = overview.data.pendingRoll;
 		if (pending !== undefined) {
 			if (!archiveRecord(pending)) invalidCampaignArchiveData();
 			const fields = Object.keys(pending);
-			if (fields.length > 0 && (
-				typeof pending.expression !== "string" || !pending.expression.trim() ||
-				typeof pending.reason !== "string" ||
-				typeof pending.requestedAt !== "string" || Number.isNaN(Date.parse(pending.requestedAt)) ||
-				(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
-				(pending.kind !== undefined && (typeof pending.kind !== "string" || !isRollEventKind(pending.kind))) ||
-				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
-			)) invalidCampaignArchiveData();
+			if (
+				fields.length > 0 &&
+				(typeof pending.expression !== "string" ||
+					!pending.expression.trim() ||
+					typeof pending.reason !== "string" ||
+					typeof pending.requestedAt !== "string" ||
+					Number.isNaN(Date.parse(pending.requestedAt)) ||
+					(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
+					(pending.kind !== undefined && (typeof pending.kind !== "string" || !isRollEventKind(pending.kind))) ||
+					(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc))))
+			)
+				invalidCampaignArchiveData();
 			if (fields.length > 0) {
 				try {
 					const repeated = splitRepeat(pending.expression as string);
@@ -547,16 +597,29 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 				}
 			}
 			if (action.status === "pending") {
-				if (pendingActionId !== undefined || typeof pendingId !== "string" || pendingId !== actionId ||
-					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
-					action.dc !== pendingRecord?.dc || action.kind !== pendingRecord?.kind ||
-					action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
+				if (
+					pendingActionId !== undefined ||
+					typeof pendingId !== "string" ||
+					pendingId !== actionId ||
+					action.expression !== pendingRecord?.expression ||
+					action.reason !== pendingRecord?.reason ||
+					action.dc !== pendingRecord?.dc ||
+					action.kind !== pendingRecord?.kind ||
+					action.actor !== pendingRecord?.actor
+				)
+					invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
 			if ((action.status === "completed" || action.status === "acknowledged") && pendingId === actionId) {
-				if (pendingActionId !== undefined || action.expression !== pendingRecord?.expression ||
-					action.reason !== pendingRecord?.reason || action.dc !== pendingRecord?.dc ||
-					action.kind !== pendingRecord?.kind || action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
+				if (
+					pendingActionId !== undefined ||
+					action.expression !== pendingRecord?.expression ||
+					action.reason !== pendingRecord?.reason ||
+					action.dc !== pendingRecord?.dc ||
+					action.kind !== pendingRecord?.kind ||
+					action.actor !== pendingRecord?.actor
+				)
+					invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
 			if (action.status === "completed" || action.status === "acknowledged") {
@@ -575,11 +638,19 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 					const total = action.result!.totals[index]!;
 					const line = action.result!.lines[index]!;
 					const expectedOutcome = action.dc === undefined ? undefined : total >= action.dc ? "success" : "failure";
-					if (!entry || referencedLedgerIds.has(reference.id) || reference.kind !== (action.kind ?? "roll") ||
-						entry.kind !== reference.kind || entry.total !== total ||
-						entry.request !== repeated.expression || (entry.reason ?? "") !== action.reason ||
-						(entry.actor ?? "") !== (action.actor ?? "") || entry.dc !== action.dc || entry.outcome !== expectedOutcome ||
-						line !== `${entry.id}  ${entry.result}${expectedOutcome === undefined ? "" : ` — ${expectedOutcome}`}`) {
+					if (
+						!entry ||
+						referencedLedgerIds.has(reference.id) ||
+						reference.kind !== (action.kind ?? "roll") ||
+						entry.kind !== reference.kind ||
+						entry.total !== total ||
+						entry.request !== repeated.expression ||
+						(entry.reason ?? "") !== action.reason ||
+						(entry.actor ?? "") !== (action.actor ?? "") ||
+						entry.dc !== action.dc ||
+						entry.outcome !== expectedOutcome ||
+						line !== `${entry.id}  ${entry.result}${expectedOutcome === undefined ? "" : ` — ${expectedOutcome}`}`
+					) {
 						invalidCampaignArchiveData();
 					}
 					referencedLedgerIds.add(reference.id);
@@ -595,14 +666,19 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 
 		for (const name of await campaign.listCharacters()) {
 			const sheet = await campaign.readCharacter(name);
-			if (!sheet || typeof sheet.data.name !== "string" || campaign.keys.character(sheet.data.name) !== campaign.keys.character(name) ||
-				sheetProblems(sheet).length > 0) invalidCampaignArchiveData();
+			if (
+				!sheet ||
+				typeof sheet.data.name !== "string" ||
+				campaign.keys.character(sheet.data.name) !== campaign.keys.character(name) ||
+				sheetProblems(sheet).length > 0
+			)
+				invalidCampaignArchiveData();
 		}
 		if (campaign.activeCharacter && !(await campaign.readCharacter(campaign.activeCharacter))) invalidCampaignArchiveData();
 		for (const record of await campaign.listResources()) {
 			const kind = record.path.split("/")[0];
-			if (record.resource.kind !== kind || record.resource.settingId !== undefined ||
-				!record.resource.id.startsWith(`campaign/${slug}/`)) invalidCampaignArchiveData();
+			if (record.resource.kind !== kind || record.resource.settingId !== undefined || !record.resource.id.startsWith(`campaign/${slug}/`))
+				invalidCampaignArchiveData();
 		}
 
 		const pilesText = await storage.read(campaign.keys.piles);
@@ -610,16 +686,24 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 			const piles: unknown = JSON.parse(pilesText);
 			if (!archiveRecord(piles)) invalidCampaignArchiveData();
 			for (const [deckId, value] of Object.entries(piles)) {
-				if (!archiveRecord(value) || !Array.isArray(value.draw) || !Array.isArray(value.discard) ||
-					(value.shuffledAt !== undefined && typeof value.shuffledAt !== "string")) invalidCampaignArchiveData();
+				if (
+					!archiveRecord(value) ||
+					!Array.isArray(value.draw) ||
+					!Array.isArray(value.discard) ||
+					(value.shuffledAt !== undefined && typeof value.shuffledAt !== "string")
+				)
+					invalidCampaignArchiveData();
 				const deck = session.registry.deck(deckId);
 				if (!deck) invalidCampaignArchiveData();
 				const pile = value as unknown as Pile;
 				const size = deckSize(deck);
 				const indices = [...pile.draw, ...pile.discard];
-				if (!pileMatchesDeck(deck, pile) || indices.some((index) =>
-					!Number.isSafeInteger(index) || index < 0 || index >= size) ||
-					new Set(indices).size !== size) invalidCampaignArchiveData();
+				if (
+					!pileMatchesDeck(deck, pile) ||
+					indices.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= size) ||
+					new Set(indices).size !== size
+				)
+					invalidCampaignArchiveData();
 			}
 		}
 	} catch (error) {
@@ -642,7 +726,7 @@ async function importArchiveForPrincipal(
 		if (stored !== undefined) {
 			const replay = parseArchiveImportReplay(stored);
 			if (replay.fingerprint !== archive.sha256) throw new IdempotencyConflictError(idempotencyKey);
-			if (await transaction.read(campaignMetadata(replay.campaignId, "owner")) !== principalId) {
+			if ((await transaction.read(campaignMetadata(replay.campaignId, "owner"))) !== principalId) {
 				throw new ResourceUnavailableError();
 			}
 			return { campaignId: replay.campaignId, replayed: true };
@@ -650,10 +734,12 @@ async function importArchiveForPrincipal(
 
 		const campaignId = randomUUID();
 		const root = campaignRoot(campaignId);
-		if (await transaction.exists(campaignMetadata(campaignId, "owner")) ||
-			await transaction.exists(campaignMetadata(campaignId, "slug")) ||
+		if (
+			(await transaction.exists(campaignMetadata(campaignId, "owner"))) ||
+			(await transaction.exists(campaignMetadata(campaignId, "slug"))) ||
 			(await transaction.list(`${root}/`)).length > 0 ||
-			await readCampaignRevision(transaction, root) !== 0) {
+			(await readCampaignRevision(transaction, root)) !== 0
+		) {
 			throw new StorageError("Campaign archive identity collision", root);
 		}
 
@@ -662,11 +748,14 @@ async function importArchiveForPrincipal(
 		await transaction.write(campaignMetadata(campaignId, "owner"), principalId);
 		await transaction.write(campaignMetadata(campaignId, "slug"), archive.campaignSlug);
 		await transaction.write(assertValidKey(`${ownerIndexPrefix(principalId)}${campaignId}`), "1");
-		await transaction.write(replayKey, JSON.stringify({
-			version: 1,
-			fingerprint: archive.sha256,
-			campaignId,
-		}));
+		await transaction.write(
+			replayKey,
+			JSON.stringify({
+				version: 1,
+				fingerprint: archive.sha256,
+				campaignId,
+			}),
+		);
 		return { campaignId, replayed: false };
 	});
 }
@@ -687,10 +776,13 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 		try {
 			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			if (admittedRequests >= maxAdmittedRequests) {
-				return context.json({
-					version: PROTOCOL_VERSION,
-					error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-				} satisfies CommandResponse, 503);
+				return context.json(
+					{
+						version: PROTOCOL_VERSION,
+						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
+					} satisfies CommandResponse,
+					503,
+				);
 			}
 			admittedRequests++;
 			admitted = true;
@@ -699,10 +791,17 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const request = parseCommandRequest(await readRequestBody(context.req.raw));
 			enforceCommandBounds(request);
 			const outcome = await executeAuthenticatedCommand(storage, principal, request, registry);
-			return context.json({ version: PROTOCOL_VERSION, result: outcome.result, ...(outcome.revision === undefined ? {} : { revision: outcome.revision }) } satisfies CommandResponse);
+			return context.json({
+				version: PROTOCOL_VERSION,
+				result: outcome.result,
+				...(outcome.revision === undefined ? {} : { revision: outcome.revision }),
+			} satisfies CommandResponse);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError) {
-				return context.json({ version: PROTOCOL_VERSION, error: { code: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${MAX_REQUEST_BYTES} bytes` } }, 413);
+				return context.json(
+					{ version: PROTOCOL_VERSION, error: { code: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${MAX_REQUEST_BYTES} bytes` } },
+					413,
+				);
 			}
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
@@ -715,10 +814,13 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 		try {
 			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			if (admittedRequests >= maxAdmittedRequests || admittedArchiveTransfers >= maxAdmittedArchiveTransfers) {
-				return context.json({
-					version: PROTOCOL_VERSION,
-					error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-				} satisfies CommandResponse, 503);
+				return context.json(
+					{
+						version: PROTOCOL_VERSION,
+						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
+					} satisfies CommandResponse,
+					503,
+				);
 			}
 			admittedRequests++;
 			admittedArchiveTransfers++;
@@ -748,10 +850,13 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 		try {
 			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			if (admittedRequests >= maxAdmittedRequests || admittedArchiveTransfers >= maxAdmittedArchiveTransfers) {
-				return context.json({
-					version: PROTOCOL_VERSION,
-					error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-				} satisfies CommandResponse, 503);
+				return context.json(
+					{
+						version: PROTOCOL_VERSION,
+						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
+					} satisfies CommandResponse,
+					503,
+				);
 			}
 			admittedRequests++;
 			admittedArchiveTransfers++;
@@ -771,12 +876,9 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			}
 			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
 			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry);
-			return context.json(
-				{ campaignId: imported.campaignId, slug: archive.campaignSlug },
-				imported.replayed ? 200 : 201,
-			);
+			return context.json({ campaignId: imported.campaignId, slug: archive.campaignSlug }, imported.replayed ? 200 : 201);
 		} catch (error) {
-			if (error instanceof PayloadTooLargeError || error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE") {
+			if (error instanceof PayloadTooLargeError || (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE")) {
 				return context.json({ version: PROTOCOL_VERSION, error: { code: "PAYLOAD_TOO_LARGE", message: "Campaign archive exceeds the 64 MiB limit" } }, 413);
 			}
 			const failure = protocolFailure(error);

@@ -13,7 +13,6 @@ import {
 	forgetAll,
 	moveActor,
 	removeActor,
-	revealAll,
 	revealArea,
 	revealTile,
 	visibleActors,
@@ -165,7 +164,12 @@ describe("visibleActors", () => {
 
 	it("shows a creature once it is in sight", () => {
 		const view = withActors(createView(twoRooms), [pc, { ...foe, x: 3, y: 2 }]);
-		assert.deepEqual(visibleActors(view).map((actor) => actor.id).sort(), ["brannoc", "goblin"]);
+		assert.deepEqual(
+			visibleActors(view)
+				.map((actor) => actor.id)
+				.sort(),
+			["brannoc", "goblin"],
+		);
 	});
 
 	it("always includes the party, wherever they are", () => {
@@ -175,11 +179,17 @@ describe("visibleActors", () => {
 
 	it("does not remember a creature in an explored room", () => {
 		// Terrain is remembered; creatures are not, because they move.
-		let view = withActors(createView(twoRooms), [{ ...pc, x: 6, y: 2 }, { ...foe, x: 7, y: 1 }]);
+		let view = withActors(createView(twoRooms), [
+			{ ...pc, x: 6, y: 2 },
+			{ ...foe, x: 7, y: 1 },
+		]);
 		assert.equal(visibleActors(view).length, 2);
 		view = moveActor(view, "brannoc", { x: 2, y: 2 });
 		assert.equal(cellState(view, 7, 1), "explored");
-		assert.deepEqual(visibleActors(view).map((a) => a.id), ["brannoc"]);
+		assert.deepEqual(
+			visibleActors(view).map((a) => a.id),
+			["brannoc"],
+		);
 	});
 });
 

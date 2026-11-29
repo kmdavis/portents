@@ -1,17 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	analyze,
-	chanceOf,
-	diceSummary,
-	formatRoll,
-	MAX_REPEATS,
-	parse,
-	percentileOf,
-	roll,
-	rollExpression,
-	splitRepeat,
-} from "./index.ts";
+import { analyze, chanceOf, diceSummary, formatRoll, MAX_REPEATS, parse, percentileOf, roll, rollExpression, splitRepeat } from "./index.ts";
 import { seededRandomSource } from "../ports/random.ts";
 
 /** Roller that returns a fixed queue of faces, then cycles. */
@@ -179,7 +168,10 @@ describe("roll", () => {
 	it("uses every face of a d6 across many rolls", () => {
 		const seen = new Set<number>();
 		for (let i = 0; i < 400; i++) seen.add(roll("1d6").total);
-		assert.deepEqual([...seen].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
+		assert.deepEqual(
+			[...seen].sort((a, b) => a - b),
+			[1, 2, 3, 4, 5, 6],
+		);
 	});
 });
 
@@ -231,9 +223,7 @@ describe("splitRepeat", () => {
 		for (const total of totals) assert.ok(total >= 3 && total <= 18, `4d6kh3 gave ${total}`);
 		// Six identical totals is possible but vanishingly unlikely; a shared result
 		// would mean the expression was rolled once and copied.
-		const attempts = Array.from({ length: 20 }, () =>
-			Array.from({ length: 6 }, () => roll(expression).total),
-		);
+		const attempts = Array.from({ length: 20 }, () => Array.from({ length: 6 }, () => roll(expression).total));
 		assert.ok(
 			attempts.some((set) => new Set(set).size > 1),
 			"repeated rolls are not independent",
@@ -253,7 +243,7 @@ describe("formatting", () => {
 	});
 
 	it("includes the label", () => {
-		const result = rollExpression(parse("1d20+5 # stealth"), { rng: fixedRng([9] ) });
+		const result = rollExpression(parse("1d20+5 # stealth"), { rng: fixedRng([9]) });
 		assert.equal(formatRoll(result), "1d20+5 # stealth (stealth): [9] + 5 = **14**");
 	});
 

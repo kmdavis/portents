@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-	createRoom,
-	createSoloRoom,
-	RoomCommandError,
-	RoomCoordinator,
-	type RoomCommandResult,
-} from "./coordinator.ts";
+import { createRoom, createSoloRoom, RoomCommandError, RoomCoordinator, type RoomCommandResult } from "./coordinator.ts";
 import type { ResponseWindow, RoomState } from "./contracts.ts";
 
 const alice = { id: "alice", displayName: "Alice", roles: ["host", "player"] as const };
@@ -60,9 +54,7 @@ function submit(
 		expectedRevision: coordinator.state.revision,
 		actorParticipantId: participantId,
 		windowId: coordinator.state.responseWindow!.id,
-		response: body === undefined
-			? { participantId, kind: "pass" }
-			: { participantId, kind: "response", body },
+		response: body === undefined ? { participantId, kind: "pass" } : { participantId, kind: "response", body },
 	});
 }
 
@@ -82,13 +74,14 @@ describe("opening response windows", () => {
 	it("does not let a player open one", () => {
 		const coordinator = new RoomCoordinator(initial());
 		assertCode(
-			() => coordinator.dispatch({
-				type: "open-window",
-				commandId: "open-ben",
-				expectedRevision: 0,
-				actorParticipantId: "ben",
-				window: responseWindow(),
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "open-window",
+					commandId: "open-ben",
+					expectedRevision: 0,
+					actorParticipantId: "ben",
+					window: responseWindow(),
+				}),
 			"UNAUTHORIZED",
 		);
 	});
@@ -97,13 +90,14 @@ describe("opening response windows", () => {
 		const coordinator = new RoomCoordinator(initial());
 		open(coordinator);
 		assertCode(
-			() => coordinator.dispatch({
-				type: "open-window",
-				commandId: "open-2",
-				expectedRevision: 1,
-				actorParticipantId: "alice",
-				window: responseWindow({ id: "round-2", request: { id: "intent-2", prompt: "Again?" } }),
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "open-window",
+					commandId: "open-2",
+					expectedRevision: 1,
+					actorParticipantId: "alice",
+					window: responseWindow({ id: "round-2", request: { id: "intent-2", prompt: "Again?" } }),
+				}),
 			"WINDOW_CLOSED",
 		);
 	});
@@ -167,9 +161,12 @@ describe("collecting responses", () => {
 
 	it("enforces character control on addressed requests", () => {
 		const coordinator = new RoomCoordinator(initial());
-		open(coordinator, responseWindow({
-			request: { id: "ossiran-check", prompt: "What does Ossiran do?", characterIds: [ossiran] },
-		}));
+		open(
+			coordinator,
+			responseWindow({
+				request: { id: "ossiran-check", prompt: "What does Ossiran do?", characterIds: [ossiran] },
+			}),
+		);
 		assertCode(() => submit(coordinator, "ben", "I move Ossiran."), "UNAUTHORIZED");
 	});
 
@@ -178,14 +175,15 @@ describe("collecting responses", () => {
 		open(coordinator, responseWindow({ requiredParticipantIds: ["alice"] }));
 		assertCode(() => submit(coordinator, "ben", "Not asked."), "UNAUTHORIZED");
 		assertCode(
-			() => coordinator.dispatch({
-				type: "submit",
-				commandId: "spoof",
-				expectedRevision: coordinator.state.revision,
-				actorParticipantId: "alice",
-				windowId: "round-1",
-				response: { participantId: "ben", kind: "pass" },
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "submit",
+					commandId: "spoof",
+					expectedRevision: coordinator.state.revision,
+					actorParticipantId: "alice",
+					windowId: "round-1",
+					response: { participantId: "ben", kind: "pass" },
+				}),
 			"UNAUTHORIZED",
 		);
 	});
@@ -210,13 +208,14 @@ describe("host advance", () => {
 		const coordinator = new RoomCoordinator(initial());
 		open(coordinator);
 		assertCode(
-			() => coordinator.dispatch({
-				type: "advance",
-				commandId: "advance-ben",
-				expectedRevision: 1,
-				actorParticipantId: "ben",
-				windowId: "round-1",
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "advance",
+					commandId: "advance-ben",
+					expectedRevision: 1,
+					actorParticipantId: "ben",
+					windowId: "round-1",
+				}),
 			"UNAUTHORIZED",
 		);
 	});
@@ -227,14 +226,15 @@ describe("model turn claim", () => {
 		const coordinator = new RoomCoordinator(initial());
 		open(coordinator);
 		assertCode(
-			() => coordinator.dispatch({
-				type: "claim-model-turn",
-				commandId: "claim-early",
-				expectedRevision: 1,
-				actorParticipantId: "alice",
-				windowId: "round-1",
-				claimId: "model-1",
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "claim-model-turn",
+					commandId: "claim-early",
+					expectedRevision: 1,
+					actorParticipantId: "alice",
+					windowId: "round-1",
+					claimId: "model-1",
+				}),
 			"WINDOW_NOT_READY",
 		);
 	});
@@ -291,25 +291,27 @@ describe("model turn claim", () => {
 		assertCode(() => submit(coordinator, "alice", "Too late.", "late-response"), "WINDOW_CLOSED");
 
 		assertCode(
-			() => coordinator.dispatch({
-				type: "claim-model-turn",
-				commandId: "claim-2",
-				expectedRevision: 4,
-				actorParticipantId: "alice",
-				windowId: "round-1",
-				claimId: "model-2",
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "claim-model-turn",
+					commandId: "claim-2",
+					expectedRevision: 4,
+					actorParticipantId: "alice",
+					windowId: "round-1",
+					claimId: "model-2",
+				}),
 			"MODEL_TURN_CLAIMED",
 		);
 		assertCode(
-			() => coordinator.dispatch({
-				type: "resolve-model-turn",
-				commandId: "resolve-wrong",
-				expectedRevision: 4,
-				actorParticipantId: "alice",
-				windowId: "round-1",
-				claimId: "wrong",
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "resolve-model-turn",
+					commandId: "resolve-wrong",
+					expectedRevision: 4,
+					actorParticipantId: "alice",
+					windowId: "round-1",
+					claimId: "wrong",
+				}),
 			"WRONG_CLAIM",
 		);
 		const resolved = coordinator.dispatch({
@@ -330,13 +332,14 @@ describe("revision and retry safety", () => {
 		const coordinator = new RoomCoordinator(initial());
 		open(coordinator);
 		assertCode(
-			() => coordinator.dispatch({
-				type: "advance",
-				commandId: "stale",
-				expectedRevision: 0,
-				actorParticipantId: "alice",
-				windowId: "round-1",
-			}),
+			() =>
+				coordinator.dispatch({
+					type: "advance",
+					commandId: "stale",
+					expectedRevision: 0,
+					actorParticipantId: "alice",
+					windowId: "round-1",
+				}),
 			"STALE_REVISION",
 		);
 	});
@@ -369,10 +372,7 @@ describe("revision and retry safety", () => {
 			window: responseWindow(),
 		};
 		coordinator.dispatch(command);
-		assertCode(
-			() => coordinator.dispatch({ ...command, window: responseWindow({ id: "different" }) }),
-			"INVALID_COMMAND",
-		);
+		assertCode(() => coordinator.dispatch({ ...command, window: responseWindow({ id: "different" }) }), "INVALID_COMMAND");
 	});
 
 	it("does not expose mutable internal state or replay events", () => {
@@ -402,10 +402,13 @@ describe("revision and retry safety", () => {
 			characterIds: ["campaign/solo/character/ossiran"],
 		});
 		const coordinator = new RoomCoordinator(solo);
-		open(coordinator, responseWindow({
-			requiredParticipantIds: ["alice"],
-			request: { id: "solo-intent", prompt: "What do you do?", characterIds: ["campaign/solo/character/ossiran"] },
-		}));
+		open(
+			coordinator,
+			responseWindow({
+				requiredParticipantIds: ["alice"],
+				request: { id: "solo-intent", prompt: "What do you do?", characterIds: ["campaign/solo/character/ossiran"] },
+			}),
+		);
 		assert.equal(submit(coordinator, "alice", "I open the door.").state.responseWindow?.status, "ready");
 	});
 });

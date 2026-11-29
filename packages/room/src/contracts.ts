@@ -158,7 +158,8 @@ export function roomStateProblems(room: RoomState): string[] {
 		if (controlledCharacters.has(controller.characterId)) problems.push(`duplicate controller record for ${JSON.stringify(controller.characterId)}`);
 		controlledCharacters.add(controller.characterId);
 		if (controller.participantIds.length === 0) problems.push(`character ${JSON.stringify(controller.characterId)} needs a controller`);
-		for (const id of duplicates(controller.participantIds)) problems.push(`character ${JSON.stringify(controller.characterId)} repeats controller ${JSON.stringify(id)}`);
+		for (const id of duplicates(controller.participantIds))
+			problems.push(`character ${JSON.stringify(controller.characterId)} repeats controller ${JSON.stringify(id)}`);
 		for (const id of controller.participantIds) {
 			if (!participants.has(id)) problems.push(`character ${JSON.stringify(controller.characterId)} names unknown controller ${JSON.stringify(id)}`);
 		}
@@ -190,7 +191,8 @@ export function roomStateProblems(room: RoomState): string[] {
 		for (const id of duplicates(responseIds)) problems.push(`participant ${JSON.stringify(id)} responded more than once`);
 		for (const response of window.responses) {
 			if (!participants.has(response.participantId)) problems.push(`response names unknown participant ${JSON.stringify(response.participantId)}`);
-			if (!window.requiredParticipantIds.includes(response.participantId)) problems.push(`response from participant ${JSON.stringify(response.participantId)} was not requested`);
+			if (!window.requiredParticipantIds.includes(response.participantId))
+				problems.push(`response from participant ${JSON.stringify(response.participantId)} was not requested`);
 			if (response.kind === "response" && !response.body.trim()) problems.push(`response from ${JSON.stringify(response.participantId)} is empty`);
 		}
 		if (window.advancedBy) {

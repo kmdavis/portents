@@ -68,8 +68,7 @@ describe("NodeStorage", () => {
 		const brokenStore = new NodeStorage({ root: `${freshRoot()}\0invalid` });
 		await assert.rejects(
 			() => brokenStore.exists("key"),
-			(error: unknown) => error instanceof StorageUnavailableError &&
-				error.details.operation === "exists" && error.details.key === "key",
+			(error: unknown) => error instanceof StorageUnavailableError && error.details.operation === "exists" && error.details.key === "key",
 		);
 	});
 
@@ -101,7 +100,8 @@ describe("NodeStorage", () => {
 		await mkdir(join(root, "blocked.md"), { recursive: true });
 		await assert.rejects(
 			() => store.read("blocked.md"),
-			(error: unknown) => error instanceof StorageUnavailableError &&
+			(error: unknown) =>
+				error instanceof StorageUnavailableError &&
 				error.kind === "storage-unavailable" &&
 				error.details.operation === "read" &&
 				error.details.key === "blocked.md",

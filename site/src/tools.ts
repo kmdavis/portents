@@ -71,12 +71,7 @@ const str = (description: string) => ({ type: "string" as const, description });
  * through the reply instead. The pi extension does the same thing for the same reason.
  */
 const gmOnly = (body: string) =>
-	[
-		"[GM-FACING — the player must not see this]",
-		"Translate it into fiction. Do not quote it, name a tool, cite an id, or mention dice.",
-		"",
-		body,
-	].join("\n");
+	["[GM-FACING — the player must not see this]", "Translate it into fiction. Do not quote it, name a tool, cite an id, or mention dice.", "", body].join("\n");
 const num = (description: string) => ({ type: "number" as const, description });
 
 /**
@@ -87,8 +82,7 @@ const num = (description: string) => ({ type: "number" as const, description });
  * die was rolled.
  */
 export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) => void): Record<string, Tool> {
-	const trace = (name: string, summary: string, secret = false, detail?: string) =>
-		onTrace({ name, summary, secret, ...(detail ? { detail } : {}) });
+	const trace = (name: string, summary: string, secret = false, detail?: string) => onTrace({ name, summary, secret, ...(detail ? { detail } : {}) });
 
 	return {
 		portents_roll: tool({
@@ -143,17 +137,20 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				properties: { expression: str("Dice expression"), dc: num("Report the chance of at least this") },
 				required: ["expression"],
 			}),
-			execute: async ({ expression, dc }) => commandText(await dispatch(session, {
-				type: "dice.odds",
-				expression,
-				...(dc === undefined ? {} : { dc }),
-			})),
+			execute: async ({ expression, dc }) =>
+				commandText(
+					await dispatch(session, {
+						type: "dice.odds",
+						expression,
+						...(dc === undefined ? {} : { dc }),
+					}),
+				),
 		}),
 
 		portents_oracle: tool({
 			description:
 				"Answer a question about the world you have NOT already decided, using dice instead of your " +
-				'own judgement. Kinds: yes_no (with a likelihood), meaning, how_many, reaction, scene, gm_move. ' +
+				"own judgement. Kinds: yes_no (with a likelihood), meaning, how_many, reaction, scene, gm_move. " +
 				"GM-FACING: translate the answer into fiction. Never tell the player you consulted it.",
 			inputSchema: jsonSchema<{ kind: OracleKind; question?: string; likelihood?: Likelihood }>({
 				type: "object",
@@ -173,13 +170,15 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				required: ["kind"],
 			}),
 			execute: async ({ kind, question, likelihood }) => {
-				const answer = commandText(await dispatch(session, {
-					type: "oracle.answer",
-					kind,
-					...(question === undefined ? {} : { question }),
-					...(likelihood === undefined ? {} : { likelihood }),
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
-				}));
+				const answer = commandText(
+					await dispatch(session, {
+						type: "oracle.answer",
+						kind,
+						...(question === undefined ? {} : { question }),
+						...(likelihood === undefined ? {} : { likelihood }),
+						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					}),
+				);
 				trace("oracle", `${kind}${question ? `: ${question}` : ""}`, true, answer);
 				return gmOnly(answer);
 			},
@@ -200,11 +199,13 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					if (listed.type !== "catalog") throw new Error("Table list returned an unexpected result");
 					return `Tables: ${listed.ids.join(", ")}`;
 				}
-				const result = commandText(await dispatch(session, {
-					type: "table.roll",
-					tableId: table,
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
-				}));
+				const result = commandText(
+					await dispatch(session, {
+						type: "table.roll",
+						tableId: table,
+						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					}),
+				);
 				trace("table", table, true, result);
 				return gmOnly(result);
 			},
@@ -319,7 +320,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				"Patch a sheet the moment anything changes: damage, healing, a spent slot, an item. " +
 				"**Every character needs a sheet, sidekicks included** — the first one created becomes the " +
 				"main character and later ones are sidekicks, so create the player's character first. " +
-				'Pass main: true only to deliberately change who the main character is.',
+				"Pass main: true only to deliberately change who the main character is.",
 			inputSchema: jsonSchema<{
 				action: string;
 				character?: string;
@@ -340,8 +341,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					character: str("Character name"),
 					main: {
 						type: "boolean",
-						description:
-							"Make this the main character. Omit when creating a sidekick: the first character created is the main one automatically.",
+						description: "Make this the main character. Omit when creating a sidekick: the first character created is the main one automatically.",
 					},
 					concept: str('e.g. "Level 3 Wood Elf Ranger"'),
 					section: str("Section heading"),
@@ -434,18 +434,11 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				properties: { id: str('Ledger id, e.g. "r-12"') },
 				required: ["id"],
 			}),
-			execute: async ({ id }) => session.campaign
-				? commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.slug, id }))
-				: session.verify(id),
+			execute: async ({ id }) =>
+				session.campaign ? commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.slug, id })) : session.verify(id),
 		}),
 	};
 }
 
 /** Tool names whose results the player may see. Everything else is GM-facing. */
-export const PUBLIC_TOOLS: readonly string[] = [
-	"portents_roll",
-	"portents_ask_roll",
-	"portents_odds",
-	"portents_map",
-	"portents_verify_roll",
-];
+export const PUBLIC_TOOLS: readonly string[] = ["portents_roll", "portents_ask_roll", "portents_odds", "portents_map", "portents_verify_roll"];

@@ -117,9 +117,7 @@ function cloneState(state: RoomState): RoomState {
 }
 
 function isHost(state: RoomState, participantId: string): boolean {
-	return state.participants.some(
-		(participant) => participant.id === participantId && participant.roles.includes("host"),
-	);
+	return state.participants.some((participant) => participant.id === participantId && participant.roles.includes("host"));
 }
 
 function participantExists(state: RoomState, participantId: string): boolean {
@@ -129,9 +127,7 @@ function participantExists(state: RoomState, participantId: string): boolean {
 function controlsRequestedCharacter(state: RoomState, participantId: string, window: ResponseWindow): boolean {
 	const requested = window.request.characterIds ?? [];
 	if (requested.length === 0) return true;
-	return state.controllers.some(
-		(controller) => requested.includes(controller.characterId) && controller.participantIds.includes(participantId),
-	);
+	return state.controllers.some((controller) => requested.includes(controller.characterId) && controller.participantIds.includes(participantId));
 }
 
 function requireWindow(state: RoomState, windowId: string): ResponseWindow {
@@ -200,10 +196,7 @@ export class RoomCoordinator {
 			throw new RoomCommandError("UNKNOWN_PARTICIPANT", `Unknown participant ${JSON.stringify(command.actorParticipantId)}`);
 		}
 		if (command.expectedRevision !== this.#state.revision) {
-			throw new RoomCommandError(
-				"STALE_REVISION",
-				`Expected room revision ${command.expectedRevision}, current revision is ${this.#state.revision}`,
-			);
+			throw new RoomCommandError("STALE_REVISION", `Expected room revision ${command.expectedRevision}, current revision is ${this.#state.revision}`);
 		}
 
 		const events: RoomEvent[] = [];
@@ -238,9 +231,7 @@ export class RoomCoordinator {
 				if (!controlsRequestedCharacter(this.#state, command.actorParticipantId, window)) {
 					throw new RoomCommandError("UNAUTHORIZED", "This participant controls none of the requested characters");
 				}
-				const responses = window.responses.filter(
-					(response) => response.participantId !== command.actorParticipantId,
-				);
+				const responses = window.responses.filter((response) => response.participantId !== command.actorParticipantId);
 				responses.push({ ...command.response });
 				let nextWindow: ResponseWindow = { ...window, responses };
 				const ready = responseWindowReady(nextWindow);

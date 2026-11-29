@@ -60,11 +60,4 @@ export const commonContent: readonly ContentPack[] = [
 /** Which systems this bundle covers, for a caller that wants to say so. */
 export const bundledSettings: readonly string[] = ["portents/greywater"];
 
-export const bundledSystems: readonly string[] = [
-	"generic",
-	"5e (2014)",
-	"5e (2024)",
-	"pf1e",
-	"pf2e (legacy)",
-	"pf2e (remaster)",
-];
+export const bundledSystems: readonly string[] = ["generic", "5e (2014)", "5e (2024)", "pf1e", "pf2e (legacy)", "pf2e (remaster)"];

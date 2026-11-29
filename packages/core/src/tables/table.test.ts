@@ -223,12 +223,24 @@ describe("tableProblems", () => {
 	});
 
 	it("catches a gap", () => {
-		const gappy: Table = { ...d6, entries: [{ range: [1, 2], text: "a" }, { range: [4, 6], text: "b" }] };
+		const gappy: Table = {
+			...d6,
+			entries: [
+				{ range: [1, 2], text: "a" },
+				{ range: [4, 6], text: "b" },
+			],
+		};
 		assert.ok(tableProblems(gappy).some((p) => /gap in ranges between 2 and 4/.test(p)));
 	});
 
 	it("catches an overlap", () => {
-		const overlap: Table = { ...d6, entries: [{ range: [1, 4], text: "a" }, { range: [3, 6], text: "b" }] };
+		const overlap: Table = {
+			...d6,
+			entries: [
+				{ range: [1, 4], text: "a" },
+				{ range: [3, 6], text: "b" },
+			],
+		};
 		assert.ok(tableProblems(overlap).some((p) => /ranges overlap between 4 and 3/.test(p)));
 	});
 

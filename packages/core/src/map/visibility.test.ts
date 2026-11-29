@@ -27,15 +27,7 @@ describe("computeFov", () => {
 
 	it("leaves no speckled holes in an open room", () => {
 		// The classic ray-casting failure: cells no ray happens to pass through.
-		const { tile, seen } = scene([
-			"###########",
-			"#.........#",
-			"#.........#",
-			"#.........#",
-			"#.........#",
-			"#.........#",
-			"###########",
-		]);
+		const { tile, seen } = scene(["###########", "#.........#", "#.........#", "#.........#", "#.........#", "#.........#", "###########"]);
 		const fov = computeFov(tile, [{ x: 5, y: 3 }]);
 		for (let y = 1; y <= 5; y++) {
 			for (let x = 1; x <= 9; x++) {
@@ -71,14 +63,7 @@ describe("computeFov", () => {
 
 	it("sees past a pillar on both sides", () => {
 		// Standing back from a pillar, it hides only what is directly behind it.
-		const { tile, seen } = scene([
-			"#######",
-			"#.....#",
-			"#..O..#",
-			"#.....#",
-			"#.....#",
-			"#######",
-		]);
+		const { tile, seen } = scene(["#######", "#.....#", "#..O..#", "#.....#", "#.....#", "#######"]);
 		const fov = computeFov(tile, [{ x: 3, y: 4 }]);
 		assert.ok(seen(fov, 3, 2), "the pillar itself is visible");
 		assert.ok(seen(fov, 2, 1), "should see past the pillar on the left");
@@ -87,13 +72,7 @@ describe("computeFov", () => {
 	});
 
 	it("hides a corner from someone in the adjoining corridor", () => {
-		const { tile, seen } = scene([
-			"#######",
-			"#.....#",
-			"#####.#",
-			"#####.#",
-			"#######",
-		]);
+		const { tile, seen } = scene(["#######", "#.....#", "#####.#", "#####.#", "#######"]);
 		// Standing at the west end of the top corridor, the bottom of the leg is
 		// around a corner.
 		const fov = computeFov(tile, [{ x: 1, y: 1 }]);
@@ -102,22 +81,14 @@ describe("computeFov", () => {
 	});
 
 	it("sees into a room from a doorway but not along the wall behind", () => {
-		const { tile, seen } = scene([
-			"#########",
-			"#.......#",
-			"####+####",
-			"#.......#",
-			"#########",
-		]);
+		const { tile, seen } = scene(["#########", "#.......#", "####+####", "#.......#", "#########"]);
 		const fov = computeFov(tile, [{ x: 4, y: 2 }]);
 		assert.ok(seen(fov, 4, 1), "straight ahead");
 		assert.ok(seen(fov, 4, 3), "straight behind");
 	});
 
 	it("respects a sight radius, and lights a disc rather than a square", () => {
-		const art = Array.from({ length: 15 }, (_, y) =>
-			y === 0 || y === 14 ? "#".repeat(15) : `#${".".repeat(13)}#`,
-		);
+		const art = Array.from({ length: 15 }, (_, y) => (y === 0 || y === 14 ? "#".repeat(15) : `#${".".repeat(13)}#`));
 		const { tile, seen } = scene(art);
 		const fov = computeFov(tile, [{ x: 7, y: 7 }], { radius: 3 });
 		assert.ok(seen(fov, 7, 4), "3 cells straight up is within radius");
@@ -167,13 +138,7 @@ describe("computeFov", () => {
 
 	it("is symmetric for open ground", () => {
 		// If A can see B across an open room, B can see A.
-		const { tile } = scene([
-			"#########",
-			"#.......#",
-			"#.......#",
-			"#.......#",
-			"#########",
-		]);
+		const { tile } = scene(["#########", "#.......#", "#.......#", "#.......#", "#########"]);
 		const a = { x: 1, y: 1 };
 		const b = { x: 7, y: 3 };
 		assert.equal(hasLineOfSight(tile, a, b), hasLineOfSight(tile, b, a));

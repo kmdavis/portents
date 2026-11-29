@@ -32,8 +32,7 @@ function indexedDb(): IDBFactory {
 	const factory = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
 	if (!factory) {
 		throw new StorageUnavailableError(
-			"No IndexedDB available. BrowserStorage needs a browser context; use MemoryStorage in tests or " +
-				"NodeStorage on a server.",
+			"No IndexedDB available. BrowserStorage needs a browser context; use MemoryStorage in tests or " + "NodeStorage on a server.",
 		);
 	}
 	return factory;
@@ -64,10 +63,8 @@ export class BrowserStorage implements Storage {
 				if (!db.objectStoreNames.contains(this.#store)) db.createObjectStore(this.#store);
 			};
 			request.onsuccess = () => resolve(request.result);
-			request.onerror = () =>
-				reject(new StorageUnavailableError(`Could not open IndexedDB "${this.#database}"`, request.error));
-			request.onblocked = () =>
-				reject(new StorageUnavailableError(`IndexedDB "${this.#database}" is blocked by another tab`));
+			request.onerror = () => reject(new StorageUnavailableError(`Could not open IndexedDB "${this.#database}"`, request.error));
+			request.onblocked = () => reject(new StorageUnavailableError(`IndexedDB "${this.#database}" is blocked by another tab`));
 		});
 		return this.#connection;
 	}
@@ -77,11 +74,7 @@ export class BrowserStorage implements Storage {
 	 * inside a single `readwrite` transaction, which is what keeps it atomic
 	 * against readers.
 	 */
-	async #transact<T>(
-		mode: IDBTransactionMode,
-		work: (store: IDBObjectStore) => Promise<T> | T,
-		details: StorageFailureDetails,
-	): Promise<T> {
+	async #transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => Promise<T> | T, details: StorageFailureDetails): Promise<T> {
 		let db: IDBDatabase;
 		try {
 			db = await this.#open();
@@ -124,51 +117,75 @@ export class BrowserStorage implements Storage {
 	}
 	async read(key: StorageKey): Promise<string | undefined> {
 		const valid = assertValidKey(key);
-		return this.#transact("readonly", async (store) => {
-			const value = await promisify<unknown>(store.get(valid));
-			return typeof value === "string" ? value : undefined;
-		}, { operation: "read", key: valid });
+		return this.#transact(
+			"readonly",
+			async (store) => {
+				const value = await promisify<unknown>(store.get(valid));
+				return typeof value === "string" ? value : undefined;
+			},
+			{ operation: "read", key: valid },
+		);
 	}
 
 	async write(key: StorageKey, contents: string): Promise<void> {
 		const valid = assertValidKey(key);
-		await this.#transact("readwrite", async (store) => {
-			await promisify(store.put(contents, valid));
-		}, { operation: "write", key: valid });
+		await this.#transact(
+			"readwrite",
+			async (store) => {
+				await promisify(store.put(contents, valid));
+			},
+			{ operation: "write", key: valid },
+		);
 	}
 
 	async append(key: StorageKey, contents: string): Promise<void> {
 		const valid = assertValidKey(key);
-		await this.#transact("readwrite", async (store) => {
-			const existing = await promisify<unknown>(store.get(valid));
-			const base = typeof existing === "string" ? existing : "";
-			await promisify(store.put(base + contents, valid));
-		}, { operation: "append", key: valid });
+		await this.#transact(
+			"readwrite",
+			async (store) => {
+				const existing = await promisify<unknown>(store.get(valid));
+				const base = typeof existing === "string" ? existing : "";
+				await promisify(store.put(base + contents, valid));
+			},
+			{ operation: "append", key: valid },
+		);
 	}
 
 	async exists(key: StorageKey): Promise<boolean> {
 		const valid = assertValidKey(key);
-		return this.#transact("readonly", async (store) => {
-			const count = await promisify<number>(store.count(valid));
-			return count > 0;
-		}, { operation: "exists", key: valid });
+		return this.#transact(
+			"readonly",
+			async (store) => {
+				const count = await promisify<number>(store.count(valid));
+				return count > 0;
+			},
+			{ operation: "exists", key: valid },
+		);
 	}
 
 	async list(prefix: string): Promise<StorageKey[]> {
-		return this.#transact("readonly", async (store) => {
-			const keys = await promisify<IDBValidKey[]>(store.getAllKeys());
-			return keys
-				.filter((key): key is string => typeof key === "string")
-				.filter((key) => key.startsWith(prefix))
-				.sort();
-		}, { operation: "list" });
+		return this.#transact(
+			"readonly",
+			async (store) => {
+				const keys = await promisify<IDBValidKey[]>(store.getAllKeys());
+				return keys
+					.filter((key): key is string => typeof key === "string")
+					.filter((key) => key.startsWith(prefix))
+					.sort();
+			},
+			{ operation: "list" },
+		);
 	}
 
 	async remove(key: StorageKey): Promise<void> {
 		const valid = assertValidKey(key);
-		await this.#transact("readwrite", async (store) => {
-			await promisify(store.delete(valid));
-		}, { operation: "remove", key: valid });
+		await this.#transact(
+			"readwrite",
+			async (store) => {
+				await promisify(store.delete(valid));
+			},
+			{ operation: "remove", key: valid },
+		);
 	}
 
 	/** Close the connection. Mostly for tests and for tearing down a session. */

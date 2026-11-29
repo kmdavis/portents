@@ -315,10 +315,7 @@ describe("verifying a citation", () => {
 		// fail; it resolves to a table roll and says so.
 		const result = ledger.verify("h-2");
 		assert.equal(result.status, "found");
-		assert.match(
-			result.status === "found" ? (result.note ?? "") : "",
-			/cited as attack roll but recorded as table roll; the real id is t-2/,
-		);
+		assert.match(result.status === "found" ? (result.note ?? "") : "", /cited as attack roll but recorded as table roll; the real id is t-2/);
 	});
 
 	it("separates a mislabelled real roll from an invented one", () => {
@@ -332,10 +329,7 @@ describe("verifying a citation", () => {
 	});
 
 	it("describes a found entry in one readable line", () => {
-		assert.equal(
-			ledger.describe("h-1"),
-			"h-1: attack roll by goblin archer for shortbow — 12 + 4 = 16 (DC 15: success) at 2026-03-01T18:00:00.000Z",
-		);
+		assert.equal(ledger.describe("h-1"), "h-1: attack roll by goblin archer for shortbow — 12 + 4 = 16 (DC 15: success) at 2026-03-01T18:00:00.000Z");
 	});
 });
 
@@ -356,7 +350,9 @@ describe("a damaged ledger", () => {
 	});
 
 	it("skips a corrupt line rather than losing the whole file", () => {
-		const text = ['{"id":"h-1","seq":1,"kind":"hit","at":"x","result":"17"}', "{ not json", '{"id":"d-3","seq":3,"kind":"damage","at":"z","result":"8"}'].join("\n");
+		const text = ['{"id":"h-1","seq":1,"kind":"hit","at":"x","result":"17"}', "{ not json", '{"id":"d-3","seq":3,"kind":"damage","at":"z","result":"8"}'].join(
+			"\n",
+		);
 		const { entries, badLines } = parseLedger(text);
 		assert.equal(entries.length, 2, "one bad line lost the good ones");
 		assert.deepEqual(badLines, [2]);
@@ -397,7 +393,10 @@ describe("reading back", () => {
 		const ledger = await openLedger();
 		for (let i = 1; i <= 15; i++) await ledger.append({ kind: "roll", result: String(i) });
 		const recent = ledger.recent(3);
-		assert.deepEqual(recent.map((entry) => entry.result), ["13", "14", "15"]);
+		assert.deepEqual(
+			recent.map((entry) => entry.result),
+			["13", "14", "15"],
+		);
 	});
 
 	it("filters by kind", async () => {
@@ -405,7 +404,10 @@ describe("reading back", () => {
 		await ledger.append({ kind: "hit", result: "17" });
 		await ledger.append({ kind: "damage", result: "8" });
 		await ledger.append({ kind: "hit", result: "3" });
-		assert.deepEqual(ledger.byKind("hit").map((entry) => entry.id), ["h-1", "h-3"]);
+		assert.deepEqual(
+			ledger.byKind("hit").map((entry) => entry.id),
+			["h-1", "h-3"],
+		);
 	});
 
 	it("does not expose a mutable entry list", async () => {
@@ -444,25 +446,22 @@ describe("concurrent appends", () => {
 		const ledger = await openLedger();
 
 		const entries = await Promise.all(
-			Array.from({ length: 25 }, (_unused, index) =>
-				ledger.append({ kind: "oracle", request: "scene", result: `answer ${index}` }),
-			),
+			Array.from({ length: 25 }, (_unused, index) => ledger.append({ kind: "oracle", request: "scene", result: `answer ${index}` })),
 		);
 
 		const ids = entries.map((entry) => entry.id);
 		assert.equal(new Set(ids).size, ids.length, `duplicate ids: ${ids.join(", ")}`);
 		const seqs = entries.map((entry) => entry.seq).sort((a, b) => a - b);
-		assert.deepEqual(seqs, Array.from({ length: 25 }, (_unused, index) => index + 1));
+		assert.deepEqual(
+			seqs,
+			Array.from({ length: 25 }, (_unused, index) => index + 1),
+		);
 	});
 
 	it("persists every concurrent append, not just the last", async () => {
 		// The other half of the race: entries overwriting each other on disk.
 		const ledger = await openLedger();
-		await Promise.all(
-			Array.from({ length: 12 }, (_unused, index) =>
-				ledger.append({ kind: "roll", request: "1d20", result: `roll ${index}`, total: index }),
-			),
-		);
+		await Promise.all(Array.from({ length: 12 }, (_unused, index) => ledger.append({ kind: "roll", request: "1d20", result: `roll ${index}`, total: index })));
 		assert.equal(ledger.recent(9999).length, 12);
 	});
 
@@ -478,9 +477,7 @@ describe("concurrent appends", () => {
 		// Uniqueness is not enough; the id has to point at the right row.
 		const ledger = await openLedger();
 		const entries = await Promise.all(
-			Array.from({ length: 8 }, (_unused, index) =>
-				ledger.append({ kind: "oracle", request: "yes_no", result: `answer ${index}` }),
-			),
+			Array.from({ length: 8 }, (_unused, index) => ledger.append({ kind: "oracle", request: "yes_no", result: `answer ${index}` })),
 		);
 		for (const entry of entries) {
 			assert.match(ledger.describe(entry.id), new RegExp(entry.result.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));

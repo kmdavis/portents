@@ -152,10 +152,7 @@ export function revealAll(view: MapView): MapView {
 }
 
 /** Mark a rectangle of cells explored without anyone standing there. */
-export function revealArea(
-	view: MapView,
-	area: { x: number; y: number; width: number; height: number },
-): MapView {
+export function revealArea(view: MapView, area: { x: number; y: number; width: number; height: number }): MapView {
 	const explored = new Set(view.explored);
 	for (let y = area.y; y < area.y + area.height; y++) {
 		for (let x = area.x; x < area.x + area.width; x++) {
@@ -173,12 +170,7 @@ export function revealArea(
  * The usual way a dungeon opens up: the party walks into room 4, so room 4 is
  * now on the players' map whether or not they can see every corner of it.
  */
-export function revealTile(
-	view: MapView,
-	col: number,
-	row: number,
-	options: { tileSize?: number; overlap?: number } = {},
-): MapView {
+export function revealTile(view: MapView, col: number, row: number, options: { tileSize?: number; overlap?: number } = {}): MapView {
 	const size = options.tileSize ?? 7;
 	const overlap = options.overlap ?? 1;
 	const stride = size - overlap;
@@ -229,9 +221,7 @@ export function moveActor(view: MapView, id: string, to: Position, options: FovO
  * only. An actor that sees is always included: you know where your own party is.
  */
 export function visibleActors(view: MapView): Actor[] {
-	return view.actors.filter(
-		(actor) => actorSees(actor) || view.visible.has(cellKey(actor.x, actor.y, view.map.width)),
-	);
+	return view.actors.filter((actor) => actorSees(actor) || view.visible.has(cellKey(actor.x, actor.y, view.map.width)));
 }
 
 export function actorAt(view: MapView, x: number, y: number): Actor | undefined {

@@ -49,9 +49,7 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 	switch (params.action) {
 		case "list": {
 			const listed = await dispatch(session, { type: "campaign.list" });
-			const saved = listed.type === "campaigns"
-				? listed.campaigns.map((entry) => ({ slug: entry.id, name: entry.name, systemLine: entry.system }))
-				: [];
+			const saved = listed.type === "campaigns" ? listed.campaigns.map((entry) => ({ slug: entry.id, name: entry.name, systemLine: entry.system })) : [];
 			// Title first, then the exact system line to pass to "create". Offering only
 			// the alias made a model announce the game as "5e" and tell the player that
 			// was what this installation called it.
@@ -128,11 +126,13 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 			}
 			const worldSection = section as WorldSection | undefined;
 			if (!params.body) {
-				return commandText(await dispatch(session, {
-					type: "campaign.world",
-					campaignId,
-					...(worldSection ? { section: worldSection } : {}),
-				}));
+				return commandText(
+					await dispatch(session, {
+						type: "campaign.world",
+						campaignId,
+						...(worldSection ? { section: worldSection } : {}),
+					}),
+				);
 			}
 			if (!worldSection) throw new Error(`A world note needs a section: ${WORLD_SECTIONS.join(", ")}`);
 			await dispatch(session, { type: "campaign.world", campaignId, section: worldSection, body: params.body });
@@ -252,17 +252,24 @@ export interface RecallParams {
 export async function recallAction(session: WebSession, params: RecallParams): Promise<string> {
 	const campaign = requireCampaign(session);
 	try {
-		return commandText(await dispatch(session, {
-			type: "recall",
-			campaignId: campaign.slug,
-			...(params.id === undefined ? {} : { id: params.id }),
-			...(params.query === undefined ? {} : { query: params.query }),
-			...(params.kind === undefined ? {} : { kind: params.kind }),
-			...(params.limit === undefined ? {} : { limit: params.limit }),
-		}));
+		return commandText(
+			await dispatch(session, {
+				type: "recall",
+				campaignId: campaign.slug,
+				...(params.id === undefined ? {} : { id: params.id }),
+				...(params.query === undefined ? {} : { query: params.query }),
+				...(params.kind === undefined ? {} : { kind: params.kind }),
+				...(params.limit === undefined ? {} : { limit: params.limit }),
+			}),
+		);
 	} catch (error) {
-		if (params.id !== undefined && error instanceof ProtocolValidationError &&
-			error.code === "NOT_FOUND" && error.details?.entity === "resource" && error.details?.identifier === params.id) {
+		if (
+			params.id !== undefined &&
+			error instanceof ProtocolValidationError &&
+			error.code === "NOT_FOUND" &&
+			error.details?.entity === "resource" &&
+			error.details?.identifier === params.id
+		) {
 			return `No resource or setting map with id ${JSON.stringify(params.id)}.`;
 		}
 		throw error;
@@ -277,13 +284,10 @@ export async function rememberAction(session: WebSession, params: RememberParams
 	return `Remembered **${result.name}** as \`${result.id}\` in \`${result.path}\`.`;
 }
 
-
 function requireCampaign(session: WebSession) {
 	const campaign = session.campaign;
 	if (!campaign) {
-		throw new Error(
-			'No campaign is open. Use portents_campaign { action: "list" } to see saved games, then "open" or "create" one.',
-		);
+		throw new Error('No campaign is open. Use portents_campaign { action: "list" } to see saved games, then "open" or "create" one.');
 	}
 	return campaign;
 }

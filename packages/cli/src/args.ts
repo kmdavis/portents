@@ -58,9 +58,7 @@ export function parseArgs(argv: readonly string[], spec: FlagSpec = {}): ParsedA
 			continue;
 		}
 		const known = [...takesValue, ...isBoolean].sort();
-		throw new UsageError(
-			`Unknown flag --${name}${known.length > 0 ? `. Known: ${known.map((f) => `--${f}`).join(", ")}` : ""}`,
-		);
+		throw new UsageError(`Unknown flag --${name}${known.length > 0 ? `. Known: ${known.map((f) => `--${f}`).join(", ")}` : ""}`);
 	}
 	return { positional, flags };
 }

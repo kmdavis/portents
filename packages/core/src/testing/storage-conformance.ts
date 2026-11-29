@@ -69,9 +69,7 @@ function assert(condition: unknown, message: string): asserts condition {
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
 	if (actual !== expected) {
-		throw new Error(
-			`Storage contract: ${message}\n  expected: ${JSON.stringify(expected)}\n  actual:   ${JSON.stringify(actual)}`,
-		);
+		throw new Error(`Storage contract: ${message}\n  expected: ${JSON.stringify(expected)}\n  actual:   ${JSON.stringify(actual)}`);
 	}
 }
 
@@ -106,10 +104,7 @@ const INVALID_KEYS: Array<[key: string, why: string]> = [
 ];
 
 /** Every case in the contract. Pass a factory that returns a fresh empty store. */
-export function storageConformanceCases(
-	makeStorage: StorageFactory,
-	capabilities: StorageCapabilities = {},
-): ConformanceCase[] {
+export function storageConformanceCases(makeStorage: StorageFactory, capabilities: StorageCapabilities = {}): ConformanceCase[] {
 	const caseSensitive = capabilities.caseSensitive ?? true;
 
 	/** Each case gets its own empty store, so cases cannot interfere. */
@@ -224,11 +219,7 @@ export function storageConformanceCases(
 			run: store(async (s) => {
 				await s.write("grimhold/journal.md", "v");
 				await s.write("grimhold-two/journal.md", "v");
-				assertDeepEqual(
-					await s.list("grim"),
-					["grimhold-two/journal.md", "grimhold/journal.md"],
-					"prefix should be a literal string match",
-				);
+				assertDeepEqual(await s.list("grim"), ["grimhold-two/journal.md", "grimhold/journal.md"], "prefix should be a literal string match");
 				assertDeepEqual(await s.list("grimhold/"), ["grimhold/journal.md"], "trailing slash should scope to one directory");
 			}),
 		},
@@ -259,9 +250,7 @@ export function storageConformanceCases(
 			}),
 		},
 		{
-			name: caseSensitive
-				? "keys differing only in case are distinct values"
-				: "keys differing only in case may collide, but are never normalised",
+			name: caseSensitive ? "keys differing only in case are distinct values" : "keys differing only in case may collide, but are never normalised",
 			run: store(async (s) => {
 				await s.write("Case.md", "upper");
 				if (caseSensitive) {
@@ -280,10 +269,7 @@ export function storageConformanceCases(
 			name: "invalid keys are rejected on every method",
 			run: store(async (s) => {
 				for (const [key, why] of INVALID_KEYS) {
-					const error = await assertRejects(
-						() => Promise.resolve(s.read(key)),
-						`read should reject ${why} (${JSON.stringify(key)})`,
-					);
+					const error = await assertRejects(() => Promise.resolve(s.read(key)), `read should reject ${why} (${JSON.stringify(key)})`);
 					assert(error instanceof InvalidKeyError, `read should throw InvalidKeyError for ${why}, threw ${error}`);
 					await assertRejects(() => Promise.resolve(s.write(key, "v")), `write should reject ${why}`);
 					await assertRejects(() => Promise.resolve(s.append(key, "v")), `append should reject ${why}`);

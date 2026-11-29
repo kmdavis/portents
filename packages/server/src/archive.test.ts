@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import type { Storage } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
-import { CampaignArchiveError, importCampaignArchive, exportCampaignArchive, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
+import {
+	CampaignArchiveError,
+	importCampaignArchive,
+	exportCampaignArchive,
+	MAX_ARCHIVE_BYTES,
+	parseCampaignArchive,
+	type CampaignArchiveV1,
+} from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
 const dirs: string[] = [];
@@ -15,7 +22,9 @@ function tempDatabase(): string {
 	dirs.push(dir);
 	return join(dir, "archive.sqlite");
 }
-after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
+after(() => {
+	for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
 
 const packRefs = [{ id: "example-pack", version: `sha256:${"a".repeat(64)}` }];
 const sourceFiles: Record<string, string> = {
@@ -24,9 +33,10 @@ const sourceFiles: Record<string, string> = {
 	"campaigns/old-slug/characters/hero.md": "# Hero\n",
 	"campaigns/old-slug/maps/cave.txt": "..@\n",
 	"campaigns/old-slug/world/npc/guide.md": "# Guide\n",
-	"campaigns/old-slug/rolls.jsonl": "{\"id\":\"r1\"}\n",
+	"campaigns/old-slug/rolls.jsonl": '{"id":"r1"}\n',
 	"campaigns/old-slug/piles.json": "{}",
-	"campaigns/old-slug/actions/roll_request_1.json": "{\"id\":\"roll_request_1\",\"expression\":\"1d20+5\",\"reason\":\"open the gate\",\"status\":\"completed\",\"result\":{\"lines\":[\"r1  16 = 11 + 5 — success\"],\"totals\":[16],\"ledger\":[{\"id\":\"r1\",\"kind\":\"roll\"}]}}\n",
+	"campaigns/old-slug/actions/roll_request_1.json":
+		'{"id":"roll_request_1","expression":"1d20+5","reason":"open the gate","status":"completed","result":{"lines":["r1  16 = 11 + 5 — success"],"totals":[16],"ledger":[{"id":"r1","kind":"roll"}]}}\n',
 };
 async function source(): Promise<MemoryStorage> {
 	const storage = new MemoryStorage();
@@ -44,12 +54,15 @@ function canonicalForTest(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(canonicalForTest).join(",")}]`;
 	if (typeof value === "object") {
 		const record = value as Record<string, unknown>;
-		return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalForTest(record[key])}`).join(",")}}`;
+		return `{${Object.keys(record)
+			.sort()
+			.map((key) => `${JSON.stringify(key)}:${canonicalForTest(record[key])}`)
+			.join(",")}}`;
 	}
 	throw new TypeError("Not JSON");
 }
 function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: string): CampaignArchiveV1 {
-	const files = archive.files.map((file) => file.path === path ? { ...file, contents, sha256: digest(contents) } : file);
+	const files = archive.files.map((file) => (file.path === path ? { ...file, contents, sha256: digest(contents) } : file));
 	const payload = {
 		format: archive.format,
 		version: archive.version,
@@ -73,19 +86,21 @@ describe("campaign archive codec", () => {
 			const back = new MemoryStorage();
 			await importCampaignArchive(roundTrip, back);
 			for (const [key, value] of Object.entries(sourceFiles)) assert.equal(await back.read(key), value);
-		} finally { await sqlite.close(); }
+		} finally {
+			await sqlite.close();
+		}
 	});
 
 	it("rejects tampered file and archive checksums", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
-		const tamperedFiles = archive.files.map((file) => file.path === "journal.md" ? { ...file, contents: "tampered" } : file);
+		const tamperedFiles = archive.files.map((file) => (file.path === "journal.md" ? { ...file, contents: "tampered" } : file));
 		assert.throws(() => parseCampaignArchive(altered(archive, { files: tamperedFiles })), /Checksum mismatch/);
 		assert.throws(() => parseCampaignArchive(altered(archive, { sha256: "0".repeat(64) })), /Archive checksum/);
 	});
 
 	it("rejects traversal paths and account-secret fields", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
-		const traversal = archive.files.map((file) => file.path === "journal.md" ? { ...file, path: "../secret" } : file);
+		const traversal = archive.files.map((file) => (file.path === "journal.md" ? { ...file, path: "../secret" } : file));
 		assert.throws(() => parseCampaignArchive(altered(archive, { files: traversal })), /Invalid campaign file path|Unsupported campaign archive path/);
 		assert.throws(() => parseCampaignArchive({ ...archive, accountSecret: "do-not-accept" }), /fields/);
 	});
@@ -93,16 +108,27 @@ describe("campaign archive codec", () => {
 	it("rejects invalid or missing pack versions and unsupported archive versions", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
 		assert.throws(() => parseCampaignArchive(altered(archive, { packVersions: [{ id: "example-pack", version: "1.0.0" }] })), /pack version/);
-		assert.throws(() => parseCampaignArchive(altered(archive, { packVersions: [{ id: "example-pack" }] })), (error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE");
-		assert.throws(() => parseCampaignArchive(({ ...archive, packVersions: undefined })), (error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE");
-		assert.throws(() => parseCampaignArchive(altered(archive, { version: 2 })), (error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE");
+		assert.throws(
+			() => parseCampaignArchive(altered(archive, { packVersions: [{ id: "example-pack" }] })),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
+		assert.throws(
+			() => parseCampaignArchive({ ...archive, packVersions: undefined }),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
+		assert.throws(
+			() => parseCampaignArchive(altered(archive, { version: 2 })),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
 	});
 
 	it("rejects an import when another key already exists under the campaign namespace", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
-		const target = new MemoryStorage({ initial: {
-			"campaigns/old-slug/characters/existing.md": "preserve me",
-		} });
+		const target = new MemoryStorage({
+			initial: {
+				"campaigns/old-slug/characters/existing.md": "preserve me",
+			},
+		});
 		await assert.rejects(() => importCampaignArchive(archive, target), /not empty/);
 		assert.equal(await target.read("campaigns/old-slug/characters/existing.md"), "preserve me");
 		assert.equal(await target.read("campaigns/old-slug/campaign.md"), undefined);
@@ -110,14 +136,19 @@ describe("campaign archive codec", () => {
 
 	it("rejects cumulative export overflow before reading subsequent files", async () => {
 		const halfLimit = "x".repeat(Math.floor(MAX_ARCHIVE_BYTES / 2));
-		const memory = new MemoryStorage({ initial: {
-			"campaigns/oversized/campaign.md": halfLimit,
-			"campaigns/oversized/journal.md": halfLimit,
-			"campaigns/oversized/world.md": "must not be read",
-		} });
+		const memory = new MemoryStorage({
+			initial: {
+				"campaigns/oversized/campaign.md": halfLimit,
+				"campaigns/oversized/journal.md": halfLimit,
+				"campaigns/oversized/world.md": "must not be read",
+			},
+		});
 		const reads: string[] = [];
 		const tracked: Storage = {
-			read: async (key) => { reads.push(key); return memory.read(key); },
+			read: async (key) => {
+				reads.push(key);
+				return memory.read(key);
+			},
 			write: (key, value) => memory.write(key, value),
 			append: (key, value) => memory.append(key, value),
 			exists: (key) => memory.exists(key),

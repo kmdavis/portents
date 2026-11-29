@@ -131,11 +131,12 @@ describe("composeTiles", () => {
 		assert.equal(fromAscii.length, map.height);
 		assert.equal(fromAscii[0].length, map.width);
 
-		const fromSvg: CellKind[][] = Array.from({ length: map.height }, () =>
-			Array.from({ length: map.width }, (): CellKind => "void"),
-		);
+		const fromSvg: CellKind[][] = Array.from({ length: map.height }, () => Array.from({ length: map.width }, (): CellKind => "void"));
 		for (const cell of readSvgCells(renderSvg(map))) fromSvg[cell.y][cell.x] = cell.kind as CellKind;
-		assert.deepEqual(fromSvg, map.cells.map((row) => [...row]));
+		assert.deepEqual(
+			fromSvg,
+			map.cells.map((row) => [...row]),
+		);
 	});
 
 	it("round-trips a composed map through text", () => {
@@ -149,9 +150,7 @@ describe("composeTiles", () => {
 	});
 
 	it("scales to a lattice big enough to be a dungeon", () => {
-		const lattice = Array.from({ length: 4 }, (_, r) =>
-			Array.from({ length: 5 }, (_, c) => ((r + c) % 2 === 0 ? room : corridor)),
-		);
+		const lattice = Array.from({ length: 4 }, (_, r) => Array.from({ length: 5 }, (_, c) => ((r + c) % 2 === 0 ? room : corridor)));
 		const map = composeTiles(lattice);
 		const stride = STANDARD_TILE_SIZE - 1;
 		assert.equal(map.width, 5 * stride + 1);

@@ -60,20 +60,14 @@ describe("what is deliberately absent", () => {
 		// Verified against SRD 5.1 and 5.2.1: both ship Draconic as the only
 		// sorcerous origin, so the surge table is rulebook content and cannot be
 		// published here. The generic pack's own wild-magic deck is original.
-		const ids = dndPacks.flatMap((pack) => [
-			...(pack.tables ?? []).map((t) => t.id),
-			...(pack.decks ?? []).map((d) => d.id),
-		]);
+		const ids = dndPacks.flatMap((pack) => [...(pack.tables ?? []).map((t) => t.id), ...(pack.decks ?? []).map((d) => d.id)]);
 		assert.ok(!ids.some((id) => /wild.?magic/i.test(id)), `found a wild-magic entry: ${ids.join(", ")}`);
 	});
 
 	it("names no trademark beyond the attribution the SRD requires", () => {
 		// The SRDs permit the required statement and a "5E compatible" claim, and
 		// explicitly ask for no other attribution.
-		const prose = [
-			...items.map((i) => i.provenance?.source ?? ""),
-			...dndPacks.map((p) => p.name ?? ""),
-		].join(" ").toLowerCase();
+		const prose = [...items.map((i) => i.provenance?.source ?? ""), ...dndPacks.map((p) => p.name ?? "")].join(" ").toLowerCase();
 		for (const mark of ["dungeons", "dragons", "d&d"]) {
 			assert.ok(!prose.includes(mark), `pack prose mentions ${mark}`);
 		}
@@ -95,9 +89,7 @@ describe("the traps table", () => {
 	});
 
 	it("declares its override of the generic table", () => {
-		assert.deepEqual(dnd2024Content.overrides, [
-			{ kind: "table", id: "traps", reason: "system-specific traps with level bands" },
-		]);
+		assert.deepEqual(dnd2024Content.overrides, [{ kind: "table", id: "traps", reason: "system-specific traps with level bands" }]);
 	});
 
 	it("actually replaces the generic table when layered", () => {

@@ -28,11 +28,23 @@ export const traps: Table = {
 	entries: [
 		{ range: [1, 1], text: "**Collapsing Roof** (deadly, levels 1–4). Triggered when a creature crosses a trip wire. Instantaneous." },
 		{ range: [2, 2], text: "**Falling Net** (nuisance, levels 1–4). Triggered when a creature crosses a trip wire. Instantaneous." },
-		{ range: [3, 3], text: "**Fire-Casting Statue** (deadly, levels 1–4). Triggered when a creature moves onto a pressure plate. Instantaneous, and the trap resets at the start of the next turn." },
+		{
+			range: [3, 3],
+			text: "**Fire-Casting Statue** (deadly, levels 1–4). Triggered when a creature moves onto a pressure plate. Instantaneous, and the trap resets at the start of the next turn.",
+		},
 		{ range: [4, 4], text: "**Hidden Pit** (nuisance, levels 1–4). Triggered when a creature moves onto the pit’s lid. Instantaneous." },
-		{ range: [5, 5], text: "**Poisoned Darts** (deadly, levels 1–4). Triggered when a creature moves onto a pressure plate. Instantaneous, and the trap resets at the start of the next turn if it has activated fewer than three times." },
-		{ range: [6, 6], text: "**Poisoned Needle** (nuisance, levels 1–4). Triggered when a creature opens the trap’s lock improperly or fails to disarm the trap. Instantaneous." },
-		{ range: [7, 7], text: "**Rolling Stone** (deadly, levels 11–16; nuisance, levels 17–20). Triggered when a creature moves onto a pressure plate. Until the stone stops rolling." },
+		{
+			range: [5, 5],
+			text: "**Poisoned Darts** (deadly, levels 1–4). Triggered when a creature moves onto a pressure plate. Instantaneous, and the trap resets at the start of the next turn if it has activated fewer than three times.",
+		},
+		{
+			range: [6, 6],
+			text: "**Poisoned Needle** (nuisance, levels 1–4). Triggered when a creature opens the trap’s lock improperly or fails to disarm the trap. Instantaneous.",
+		},
+		{
+			range: [7, 7],
+			text: "**Rolling Stone** (deadly, levels 11–16; nuisance, levels 17–20). Triggered when a creature moves onto a pressure plate. Until the stone stops rolling.",
+		},
 		{ range: [8, 8], text: "**Spiked Pit** (deadly, levels 1–4). Triggered when a creature moves onto the pit’s lid. Instantaneous." },
 	],
 };

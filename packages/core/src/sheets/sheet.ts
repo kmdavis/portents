@@ -43,19 +43,8 @@
  * sheet is free-form markdown.
  */
 
-import {
-	appendToSectionBody,
-	sectionBody,
-	sectionHeadings,
-	setSectionBody,
-} from "../markdown/sections.ts";
-import {
-	type Frontmatter,
-	type MarkdownDocument,
-	parseDocument,
-	type Scalar,
-	stringifyDocument,
-} from "./frontmatter.ts";
+import { appendToSectionBody, sectionBody, sectionHeadings, setSectionBody } from "../markdown/sections.ts";
+import { type Frontmatter, type MarkdownDocument, parseDocument, type Scalar, stringifyDocument } from "./frontmatter.ts";
 
 /** Frontmatter keys that are projected into generated prose sections. */
 export const GENERATED_SECTIONS = [
@@ -247,11 +236,7 @@ function coerce(value: string): Scalar {
  * Existing keys keep their position; new keys are appended. `null` removes a key.
  * Matching is case-insensitive, so `hp` patches `HP`.
  */
-export function patchMap(
-	sheet: Sheet,
-	key: string,
-	patch: Record<string, Scalar | null>,
-): Sheet {
+export function patchMap(sheet: Sheet, key: string, patch: Record<string, Scalar | null>): Sheet {
 	const current = asMap(sheet.data[key]) ?? {};
 	const canonical = new Map(Object.keys(current).map((k) => [k.toLowerCase(), k]));
 	const next: Record<string, Scalar> = { ...current };
@@ -329,8 +314,7 @@ export function sheetProblems(sheet: Sheet): string[] {
 		if (expected === undefined) {
 			if (actual !== undefined && actual.startsWith(MARKER_PREFIX)) {
 				problems.push(
-					`the generated "${spec.heading}" section is present but frontmatter has no "${spec.key}"; ` +
-						"remove the section or restore the frontmatter",
+					`the generated "${spec.heading}" section is present but frontmatter has no "${spec.key}"; ` + "remove the section or restore the frontmatter",
 				);
 			}
 			continue;
@@ -340,10 +324,7 @@ export function sheetProblems(sheet: Sheet): string[] {
 			continue;
 		}
 		if (!actual.startsWith(MARKER_PREFIX)) {
-			problems.push(
-				`the "${spec.heading}" section is not marked as generated, so it will be overwritten; ` +
-					"rename it if it is hand-written",
-			);
+			problems.push(`the "${spec.heading}" section is not marked as generated, so it will be overwritten; ` + "rename it if it is hand-written");
 			continue;
 		}
 		if (actual.trim() !== expected.trim()) {

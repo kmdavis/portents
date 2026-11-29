@@ -170,19 +170,7 @@ function scanOctant(
 			// An opaque cell in open ground casts a shadow. Everything above it is
 			// still lit, so recurse on that wedge before continuing below it.
 			previousWasOpaque = true;
-			scanOctant(
-				row + 1,
-				startSlope,
-				upperSlope,
-				origin,
-				dx,
-				dy,
-				transposed,
-				radius,
-				opaqueAt,
-				inBounds,
-				reveal,
-			);
+			scanOctant(row + 1, startSlope, upperSlope, origin, dx, dy, transposed, radius, opaqueAt, inBounds, reveal);
 			nextStartSlope = lowerSlope;
 		}
 

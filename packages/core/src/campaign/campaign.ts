@@ -32,13 +32,7 @@
 
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
 import { isRollEventKind, Ledger } from "../ledger/ledger.ts";
-import {
-	appendToSectionBody,
-	lastSections,
-	sectionBody,
-	sectionHeadings,
-	setSectionBody,
-} from "../markdown/sections.ts";
+import { appendToSectionBody, lastSections, sectionBody, sectionHeadings, setSectionBody } from "../markdown/sections.ts";
 import type { Clock } from "../ports/clock.ts";
 import type { RandomSource } from "../ports/random.ts";
 import type { Storage } from "../ports/storage.ts";
@@ -57,24 +51,10 @@ import {
 	type SettingImageMapRecord,
 	stringifyResourceDocument,
 } from "../resources/index.ts";
-import {
-	type Frontmatter,
-	parseDocument,
-	type Scalar,
-	stringifyDocument,
-} from "../sheets/frontmatter.ts";
+import { type Frontmatter, parseDocument, type Scalar, stringifyDocument } from "../sheets/frontmatter.ts";
 import type { ContentRegistry } from "../packs/registry.ts";
 import { genericSheet, type SheetTemplate } from "../sheets/template.ts";
-import {
-	createSheet,
-	type CreateSheetInput,
-	parseSheet,
-	patchStatus,
-	type Sheet,
-	sheetProblems,
-	statusDigest,
-	stringifySheet,
-} from "../sheets/sheet.ts";
+import { createSheet, type CreateSheetInput, parseSheet, patchStatus, type Sheet, sheetProblems, statusDigest, stringifySheet } from "../sheets/sheet.ts";
 import {
 	defaultEdition,
 	describeRules,
@@ -381,22 +361,10 @@ export class Campaign {
 			"",
 		].join("\n");
 
-		const campaign = new Campaign(
-			deps,
-			slug,
-			data,
-			body,
-			await Ledger.open({ storage: deps.storage, key: keys.rolls, clock: deps.clock }),
-		);
+		const campaign = new Campaign(deps, slug, data, body, await Ledger.open({ storage: deps.storage, key: keys.rolls, clock: deps.clock }));
 		await campaign.#save();
-		await deps.storage.write(
-			keys.journal,
-			`# ${input.name.trim()} — Journal\n\nOne section per scene, oldest first.\n`,
-		);
-		await deps.storage.write(
-			keys.world,
-			["# World", "", ...WORLD_SECTIONS.flatMap((section) => [`## ${section}`, "", "_TBD_", ""])].join("\n"),
-		);
+		await deps.storage.write(keys.journal, `# ${input.name.trim()} — Journal\n\nOne section per scene, oldest first.\n`);
+		await deps.storage.write(keys.world, ["# World", "", ...WORLD_SECTIONS.flatMap((section) => [`## ${section}`, "", "_TBD_", ""])].join("\n"));
 		return campaign;
 	}
 
@@ -409,17 +377,10 @@ export class Campaign {
 		const stored = doc.data.slug;
 		if (typeof stored === "string" && stored !== slug) {
 			throw new CampaignError(
-				`Campaign at ${keys.overview} calls itself "${stored}" but was opened as "${slug}"; ` +
-					"the directory was renamed without updating the frontmatter",
+				`Campaign at ${keys.overview} calls itself "${stored}" but was opened as "${slug}"; ` + "the directory was renamed without updating the frontmatter",
 			);
 		}
-		return new Campaign(
-			deps,
-			slug,
-			doc.data,
-			doc.body,
-			await Ledger.open({ storage: deps.storage, key: keys.rolls, clock: deps.clock }),
-		);
+		return new Campaign(deps, slug, doc.data, doc.body, await Ledger.open({ storage: deps.storage, key: keys.rolls, clock: deps.clock }));
 	}
 
 	/** Every campaign found, newest activity first. */
@@ -556,10 +517,7 @@ export class Campaign {
 	async #save(): Promise<void> {
 		this.#data = { ...this.#data, updatedAt: this.#deps.clock.iso() };
 		this.#syncSections();
-		await this.#deps.storage.write(
-			this.#keys.overview,
-			stringifyDocument({ data: this.#data, body: this.#body }),
-		);
+		await this.#deps.storage.write(this.#keys.overview, stringifyDocument({ data: this.#data, body: this.#body }));
 	}
 
 	/**
@@ -617,7 +575,7 @@ export class Campaign {
 			name: existing?.name ?? trimmed,
 			filled: Math.max(0, Math.min(Math.trunc(filled), total)),
 			segments: total,
-			...(note ?? existing?.note ? { note: note ?? existing?.note } : {}),
+			...((note ?? existing?.note) ? { note: note ?? existing?.note } : {}),
 		};
 		this.#data = {
 			...this.#data,
@@ -640,11 +598,7 @@ export class Campaign {
 		if (key === undefined) return false;
 		const { [key]: _removed, ...rest } = stored;
 		this.#data = { ...this.#data, clocks: rest };
-		this.#body = setSectionBody(
-			this.#body,
-			"Clocks",
-			Object.keys(rest).length === 0 ? "<!-- portents:generated clocks -->\n\n_None._" : "",
-		);
+		this.#body = setSectionBody(this.#body, "Clocks", Object.keys(rest).length === 0 ? "<!-- portents:generated clocks -->\n\n_None._" : "");
 		await this.#save();
 		return true;
 	}
@@ -679,26 +633,43 @@ export class Campaign {
 		const action: unknown = JSON.parse(text);
 		if (!action || typeof action !== "object" || Array.isArray(action)) throw new CampaignError(`Roll action ${id} is corrupt`);
 		const record = action as Record<string, unknown>;
-		if (record.id !== id || typeof record.expression !== "string" || !record.expression.trim() ||
+		if (
+			record.id !== id ||
+			typeof record.expression !== "string" ||
+			!record.expression.trim() ||
 			typeof record.reason !== "string" ||
 			(record.dc !== undefined && (typeof record.dc !== "number" || !Number.isFinite(record.dc))) ||
 			(record.kind !== undefined && (typeof record.kind !== "string" || !isRollEventKind(record.kind))) ||
 			(record.actor !== undefined && (typeof record.actor !== "string" || !record.actor.trim())) ||
 			(typeof record.audience !== "undefined" && record.audience !== "gm" && record.audience !== "player") ||
-			typeof record.status !== "string" || !["pending", "completed", "acknowledged", "declined"].includes(record.status)) {
+			typeof record.status !== "string" ||
+			!["pending", "completed", "acknowledged", "declined"].includes(record.status)
+		) {
 			throw new CampaignError(`Roll action ${id} is corrupt`);
 		}
 		if (record.status === "completed" || record.status === "acknowledged") {
 			const result = record.result;
 			if (!result || typeof result !== "object" || Array.isArray(result)) throw new CampaignError(`Roll action ${id} is corrupt`);
 			const outcome = result as Record<string, unknown>;
-			if (!Array.isArray(outcome.lines) || outcome.lines.length === 0 || !outcome.lines.every((line) => typeof line === "string") ||
-				!Array.isArray(outcome.totals) || outcome.totals.length !== outcome.lines.length ||
+			if (
+				!Array.isArray(outcome.lines) ||
+				outcome.lines.length === 0 ||
+				!outcome.lines.every((line) => typeof line === "string") ||
+				!Array.isArray(outcome.totals) ||
+				outcome.totals.length !== outcome.lines.length ||
 				!outcome.totals.every((total) => typeof total === "number" && Number.isFinite(total)) ||
-				!Array.isArray(outcome.ledger) || outcome.ledger.length !== outcome.lines.length ||
-				!outcome.ledger.every((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry) &&
-					typeof (entry as Record<string, unknown>).id === "string" &&
-					typeof (entry as Record<string, unknown>).kind === "string" && isRollEventKind((entry as Record<string, unknown>).kind as string))) {
+				!Array.isArray(outcome.ledger) ||
+				outcome.ledger.length !== outcome.lines.length ||
+				!outcome.ledger.every(
+					(entry) =>
+						entry !== null &&
+						typeof entry === "object" &&
+						!Array.isArray(entry) &&
+						typeof (entry as Record<string, unknown>).id === "string" &&
+						typeof (entry as Record<string, unknown>).kind === "string" &&
+						isRollEventKind((entry as Record<string, unknown>).kind as string),
+				)
+			) {
 				throw new CampaignError(`Roll action ${id} is corrupt`);
 			}
 		} else if (record.result !== undefined) {
@@ -706,7 +677,6 @@ export class Campaign {
 		}
 		return action as DurableRollAction;
 	}
-
 
 	async writeRollAction(action: DurableRollAction): Promise<void> {
 		if (!/^[A-Za-z0-9_-]{1,128}$/.test(action.id)) throw new CampaignError("Roll request ID is invalid");
@@ -722,11 +692,7 @@ export class Campaign {
 	async setSystem(line: string, edition?: string): Promise<void> {
 		const { system, edition: resolved } = resolveSystemLine(line, edition);
 		this.#data = { ...this.#data, system: formatSystem(system, resolved) };
-		this.#body = setSectionBody(
-			this.#body,
-			"Rules",
-			`<!-- portents:generated system -->\n\n${describeRules(system, resolved)}`,
-		);
+		this.#body = setSectionBody(this.#body, "Rules", `<!-- portents:generated system -->\n\n${describeRules(system, resolved)}`);
 		await this.#save();
 	}
 
@@ -776,10 +742,7 @@ export class Campaign {
 	async journal(heading: string, body: string): Promise<void> {
 		if (!heading.trim()) throw new CampaignError("A journal entry needs a heading");
 		const stamp = this.#deps.clock.iso().replace("T", " ").slice(0, 16);
-		await this.#deps.storage.append(
-			this.#keys.journal,
-			`\n## ${heading.trim()}\n\n_${stamp}_\n\n${body.trim()}\n`,
-		);
+		await this.#deps.storage.append(this.#keys.journal, `\n## ${heading.trim()}\n\n_${stamp}_\n\n${body.trim()}\n`);
 		await this.#save();
 	}
 
@@ -859,9 +822,7 @@ export class Campaign {
 			problems.push(`campaign resource id must start with ${JSON.stringify(expectedPrefix)}`);
 		}
 		if (resource.kind !== kind) {
-			problems.push(
-				`resource kind ${JSON.stringify(resource.kind)} does not match path folder ${JSON.stringify(kind)}`,
-			);
+			problems.push(`resource kind ${JSON.stringify(resource.kind)} does not match path folder ${JSON.stringify(kind)}`);
 		}
 		if (problems.length > 0) throw new ResourceContractError(`Invalid campaign resource ${JSON.stringify(resource.id)}`, problems);
 		await this.#deps.storage.write(this.#keys.resource(path), stringifyResourceDocument(resource));
@@ -916,14 +877,17 @@ export class Campaign {
 
 	async queryResources(query: ResourceQuery = {}): Promise<ResourceRecord[]> {
 		const local = await this.listResources(query.kind);
-		const packaged = this.settingId && this.#deps.registry
-			? this.#deps.registry.resourcesForSetting(this.settingId).map((resource): ResourceRecord => ({
-					origin: "pack",
-					packId: this.#deps.registry!.ownerOf("resource", resource.id)!,
-					immutable: true,
-					resource,
-				}))
-			: [];
+		const packaged =
+			this.settingId && this.#deps.registry
+				? this.#deps.registry.resourcesForSetting(this.settingId).map(
+						(resource): ResourceRecord => ({
+							origin: "pack",
+							packId: this.#deps.registry!.ownerOf("resource", resource.id)!,
+							immutable: true,
+							resource,
+						}),
+					)
+				: [];
 		return queryResourceRecords([...local, ...packaged], query);
 	}
 
@@ -952,9 +916,7 @@ export class Campaign {
 
 	async listCharacters(): Promise<string[]> {
 		const keys = await this.#deps.storage.list(`${this.#keys.dir}/characters/`);
-		return keys
-			.filter((key) => key.endsWith(".md"))
-			.map((key) => key.split("/").at(-1)!.replace(/\.md$/, ""));
+		return keys.filter((key) => key.endsWith(".md")).map((key) => key.split("/").at(-1)!.replace(/\.md$/, ""));
 	}
 
 	async readCharacter(name: string): Promise<Sheet | undefined> {
@@ -998,9 +960,7 @@ export class Campaign {
 		const sheet = createSheet({
 			...input,
 			...(template ? { sections: template.sections } : {}),
-			...(template?.status && !input.status
-				? { status: Object.fromEntries(template.status.map((key) => [key, ""])) }
-				: {}),
+			...(template?.status && !input.status ? { status: Object.fromEntries(template.status.map((key) => [key, ""])) } : {}),
 		});
 		await this.writeCharacter(sheet);
 

@@ -33,21 +33,25 @@ async function fresh() {
 
 const SETTING_ID = "portents/greywater";
 const SHRINE_ID = "portents/greywater/place/riverside-shrine";
-const settingRegistry = createRegistry([{
-	id: "greywater-pack",
-	settings: [{ schemaVersion: 1, id: SETTING_ID, name: "Greywater", summary: "A rain-soaked river province." }],
-	resources: [{
-		schemaVersion: 1,
-		id: SHRINE_ID,
-		settingId: SETTING_ID,
-		kind: "place",
-		name: "Old Riverside Shrine",
-		aliases: ["old shrine"],
-		tags: ["river"],
-		audience: ["gm"],
-		body: "The shrine predates the present river cult.",
-	}],
-}]);
+const settingRegistry = createRegistry([
+	{
+		id: "greywater-pack",
+		settings: [{ schemaVersion: 1, id: SETTING_ID, name: "Greywater", summary: "A rain-soaked river province." }],
+		resources: [
+			{
+				schemaVersion: 1,
+				id: SHRINE_ID,
+				settingId: SETTING_ID,
+				kind: "place",
+				name: "Old Riverside Shrine",
+				aliases: ["old shrine"],
+				tags: ["river"],
+				audience: ["gm"],
+				body: "The shrine predates the present river cult.",
+			},
+		],
+	},
+]);
 
 async function freshWithSetting() {
 	const d = { ...deps(), registry: settingRegistry };
@@ -94,8 +98,7 @@ describe("typed campaign, resource and sheet lookup errors", () => {
 	it("identifies missing campaign, resource and sheet entities without message parsing", async () => {
 		await assert.rejects(
 			() => Campaign.open(deps(), "absent"),
-			(error: unknown) => error instanceof EntityNotFoundError &&
-				error.kind === "not-found" && error.entity === "campaign" && error.identifier === "absent",
+			(error: unknown) => error instanceof EntityNotFoundError && error.kind === "not-found" && error.entity === "campaign" && error.identifier === "absent",
 		);
 		const { campaign } = await fresh();
 		await assert.rejects(
@@ -117,7 +120,11 @@ describe("creating a campaign", () => {
 			assert.ok(await d.storage.exists(key), `missing ${key}`);
 		}
 		const all = await d.storage.list("");
-		assert.deepEqual(all.filter((key) => key.endsWith(".json")), [], "no JSON state file should exist");
+		assert.deepEqual(
+			all.filter((key) => key.endsWith(".json")),
+			[],
+			"no JSON state file should exist",
+		);
 	});
 
 	it("puts state in frontmatter and prose in the body", async () => {
@@ -154,17 +161,11 @@ describe("creating a campaign", () => {
 	it("refuses a printing from another system rather than quietly falling back", async () => {
 		// A silent fallback hands the player the wrong character creation rules with
 		// no way to notice.
-		await assert.rejects(
-			() => Campaign.create(deps(), { name: "Mixed", system: "5e (remaster)" }),
-			/is a printing of "pf2e", not "5e"/,
-		);
+		await assert.rejects(() => Campaign.create(deps(), { name: "Mixed", system: "5e (remaster)" }), /is a printing of "pf2e", not "5e"/);
 	});
 
 	it("catches a typo in the printing", async () => {
-		await assert.rejects(
-			() => Campaign.create(deps(), { name: "Typo", system: "5e (2025)" }),
-			/Unknown printing "2025"/,
-		);
+		await assert.rejects(() => Campaign.create(deps(), { name: "Typo", system: "5e (2025)" }), /Unknown printing "2025"/);
 	});
 
 	it("accepts a system it has never heard of", async () => {
@@ -189,10 +190,7 @@ describe("creating a campaign", () => {
 	});
 
 	it("refuses a system line and edition that disagree", async () => {
-		await assert.rejects(
-			() => Campaign.create(deps(), { name: "Conflict", system: "5e (2024)", edition: "2014" }),
-			/pick one/,
-		);
+		await assert.rejects(() => Campaign.create(deps(), { name: "Conflict", system: "5e (2024)", edition: "2014" }), /pick one/);
 	});
 
 	it("gives a generic system no edition", async () => {
@@ -232,9 +230,7 @@ describe("opening and listing", () => {
 		assert.equal(reopened.name, "The Bell of Wrenfield");
 		assert.equal(reopened.scene?.summary, "On the causeway.");
 		assert.equal(reopened.scene?.tension, "tense");
-		assert.deepEqual(reopened.clocks, [
-			{ name: "The tide returns", filled: 2, segments: 6, note: "then the causeway floods" },
-		]);
+		assert.deepEqual(reopened.clocks, [{ name: "The tide returns", filled: 2, segments: 6, note: "then the causeway floods" }]);
 	});
 
 	it("explains itself when the campaign is not there", async () => {
@@ -255,7 +251,10 @@ describe("opening and listing", () => {
 		const second = await Campaign.create(d, { name: "Second", system: "pf2e" });
 		await second.setScene({ summary: "Later." });
 		const list = await Campaign.list(d);
-		assert.deepEqual(list.map((entry) => entry.slug), ["second", "first"]);
+		assert.deepEqual(
+			list.map((entry) => entry.slug),
+			["second", "first"],
+		);
 		assert.equal(list[0].edition, "remaster");
 		assert.equal(list[0].systemLine, "pf2e (remaster)");
 		assert.equal(list[0].scene, "Later.");
@@ -433,10 +432,7 @@ describe("predefined setting selection", () => {
 
 	it("refuses a setting with no loaded registry or no matching manifest", async () => {
 		await assert.rejects(() => Campaign.create(deps(), { ...INPUT, settingId: SETTING_ID }), /needs a loaded content registry/);
-		await assert.rejects(
-			() => Campaign.create({ ...deps(), registry: createRegistry([]) }, { ...INPUT, settingId: SETTING_ID }),
-			/Unknown setting/,
-		);
+		await assert.rejects(() => Campaign.create({ ...deps(), registry: createRegistry([]) }, { ...INPUT, settingId: SETTING_ID }), /Unknown setting/);
 	});
 
 	it("reports a setting that disappeared after the campaign was written", async () => {
@@ -460,9 +456,15 @@ describe("topic resources", () => {
 		const { campaign } = await freshWithSetting();
 		await campaign.writeResource("npc/zara.md", campaignResource({ id: "campaign/the-bell-of-wrenfield/npc/zara", name: "Zara" }));
 		await campaign.writeResource("npc/alric.md", campaignResource({ id: "campaign/the-bell-of-wrenfield/npc/alric", name: "Alric" }));
-		await campaign.writeResource("place/causeway.md", campaignResource({ id: "campaign/the-bell-of-wrenfield/place/causeway", kind: "place", name: "Causeway" }));
+		await campaign.writeResource(
+			"place/causeway.md",
+			campaignResource({ id: "campaign/the-bell-of-wrenfield/place/causeway", kind: "place", name: "Causeway" }),
+		);
 		const npcs = await campaign.listResources("npc");
-		assert.deepEqual(npcs.map((record) => record.path), ["npc/alric.md", "npc/zara.md"]);
+		assert.deepEqual(
+			npcs.map((record) => record.path),
+			["npc/alric.md", "npc/zara.md"],
+		);
 	});
 
 	it("rejects traversal, extra nesting, unsafe names, and non-Markdown paths", async () => {
@@ -475,10 +477,7 @@ describe("topic resources", () => {
 	it("requires campaign identity and a path matching the resource kind", async () => {
 		const { campaign } = await freshWithSetting();
 		await assert.rejects(() => campaign.writeResource("place/nesta.md", campaignResource()), /does not match path folder/);
-		await assert.rejects(
-			() => campaign.writeResource("npc/nesta.md", campaignResource({ id: "other/campaign/npc/nesta" })),
-			/campaign resource id must start/,
-		);
+		await assert.rejects(() => campaign.writeResource("npc/nesta.md", campaignResource({ id: "other/campaign/npc/nesta" })), /campaign resource id must start/);
 		await assert.rejects(
 			() => campaign.writeResource("npc/nesta.md", campaignResource({ settingId: SETTING_ID, id: SHRINE_ID })),
 			/must not claim to be immutable/,
@@ -496,13 +495,22 @@ describe("topic resources", () => {
 
 	it("queries selected setting canon and campaign developments together", async () => {
 		const { campaign } = await freshWithSetting();
-		await campaign.writeResource("npc/nesta.md", campaignResource({
-			supersedes: SHRINE_ID,
-			body: "Nesta confirms the shrine predates the present river cult.",
-		}));
+		await campaign.writeResource(
+			"npc/nesta.md",
+			campaignResource({
+				supersedes: SHRINE_ID,
+				body: "Nesta confirms the shrine predates the present river cult.",
+			}),
+		);
 		const found = await campaign.queryResources({ text: "predates", audience: "gm" });
-		assert.deepEqual(found.map((record) => record.origin), ["campaign", "pack"]);
-		assert.deepEqual(found.map((record) => record.resource.name), ["Nesta", "Old Riverside Shrine"]);
+		assert.deepEqual(
+			found.map((record) => record.origin),
+			["campaign", "pack"],
+		);
+		assert.deepEqual(
+			found.map((record) => record.resource.name),
+			["Nesta", "Old Riverside Shrine"],
+		);
 	});
 
 	it("reads a packaged resource by stable id without making it writable", async () => {
@@ -514,20 +522,24 @@ describe("topic resources", () => {
 	});
 
 	it("recalls selected setting map metadata and pins by id", async () => {
-		const mapRegistry = createRegistry([{
-			id: "greywater-map-pack",
-			settings: [settingRegistry.requireSetting(SETTING_ID)],
-			resources: settingRegistry.resourcesForSetting(SETTING_ID),
-			imageMaps: [{
-				schemaVersion: 1,
-				id: "portents/greywater/map/region",
-				settingId: SETTING_ID,
-				name: "Greywater Province",
-				scope: "region",
-				asset: { key: "maps/region.webp", mimeType: "image/webp", width: 1200, height: 510, alt: "A river province." },
-				pins: [{ id: "shrine", x: 0.4, y: 0.7, label: "Shrine", resourceId: SHRINE_ID }],
-			}],
-		}]);
+		const mapRegistry = createRegistry([
+			{
+				id: "greywater-map-pack",
+				settings: [settingRegistry.requireSetting(SETTING_ID)],
+				resources: settingRegistry.resourcesForSetting(SETTING_ID),
+				imageMaps: [
+					{
+						schemaVersion: 1,
+						id: "portents/greywater/map/region",
+						settingId: SETTING_ID,
+						name: "Greywater Province",
+						scope: "region",
+						asset: { key: "maps/region.webp", mimeType: "image/webp", width: 1200, height: 510, alt: "A river province." },
+						pins: [{ id: "shrine", x: 0.4, y: 0.7, label: "Shrine", resourceId: SHRINE_ID }],
+					},
+				],
+			},
+		]);
 		const d = { ...deps(), registry: mapRegistry };
 		const campaign = await Campaign.create(d, { ...INPUT, settingId: SETTING_ID });
 		assert.equal(campaign.settingImageMaps()[0].packId, "greywater-map-pack");
@@ -616,24 +628,30 @@ describe("the world", () => {
 
 	it("refuses an unknown section", async () => {
 		const { campaign } = await fresh();
-		await assert.rejects(
-			() => campaign.addToWorld("Weather" as "NPCs", "x"),
-			/Unknown world section/,
-		);
+		await assert.rejects(() => campaign.addToWorld("Weather" as "NPCs", "x"), /Unknown world section/);
 	});
 });
 describe("durable roll actions", () => {
 	it("rejects non-string and unknown statuses while reading an action", async () => {
 		const { campaign, d } = await fresh();
-		for (const [id, status] of [["array", ["pending"]], ["object", { value: "pending" }], ["unknown", "waiting"]] as const) {
-			await d.storage.write(`${campaign.keys.dir}/actions/${id}.json`, JSON.stringify({
-				id, expression: "1d20", reason: "test", status,
-			}));
+		for (const [id, status] of [
+			["array", ["pending"]],
+			["object", { value: "pending" }],
+			["unknown", "waiting"],
+		] as const) {
+			await d.storage.write(
+				`${campaign.keys.dir}/actions/${id}.json`,
+				JSON.stringify({
+					id,
+					expression: "1d20",
+					reason: "test",
+					status,
+				}),
+			);
 			await assert.rejects(() => campaign.readRollAction(id), /corrupt/);
 		}
 	});
 });
-
 
 describe("characters", () => {
 	it("creates, lists and reads a sheet", async () => {

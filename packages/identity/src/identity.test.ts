@@ -54,10 +54,13 @@ test("local credentials store SHA-256 digests and revoke independently by owner-
 	assert.match(first.credential, /^ptl1_[A-Za-z0-9_-]{43}$/);
 	assert.notEqual(first.id, second.id);
 	assert.notEqual(first.credential, second.credential);
-	assert.deepEqual([...repository.records.values()], [
-		{ id: first.id, digest: digest(first.credential), principalId: "principal-1" },
-		{ id: second.id, digest: digest(second.credential), principalId: "principal-1" },
-	]);
+	assert.deepEqual(
+		[...repository.records.values()],
+		[
+			{ id: first.id, digest: digest(first.credential), principalId: "principal-1" },
+			{ id: second.id, digest: digest(second.credential), principalId: "principal-1" },
+		],
+	);
 	assert.deepEqual(await authenticateBearer(`Bearer ${first.credential}`, provider, []), { id: "principal-1" });
 	assert.deepEqual(await authenticateBearer(`Bearer ${second.credential}`, provider, []), { id: "principal-1" });
 
@@ -94,8 +97,14 @@ test("reserved local credentials never fall through to federated providers", asy
 });
 
 test("campaign and asset ownership deny other principals without exposing existence", async () => {
-	const campaignOwners = new Map([["campaign-a", "alice"], ["campaign-b", "bob"]]);
-	const assetCampaigns = new Map([["asset-a", "campaign-a"], ["asset-b", "campaign-b"]]);
+	const campaignOwners = new Map([
+		["campaign-a", "alice"],
+		["campaign-b", "bob"],
+	]);
+	const assetCampaigns = new Map([
+		["asset-a", "campaign-a"],
+		["asset-b", "campaign-b"],
+	]);
 	const ownership: CampaignAssetOwnership = {
 		async listOwnedCampaignIds(principalId) {
 			return [...campaignOwners].filter(([, owner]) => owner === principalId).map(([id]) => id);
@@ -117,16 +126,25 @@ test("campaign and asset ownership deny other principals without exposing existe
 });
 
 test("federated identities reject unmapped or empty claims and distinguish issuer namespaces", async () => {
-	const verifier = federatedProvider(async (token) => {
-		switch (token) {
-			case "mapped": return { type: "verified", identity: { issuer: "https://one.example", subject: "same-subject" } };
-			case "other-issuer": return { type: "verified", identity: { issuer: "https://two.example", subject: "same-subject" } };
-			case "empty-issuer": return { type: "verified", identity: { issuer: "", subject: "same-subject" } };
-			case "empty-subject": return { type: "verified", identity: { issuer: "https://one.example", subject: "" } };
-			case "bad": return { type: "rejected" };
-			default: return { type: "unrecognized" };
-		}
-	}, async (issuer, subject) => issuer === "https://one.example" && subject === "same-subject" ? "principal-7" : null);
+	const verifier = federatedProvider(
+		async (token) => {
+			switch (token) {
+				case "mapped":
+					return { type: "verified", identity: { issuer: "https://one.example", subject: "same-subject" } };
+				case "other-issuer":
+					return { type: "verified", identity: { issuer: "https://two.example", subject: "same-subject" } };
+				case "empty-issuer":
+					return { type: "verified", identity: { issuer: "", subject: "same-subject" } };
+				case "empty-subject":
+					return { type: "verified", identity: { issuer: "https://one.example", subject: "" } };
+				case "bad":
+					return { type: "rejected" };
+				default:
+					return { type: "unrecognized" };
+			}
+		},
+		async (issuer, subject) => (issuer === "https://one.example" && subject === "same-subject" ? "principal-7" : null),
+	);
 	const local = new LocalCredentialProvider(new MemoryCredentialRepository());
 
 	assert.deepEqual(await authenticateBearer("Bearer mapped", local, [verifier]), { id: "principal-7" });
@@ -153,11 +171,15 @@ test("only unrecognized federated credentials fall through; rejection and provid
 	await assert.rejects(authenticateBearer("Bearer rejected", local, [rejected, later]), UnauthenticatedError);
 	assert.equal(laterProviderCalls, 0);
 
-	const verifierFailure = federatedProvider(async () => { throw new Error("provider offline"); });
+	const verifierFailure = federatedProvider(async () => {
+		throw new Error("provider offline");
+	});
 	await assert.rejects(authenticateBearer("Bearer outage", local, [verifierFailure, later]), /provider offline/);
 	const directoryFailure = federatedProvider(
 		async () => ({ type: "verified", identity: { issuer: "https://id.example", subject: "subject" } }),
-		async () => { throw new Error("directory offline"); },
+		async () => {
+			throw new Error("directory offline");
+		},
 	);
 	await assert.rejects(authenticateBearer("Bearer mapped", local, [directoryFailure, later]), /directory offline/);
 	assert.equal(laterProviderCalls, 0);

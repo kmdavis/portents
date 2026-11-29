@@ -213,7 +213,10 @@ describe("drift between the two projections", () => {
 		const sheet = brannoc();
 		const stripped: Sheet = {
 			data: sheet.data,
-			body: sheet.body.split("\n").filter((line) => !line.includes("HP") && !line.includes("Status")).join("\n"),
+			body: sheet.body
+				.split("\n")
+				.filter((line) => !line.includes("HP") && !line.includes("Status"))
+				.join("\n"),
 		};
 		assert.ok(sheetProblems(stripped).some((p) => /"Status" section is missing/.test(p)));
 	});
