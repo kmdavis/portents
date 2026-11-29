@@ -30,7 +30,9 @@ operation is exposed. Storage keys, causes, and backend messages are never
 returned to HTTP clients.
 
 Dice parsing, rolls, and odds share deterministic core computation budgets.
-Over-budget authenticated commands return `DICE_BUDGET_EXCEEDED` with HTTP 400.
+Over-budget authenticated commands return `INVALID_INPUT` with
+`details.reason: "DICE_BUDGET_EXCEEDED"` and HTTP 400 for compatibility with
+existing protocol clients.
 
 `backup` uses SQLite's online backup API and includes campaign data, credentials, ownership records, and idempotency receipts. It refuses to overwrite an existing destination. On POSIX, the destination is created as mode `0600` from creation. Protect backups like the live database.
 

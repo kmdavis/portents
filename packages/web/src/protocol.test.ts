@@ -143,11 +143,67 @@ describe("typed gameplay protocol", () => {
 		);
 	});
 
-	it("rejects over-budget dice operations with the stable typed protocol code", () => {
+	it("normalizes over-budget dice operations to legacy invalid input with a stable detail", () => {
 		assert.throws(
-			() => parseCommandRequest({ version: PROTOCOL_VERSION, command: { type: "dice.odds", expression: "2000d6kh1" } }),
-			(error: unknown) => error instanceof ProtocolValidationError && error.code === "DICE_BUDGET_EXCEEDED",
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "dice.odds", expression: "2000d6kh1" },
+				}),
+			(error: unknown) => error instanceof ProtocolValidationError && error.code === "INVALID_INPUT" && error.details?.reason === "DICE_BUDGET_EXCEEDED",
 		);
+	});
+
+	it("accepts budget rejections from the new server using the legacy error code", async () => {
+		const legacyCodes = [
+			"INVALID_INPUT",
+			"UNSUPPORTED_VERSION",
+			"UNAUTHENTICATED",
+			"UNAUTHORIZED",
+			"NOT_FOUND",
+			"STALE_REVISION",
+			"IDEMPOTENCY_CONFLICT",
+			"STORAGE_FAILURE",
+			"INTERNAL_ERROR",
+			"SERVER_BUSY",
+		] as const;
+		const response = {
+			version: PROTOCOL_VERSION,
+			error: {
+				code: "INVALID_INPUT",
+				message: "Dice analysis exceeds the work limit",
+				details: { reason: "DICE_BUDGET_EXCEEDED" },
+			},
+		};
+		const client = createCommandClient(async () => response);
+		await assert.rejects(
+			() => client.execute({ type: "dice.odds", expression: "1d20" }),
+			(error: unknown) =>
+				error instanceof ProtocolCommandError &&
+				legacyCodes.includes(error.code as (typeof legacyCodes)[number]) &&
+				error.code === "INVALID_INPUT" &&
+				error.details?.reason === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.deepEqual(parseCommandResponse(response), response);
+		assert.throws(
+			() =>
+				parseCommandResponse({
+					version: PROTOCOL_VERSION,
+					error: { code: "DICE_BUDGET_EXCEEDED", message: "budget" },
+				}),
+			ProtocolValidationError,
+		);
+
+		let malformedCalls = 0;
+		const malformedClient = createCommandClient(async () => {
+			malformedCalls++;
+			return {
+				version: PROTOCOL_VERSION,
+				error: { code: "DICE_BUDGET_EXCEEDED", message: "budget" },
+			};
+		});
+		await assert.rejects(() => malformedClient.execute({ type: "dice.odds", expression: "1d20" }), ProtocolValidationError);
+		assert.equal(malformedCalls, 1);
 	});
 	it("validates command metadata and returns committed revisions", async () => {
 		const request = { type: "dice.roll" as const, expression: "1d20" };

@@ -135,7 +135,13 @@ describe("local and self-hosted command server", () => {
 
 			const rejectedOdds = await postCommand(app, owner.credential, { type: "dice.odds", expression: "2000d6kh1" });
 			assert.equal(rejectedOdds.status, 400);
-			assert.equal(rejectedOdds.body.error?.code, "DICE_BUDGET_EXCEEDED");
+			assert.equal(rejectedOdds.body.error?.code, "INVALID_INPUT");
+			assert.equal(rejectedOdds.body.error?.details?.reason, "DICE_BUDGET_EXCEEDED");
+			for (const expression of ["4d6x", "4d6rr1"]) {
+				const odds = await postCommand(app, owner.credential, { type: "dice.odds", expression });
+				assert.equal(odds.status, 200, `${expression} should fit the bounded default analysis`);
+				assert.ok(odds.body.result?.type === "text" && odds.body.result.text.length > 0);
+			}
 
 			const createRequest = { type: "campaign.create", name: "Greywater", system: "5e" };
 			const firstCreate = await postCommand(app, owner.credential, createRequest, { idempotencyKey: "create-1" });
@@ -628,14 +634,15 @@ describe("local and self-hosted command server", () => {
 			const owner = await provider.issue("limits-owner");
 			const app = createServerApp(storage);
 			const cases = [
-				{ command: { type: "map.generate", rooms: 101 }, code: "INVALID_INPUT" },
-				{ command: { type: "deck.draw", deckId: "ordinary", count: 51 }, code: "INVALID_INPUT" },
-				{ command: { type: "dice.roll", expression: "x".repeat(4097) }, code: "DICE_BUDGET_EXCEEDED" },
+				{ command: { type: "map.generate", rooms: 101 }, code: "INVALID_INPUT", reason: undefined },
+				{ command: { type: "deck.draw", deckId: "ordinary", count: 51 }, code: "INVALID_INPUT", reason: undefined },
+				{ command: { type: "dice.roll", expression: "x".repeat(4097) }, code: "INVALID_INPUT", reason: "DICE_BUDGET_EXCEEDED" },
 			] as const;
-			for (const { command, code } of cases) {
+			for (const { command, code, reason } of cases) {
 				const result = await postCommand(app, owner.credential, command);
 				assert.equal(result.status, 400);
 				assert.equal(result.body.error?.code, code);
+				assert.equal(result.body.error?.details?.reason, reason);
 			}
 			const created = await postCommand(app, owner.credential, { type: "campaign.create", name: "Versioned", system: "5e" }, { idempotencyKey: "versioned" });
 			assert.equal(created.status, 200);
@@ -802,19 +809,30 @@ describe("local and self-hosted command server", () => {
 			const campaignText = await storage.read(`${root}/campaign.md`);
 			assert.ok(campaignText);
 			const campaign = parseDocument(campaignText);
+			const legacyPendingExpression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
 			await storage.write(
 				`${root}/campaign.md`,
 				stringifyDocument({
 					data: {
 						...campaign.data,
 						pendingRoll: {
-							expression: "1d20+5",
+							id: "pending_legacy",
+							expression: legacyPendingExpression,
 							reason: "archive check",
 							requestedAt: "2025-01-01T00:00:00.000Z",
 						},
 					},
 					body: campaign.body,
 				}),
+			);
+			await storage.write(
+				`${root}/actions/pending_legacy.json`,
+				`${JSON.stringify({
+					id: "pending_legacy",
+					expression: legacyPendingExpression,
+					reason: "archive check",
+					status: "pending",
+				})}\n`,
 			);
 			await storage.write(
 				`${root}/characters/iria.md`,
@@ -841,30 +859,29 @@ describe("local and self-hosted command server", () => {
 				key: assertValidKey(`${root}/rolls.jsonl`),
 				clock: fixedClock("2025-01-01T00:00:00.000Z"),
 			});
+			const historicalExpression = `${"(".repeat(65)}1d20+5${")".repeat(65)}`;
 			const completedLedgerEntry = await ledger.append({
 				kind: "roll",
-				request: "1d20+5",
+				request: historicalExpression,
 				reason: "archive check",
 				result: "1d20+5: [17] = **17**",
 				total: 17,
 				dc: 15,
 				outcome: "success",
 			});
-			await storage.write(
-				`${root}/actions/completed_1.json`,
-				`${JSON.stringify({
-					id: "completed_1",
-					expression: "1d20+5",
-					reason: "archive check",
-					dc: 15,
-					status: "completed",
-					result: {
-						lines: [`${completedLedgerEntry.id}  1d20+5: [17] = **17** — success`],
-						totals: [17],
-						ledger: [{ id: completedLedgerEntry.id, kind: "roll" }],
-					},
-				})}\n`,
-			);
+			const historicalAction = {
+				id: "completed_1",
+				expression: historicalExpression,
+				reason: "archive check",
+				dc: 15,
+				status: "completed",
+				result: {
+					lines: [`${completedLedgerEntry.id}  1d20+5: [17] = **17** — success`],
+					totals: [17],
+					ledger: [{ id: completedLedgerEntry.id, kind: "roll" }],
+				},
+			};
+			await storage.write(`${root}/actions/completed_1.json`, `${JSON.stringify(historicalAction)}\n`);
 			const deckId = commonContent.flatMap((pack) => pack.decks ?? [])[0]?.id;
 			assert.ok(deckId);
 			const deck = new WebSession().registry.deck(deckId);
@@ -915,6 +932,26 @@ describe("local and self-hosted command server", () => {
 				body: JSON.stringify(legacyArchive),
 			});
 			assert.equal(legacyImport.status, 201, JSON.stringify(await legacyImport.clone().json()));
+			const importedLegacy = (await legacyImport.json()) as { campaignId: string; slug: string };
+			const legacyImportedRoot = `campaigns/${importedLegacy.campaignId}/campaigns/archive-source`;
+			assert.equal(await storage.read(`${legacyImportedRoot}/actions/completed_1.json`), `${JSON.stringify(historicalAction)}\n`);
+			assert.equal(await storage.read(`${legacyImportedRoot}/rolls.jsonl`), archive.files.find((file) => file.path === "rolls.jsonl")!.contents);
+			assert.equal(
+				await storage.read(`${legacyImportedRoot}/actions/pending_legacy.json`),
+				`${JSON.stringify({
+					id: "pending_legacy",
+					expression: legacyPendingExpression,
+					reason: "archive check",
+					status: "pending",
+				})}\n`,
+			);
+			const declinedLegacyPending = await postCommand(
+				app,
+				customRecipient.credential,
+				{ type: "campaign.roll.decline", campaignId: importedLegacy.campaignId, requestId: "pending_legacy" },
+				{ expectedRevision: 0, idempotencyKey: "decline-legacy-pending" },
+			);
+			assert.equal(declinedLegacyPending.status, 200);
 			const customDeck = commonContent.flatMap((pack) => pack.decks ?? [])[0]!;
 			const customPack: ContentPack = {
 				id: "test-custom-deck-override",
@@ -1016,8 +1053,8 @@ describe("local and self-hosted command server", () => {
 			assert.equal(oversizedImport.status, 413);
 			const campaignKeysBeforeInvalidImport = await storage.list("campaigns/");
 			const exportedCampaignText = archive.files.find((file) => file.path === "campaign.md")!.contents;
-			assert.ok(exportedCampaignText.includes("expression: 1d20+5"));
-			const invalidPendingExpression = replaceCampaignDocument(archive, exportedCampaignText.replace("expression: 1d20+5", "expression: not dice"));
+			assert.ok(exportedCampaignText.includes(`expression: ${legacyPendingExpression}`));
+			const invalidPendingExpression = replaceCampaignDocument(archive, exportedCampaignText.replace(`expression: ${legacyPendingExpression}`, "expression: "));
 			const invalidPendingImport = await importRequest(recipient.credential, "archive-invalid-pending-expression", invalidPendingExpression);
 			assert.equal(invalidPendingImport.status, 400);
 			assert.deepEqual(await storage.list("campaigns/"), campaignKeysBeforeInvalidImport);

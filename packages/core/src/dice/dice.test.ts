@@ -7,6 +7,7 @@ import {
 	chanceOf,
 	DiceComputationLimitError,
 	diceSummary,
+	formatDistribution,
 	formatRoll,
 	MAX_PARSE_DEPTH,
 	MAX_REPEATS,
@@ -295,8 +296,9 @@ describe("formatting", () => {
 });
 
 describe("analyze", () => {
-	it("computes 2d6 exactly", () => {
-		const dist = analyze("2d6");
+	it("computes 2d6 exactly regardless of requested simulation count", () => {
+		const dist = analyze("2d6", 1);
+		assert.doesNotThrow(() => assertAnalysisBudget("2d6", 1));
 		assert.equal(dist.isSimulated, false);
 		assert.equal(dist.min, 2);
 		assert.equal(dist.max, 12);
@@ -316,6 +318,39 @@ describe("analyze", () => {
 		assert.ok(Math.abs(dist.mean - 12.24) < 0.15, `mean was ${dist.mean}`);
 	});
 
+	it("analyzes default exploding and reroll odds within the work budget", () => {
+		for (const expression of ["4d6x", "4d6rr<3"]) {
+			assert.doesNotThrow(() => assertAnalysisBudget(expression));
+			const dist = analyze(expression);
+			assert.equal(dist.isSimulated, true);
+			assert.ok(dist.sampleCount !== undefined && dist.sampleCount >= 1_000 && dist.sampleCount <= 50_000);
+			assert.ok(Math.abs([...dist.probabilities.values()].reduce((a, b) => a + b, 0) - 1) < 1e-9);
+		}
+	});
+
+	it("reduces Monte Carlo samples to the same preflighted work budget and reports the count", () => {
+		const expression = "60d6x";
+		assert.doesNotThrow(() => assertAnalysisBudget(expression));
+		const dist = analyze(expression);
+		assert.equal(dist.sampleCount, 1_023);
+		assert.match(formatDistribution(dist, expression), /1023 samples \(approximate\)/);
+	});
+
+	it("rejects only when the minimum safe analysis cannot fit", () => {
+		assert.throws(
+			() => assertAnalysisBudget("2000d6rr<7"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => analyze("2000d6rr<7"),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		assert.throws(
+			() => analyze("4d6kh3", 999),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+	});
+
 	it("computes hit chance against a DC", () => {
 		const dist = analyze("1d20+5");
 		assert.ok(Math.abs(chanceOf(dist, 15, "atLeast") - 0.55) < 1e-9);
@@ -328,9 +363,10 @@ describe("analyze", () => {
 	});
 
 	it("switches over-budget exact support to a bounded labeled simulation", () => {
-		const distribution = analyze("2d1000000", 100);
+		const distribution = analyze("2d1000000", 1_000);
 		assert.equal(distribution.isSimulated, true);
-		assert.ok(distribution.probabilities.size <= 100);
+		assert.equal(distribution.sampleCount, 1_000);
+		assert.ok(distribution.probabilities.size <= 1_000);
 	});
 
 	it("preflights repeated explosion output and cumulative analysis work", () => {
@@ -363,19 +399,15 @@ describe("analyze", () => {
 		);
 	});
 
-	it("preflights retained-value and intermediate exact-support limits", () => {
-		const expressions = [
-			[`1d1${"xo1".repeat(28)}`, 1],
-			["(1d900000+0)*0+1001d1", undefined],
-			["1d100000+10d1rr1", undefined],
-			[`1d1${"kh999".repeat(30)}x`, undefined],
-		] as const;
-		for (const [expression, iterations] of expressions) {
-			assert.throws(
-				() => (iterations === undefined ? assertAnalysisBudget(parse(expression)) : assertAnalysisBudget(parse(expression), iterations)),
-				(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
-			);
-		}
+	it("preflights retained values and simulates affordable intermediate support", () => {
+		const overflowing = parse(`1d1${"xo1".repeat(28)}`);
+		assert.throws(
+			() => assertAnalysisBudget(overflowing),
+			(error: unknown) => error instanceof DiceComputationLimitError && error.code === "DICE_BUDGET_EXCEEDED",
+		);
+		const distribution = analyze("(1d900000+0)*0+1001d1", 1_000);
+		assert.equal(distribution.isSimulated, true);
+		assert.equal(distribution.sampleCount, 1_000);
 	});
 
 	it("rejects simulations above the explicit iteration ceiling before sampling", () => {

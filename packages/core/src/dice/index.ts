@@ -132,6 +132,8 @@ export interface Distribution {
 	mean: number;
 	stdDev: number;
 	isSimulated: boolean;
+	/** Actual Monte Carlo sample count; absent for exact distributions. */
+	sampleCount?: number;
 }
 
 export class DiceComputationLimitError extends Error {
@@ -684,20 +686,29 @@ function exactPlanFits(plan: ExactPlan | null): plan is ExactPlan {
 }
 
 function assertAnalysisIterations(iterations: number): void {
-	if (!Number.isSafeInteger(iterations) || iterations < 1) throw new RangeError("Analysis iterations must be a positive safe integer");
+	if (!Number.isSafeInteger(iterations) || iterations < 1) {
+		throw new RangeError("Analysis iterations must be a positive safe integer");
+	}
 	if (iterations > MAX_ANALYSIS_ITERATIONS) {
 		throw new DiceComputationLimitError(`Dice analysis is limited to ${MAX_ANALYSIS_ITERATIONS} simulation iterations`);
 	}
 }
 
-function assertSimulationBudget(expr: ParsedExpression, iterations: number): void {
+const MIN_ANALYSIS_ITERATIONS = 1_000;
+
+function planSimulationIterations(expr: ParsedExpression, requested: number): number {
+	if (requested < MIN_ANALYSIS_ITERATIONS) {
+		throw new DiceComputationLimitError(`Dice analysis requires at least ${MIN_ANALYSIS_ITERATIONS} simulation samples`);
+	}
 	const plan = planRoll(expr.ast);
 	if (plan.retainedValues > MAX_ROLL_RETAINED_VALUES) {
 		throw new DiceComputationLimitError("Dice analysis exceeds the per-roll retained-value budget");
 	}
-	if (boundedMultiply(plan.work, iterations, MAX_ROLL_WORK + 1) > MAX_ROLL_WORK) {
-		throw new DiceComputationLimitError("Dice analysis exceeds the bounded cumulative simulation-work budget");
+	const feasible = Math.floor(MAX_ROLL_WORK / plan.work);
+	if (feasible < MIN_ANALYSIS_ITERATIONS) {
+		throw new DiceComputationLimitError(`Dice analysis exceeds the work limit at the minimum sample count (${MIN_ANALYSIS_ITERATIONS})`);
 	}
+	return Math.min(requested, feasible);
 }
 
 export function assertAnalysisBudget(input: string | ParsedExpression, iterations = MAX_ANALYSIS_ITERATIONS): ParsedExpression {
@@ -706,7 +717,7 @@ export function assertAnalysisBudget(input: string | ParsedExpression, iteration
 		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
 	}
 	assertAnalysisIterations(iterations);
-	if (!exactPlanFits(exactPlan(expr.ast))) assertSimulationBudget(expr, iterations);
+	if (!exactPlanFits(exactPlan(expr.ast))) planSimulationIterations(expr, iterations);
 	return expr;
 }
 
@@ -1025,7 +1036,7 @@ function exactDist(node: Expr): Map<number, number> | null {
 	}
 }
 
-function statsOf(probabilities: Map<number, number>, isSimulated: boolean): Distribution {
+function statsOf(probabilities: Map<number, number>, isSimulated: boolean, sampleCount?: number): Distribution {
 	if (probabilities.size === 0 || probabilities.size > MAX_EXACT_SUPPORT) {
 		throw new DiceComputationLimitError(`Dice distribution support is limited to ${MAX_EXACT_SUPPORT} outcomes`);
 	}
@@ -1046,6 +1057,7 @@ function statsOf(probabilities: Map<number, number>, isSimulated: boolean): Dist
 		mean,
 		stdDev: Math.sqrt(Math.max(0, meanSq - mean * mean)),
 		isSimulated,
+		...(sampleCount === undefined ? {} : { sampleCount }),
 	};
 }
 
@@ -1061,15 +1073,15 @@ export function analyze(input: string | ParsedExpression, iterations = MAX_ANALY
 		if (probabilities) return statsOf(probabilities, false);
 	}
 
-	assertSimulationBudget(expr, iterations);
+	const sampleCount = planSimulationIterations(expr, iterations);
 	const counts = new Map<number, number>();
-	for (let i = 0; i < iterations; i++) {
+	for (let i = 0; i < sampleCount; i++) {
 		const total = rollExpressionUnchecked(expr).total;
 		counts.set(total, (counts.get(total) ?? 0) + 1);
 	}
 	const probabilities = new Map<number, number>();
-	for (const [value, count] of counts) probabilities.set(value, count / iterations);
-	return statsOf(probabilities, true);
+	for (const [value, count] of counts) probabilities.set(value, count / sampleCount);
+	return statsOf(probabilities, true, sampleCount);
 }
 /** Chance the expression meets a target, e.g. "at least 15". */
 export function chanceOf(dist: Distribution, target: number, mode: "atLeast" | "atMost" | "exactly"): number {
@@ -1103,9 +1115,12 @@ export function formatDistribution(dist: Distribution, expression: string): stri
 	if (expression.length > MAX_EXPRESSION_LENGTH) {
 		throw new DiceComputationLimitError(`Dice expressions are limited to ${MAX_EXPRESSION_LENGTH} characters`);
 	}
+	const sampleInfo = dist.sampleCount === undefined ? "" : ` · ${dist.sampleCount} samples (approximate)`;
 	const lines = [
 		`**${expression}**`,
-		`Range ${tidy(dist.min)}–${tidy(dist.max)} · mean ${dist.mean.toFixed(2)} · σ ${dist.stdDev.toFixed(2)} ${dist.isSimulated ? "(simulated)" : "(exact)"}`,
+		`Range ${tidy(dist.min)}–${tidy(dist.max)} · mean ${dist.mean.toFixed(2)} · σ ${dist.stdDev.toFixed(2)} ${
+			dist.isSimulated ? `(simulated${sampleInfo})` : "(exact)"
+		}`,
 	];
 
 	const sorted = [...dist.probabilities.entries()].sort((a, b) => a[0] - b[0]);

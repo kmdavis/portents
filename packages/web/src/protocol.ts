@@ -308,7 +308,6 @@ export type ResultFor<C extends Command> = CommandResultMap[C["type"]];
 export const PROTOCOL_ERROR_CODES = [
 	"INVALID_INPUT",
 	"UNSUPPORTED_VERSION",
-	"DICE_BUDGET_EXCEEDED",
 	"UNAUTHENTICATED",
 	"UNAUTHORIZED",
 	"NOT_FOUND",
@@ -346,7 +345,7 @@ export class ProtocolValidationError extends Error {
 export function normalizeProtocolError(error: unknown): ProtocolValidationError {
 	if (error instanceof ProtocolValidationError) return error;
 	if (error instanceof DiceComputationLimitError) {
-		return new ProtocolValidationError(error.message, error.code);
+		return new ProtocolValidationError(error.message, "INVALID_INPUT", { reason: "DICE_BUDGET_EXCEEDED" });
 	}
 	if (error instanceof EntityNotFoundError || error instanceof ActorNotFoundError) {
 		return new ProtocolValidationError("Requested resource was not found", "NOT_FOUND", {
