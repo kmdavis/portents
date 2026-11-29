@@ -13,7 +13,7 @@ import {
 	stringifyDocument, stringifyResourceDocument, stringifySheet, type ContentPack, type ContentRegistry,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
+import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
 import { PROTOCOL_VERSION, WebSession, type CommandResponse } from "@portents/web";
 import { createServerApp } from "./app.ts";
 import { DATABASE_FILENAME, installLocalServer, startServer } from "./runtime.ts";
@@ -142,6 +142,19 @@ describe("local and self-hosted command server", () => {
 			assert.equal((journal?.match(/## Opening/g) ?? []).length, 1);
 			const deckId = new WebSession({ storage: new MemoryStorage(), seed: "server-deck-catalog" }).deckIds()[0];
 			assert.ok(deckId);
+			const rejectedOldDraw = await app.request("/api/commands", {
+				method: "POST",
+				headers: { authorization: `Bearer ${owner.credential}`, "content-type": "application/json" },
+				body: JSON.stringify({
+					version: 1,
+					command: { type: "deck.draw", campaignId, deckId },
+					expectedRevision: 1,
+					idempotencyKey: "old-client-draw",
+				}),
+			});
+			assert.equal(rejectedOldDraw.status, 400);
+			assert.equal((await rejectedOldDraw.json() as CommandResponse).error?.code, "UNSUPPORTED_VERSION");
+			assert.equal(await storage.read(`campaigns/${campaignId}/campaigns/greywater/piles.json`), undefined);
 			const draw = await postCommand(app, owner.credential, {
 				type: "deck.draw", campaignId, deckId,
 			}, { expectedRevision: 1, idempotencyKey: "draw-1" });
@@ -232,12 +245,16 @@ describe("local and self-hosted command server", () => {
 				type: "campaign.roll.decline", campaignId, requestId: "roll_1",
 			}, { expectedRevision: 1, idempotencyKey: "roll-resolve" });
 			assert.equal(changed.body.error?.code, "IDEMPOTENCY_CONFLICT");
-			const stale = await postCommand(replayApp, owner.credential, resolution, { expectedRevision: 2, idempotencyKey: "roll-resolve-again" });
+			const stale = await postCommand(replayApp, owner.credential, resolution, { expectedRevision: 1, idempotencyKey: "roll-resolve-again" });
 			const reusedId = await postCommand(replayApp, owner.credential, {
 				...request, expression: "2d20", reason: "changed",
 			}, { expectedRevision: 2, idempotencyKey: "roll-reuse" });
 			assert.equal(reusedId.body.error?.code, "IDEMPOTENCY_CONFLICT");
 			assert.equal(stale.body.error?.code, "STALE_REVISION");
+			const acknowledged = await postCommand(replayApp, owner.credential, {
+				type: "campaign.roll.acknowledge", campaignId, requestId: "roll_1",
+			}, { expectedRevision: 2, idempotencyKey: "roll-acknowledge" });
+			assert.equal(acknowledged.body.revision, 3);
 
 			const root = `campaigns/${campaignId}/campaigns/roll-resume`;
 			const action = JSON.parse((await storage.read(`${root}/actions/roll_1.json`))!);
@@ -657,6 +674,28 @@ describe("local and self-hosted command server", () => {
 			]) assert.ok(archive.files.some((file) => file.path === path), `missing ${path}`);
 			assert.match(archive.files.find((file) => file.path === "campaign.md")!.contents, /pendingRoll/);
 			assert.doesNotMatch(JSON.stringify(archive), /credentials|idempotency|server\/owners/i);
+			const legacyPackVersions = commonContent.map(contentPackVersion).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+			const legacyPayload = {
+				format: archive.format,
+				version: 1,
+				campaignSlug: archive.campaignSlug,
+				packVersions: legacyPackVersions,
+				files: archive.files,
+			};
+			const legacyArchive = parseCampaignArchive({
+				...legacyPayload,
+				sha256: archiveDigest(archiveCanonicalJson(legacyPayload)),
+			});
+			const legacyImport = await app.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${customRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-v1-legacy-packs",
+				},
+				body: JSON.stringify(legacyArchive),
+			});
+			assert.equal(legacyImport.status, 201, JSON.stringify(await legacyImport.clone().json()));
 			const customDeck = commonContent.flatMap((pack) => pack.decks ?? [])[0]!;
 			const customPack: ContentPack = {
 				id: "test-custom-deck-override",
@@ -829,6 +868,7 @@ describe("local and self-hosted command server", () => {
 				["archive-action-wrong-total", (action: Record<string, any>) => { action.result.totals[0] = 18; }],
 				["archive-action-wrong-expression", (action: Record<string, any>) => { action.expression = "1d20"; }],
 				["archive-action-wrong-reason", (action: Record<string, any>) => { action.reason = "unrelated"; }],
+				["archive-action-non-roll-kind", (action: Record<string, any>) => { action.kind = "oracle"; }],
 				["archive-action-invalid-expression", (action: Record<string, any>) => { action.expression = "not dice"; }],
 				["archive-action-inconsistent-line", (action: Record<string, any>) => { action.result.lines[0] = "unrelated"; }],
 			] as const) {

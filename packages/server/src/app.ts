@@ -6,6 +6,7 @@ import {
 	deckSize,
 	executeCampaignCommand,
 	IdempotencyConflictError,
+	isRollEventKind,
 	parse,
 	parseDocument,
 	pileMatchesDeck,
@@ -74,6 +75,14 @@ function archiveVersionsForRegistry(registry: ContentRegistry): readonly { reado
 			.digest("hex");
 		return { id: contentVersion.id, version: `sha256:${orderedVersion}` };
 	}).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly { readonly id: string; readonly version: string }[] {
+	if (typeof registry.packs !== "function") throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
+	const packs = registry.packs();
+	const installedIds = packs.map(({ id }) => id).sort();
+	const defaultIds = commonContent.map(({ id }) => id).sort();
+	if (installedIds.length !== defaultIds.length || installedIds.some((id, index) => id !== defaultIds[index])) return [];
+	return packs.map(contentPackVersion).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 }
 
 export interface ServerCommandOutcome {
@@ -232,6 +241,7 @@ function campaignMutation(command: Command): boolean {
 		case "campaign.roll.request":
 		case "campaign.roll.resolve":
 		case "campaign.roll.decline":
+		case "campaign.roll.acknowledge":
 		case "sheet.create":
 		case "sheet.setMain":
 		case "sheet.patchStatus":
@@ -440,14 +450,13 @@ function requireArchiveIdempotencyKey(value: string | undefined): string {
 function requireCompatibleArchivePacks(
 	archive: CampaignArchiveV1,
 	packVersions: readonly { readonly id: string; readonly version: string }[],
+	legacyPackVersions: readonly { readonly id: string; readonly version: string }[],
 ): void {
-	if (archive.packVersions.length !== packVersions.length ||
-		archive.packVersions.some((required, index) => {
-			const installed = packVersions[index];
-			return required.id !== installed?.id || required.version !== installed.version;
-		})) {
-		throw new ProtocolValidationError("Campaign archive requires unavailable or incompatible content packs");
-	}
+	const currentMatches = archive.packVersions.length === packVersions.length &&
+		archive.packVersions.every((required, index) => required.id === packVersions[index]?.id && required.version === packVersions[index]?.version);
+	const legacyMatches = archive.packVersions.length === legacyPackVersions.length &&
+		archive.packVersions.every((required, index) => required.id === legacyPackVersions[index]?.id && required.version === legacyPackVersions[index]?.version);
+	if (!currentMatches && !legacyMatches) throw new ProtocolValidationError("Campaign archive requires unavailable or incompatible content packs");
 }
 
 function parseArchiveImportReplay(value: string): { readonly version: 1; readonly fingerprint: string; readonly campaignId: string } {
@@ -504,7 +513,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 				typeof pending.reason !== "string" ||
 				typeof pending.requestedAt !== "string" || Number.isNaN(Date.parse(pending.requestedAt)) ||
 				(pending.id !== undefined && (typeof pending.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pending.id))) ||
-				(pending.kind !== undefined && typeof pending.kind !== "string") ||
+				(pending.kind !== undefined && (typeof pending.kind !== "string" || !isRollEventKind(pending.kind))) ||
 				(pending.dc !== undefined && (typeof pending.dc !== "number" || !Number.isFinite(pending.dc)))
 			)) invalidCampaignArchiveData();
 			if (fields.length > 0) {
@@ -542,6 +551,12 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 					action.expression !== pendingRecord?.expression || action.reason !== pendingRecord?.reason ||
 					action.dc !== pendingRecord?.dc || action.kind !== pendingRecord?.kind ||
 					action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
+				pendingActionId = actionId;
+			}
+			if (action.status === "completed" && pendingId === actionId) {
+				if (pendingActionId !== undefined || action.expression !== pendingRecord?.expression ||
+					action.reason !== pendingRecord?.reason || action.dc !== pendingRecord?.dc ||
+					action.kind !== pendingRecord?.kind || action.actor !== pendingRecord?.actor) invalidCampaignArchiveData();
 				pendingActionId = actionId;
 			}
 			if (action.status === "completed") {
@@ -662,6 +677,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 	const app = new Hono();
 	const registry = options.registry ?? createRegistry(commonContent);
 	const archivePackVersions = archiveVersionsForRegistry(registry);
+	const legacyArchivePackVersions = legacyArchiveVersionsForRegistry(registry);
 	let admittedRequests = 0;
 	let admittedArchiveTransfers = 0;
 	const maxAdmittedRequests = 64;
@@ -753,7 +769,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 				}
 				throw error;
 			}
-			requireCompatibleArchivePacks(archive, archivePackVersions);
+			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
 			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry);
 			return context.json(
 				{ campaignId: imported.campaignId, slug: archive.campaignSlug },

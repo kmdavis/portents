@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { EntityNotFoundError, formatRoll, InvalidKeyError, roll, seededRandomSource, StorageError, StorageUnavailableError } from "@portents/core";
+import { createSheet, EntityNotFoundError, formatRoll, InvalidKeyError, roll, seededRandomSource, StorageError, StorageUnavailableError } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
 import { WebSession } from "./session.ts";
 import { executeCommand } from "./commands.ts";
@@ -382,7 +382,15 @@ describe("shared gameplay commands", () => {
 		assert.equal(result.type, "roll");
 		if (result.type !== "roll") return;
 		assert.equal(result.ledger.length, 1);
-		const afterResolve = await resumed.loadCampaign(campaign.slug);
+		const restarted = new WebSession({ storage, seed: "durable-roll" });
+		const recovered = await executeCommand(restarted, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "request_1",
+		}));
+		assert.deepEqual(recovered, result);
+		await executeCommand(restarted, request({
+			type: "campaign.roll.acknowledge", campaignId: campaign.slug, requestId: "request_1",
+		}));
+		const afterResolve = await restarted.loadCampaign(campaign.slug);
 		assert.equal(afterResolve.pendingRoll, undefined);
 		assert.equal(afterResolve.ledger.recent(1)[0]?.kind, "hit");
 		assert.equal(afterResolve.ledger.recent(1)[0]?.reason, "open the gate");
@@ -398,12 +406,37 @@ describe("shared gameplay commands", () => {
 		})));
 		assert.equal((await resumed.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
 	});
+	it("binds an id-less legacy pending roll only to its original details", async () => {
+		const storage = new MemoryStorage();
+		const session = new WebSession({ storage, seed: "legacy-roll" });
+		const campaign = await session.createCampaign("Legacy", "generic");
+		await campaign.setPendingRoll({
+			expression: "1d20+2",
+			reason: "old request",
+			dc: 12,
+			kind: "skill",
+		});
+		await assert.rejects(() => executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "legacy_1",
+			expression: "1d20+3", reason: "old request", dc: 12, kind: "skill",
+		})), /original details/);
+		await executeCommand(session, request({
+			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "legacy_1",
+			expression: "1d20+2", reason: "old request", dc: 12, kind: "skill", audience: "player",
+		}));
+		const result = await executeCommand(session, request({
+			type: "campaign.roll.resolve", campaignId: campaign.slug, requestId: "legacy_1",
+		}));
+		assert.equal(result.type, "roll");
+		assert.equal((await session.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+	});
 
 
 	it("omits unclassified material from player context", async () => {
-		const session = new WebSession({ storage: new MemoryStorage() });
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "player-context-projection" });
 		const campaign = await session.createCampaign("Projection", "generic");
-		await campaign.setScene({ summary: "Private scene" });
+		await campaign.writeCharacter(createSheet({ name: "Hidden", meta: { audience: "gm" } }));
+		await campaign.setActiveCharacter("Hidden");
 		await campaign.rememberResource({ kind: "npc", name: "Secret", body: "GM-only" });
 		for (let index = 0; index < 21; index++) {
 			await campaign.rememberResource({
@@ -415,6 +448,9 @@ describe("shared gameplay commands", () => {
 		}
 
 		await campaign.rememberResource({ kind: "npc", name: "Guide", body: "Safe", audience: ["all"] });
+		await session.roll("1d20", { record: true, campaign, reason: "secret roll" });
+		const deckId = session.deckIds()[0]!;
+		await session.drawOutcome(deckId, 1, { record: true, campaign });
 		await executeCommand(session, request({
 			type: "campaign.roll.request", campaignId: campaign.slug, requestId: "private_roll",
 			expression: "1d20", reason: "private", audience: "gm",
@@ -428,6 +464,10 @@ describe("shared gameplay commands", () => {
 		assert.deepEqual(result.resources.map(({ name }) => name), ["Guide"]);
 		assert.deepEqual(result.recentLedger, []);
 		assert.equal(result.pendingRoll, undefined);
+		assert.equal(result.campaign.activeCharacter, undefined);
+		assert.equal(result.campaign.rolls, undefined);
+		assert.equal(result.campaign.draws, undefined);
+		assert.equal(result.campaign.sessions, undefined);
 	});
 	it("rejects invalid durable roll expressions before writing an action", async () => {
 		const session = new WebSession({ storage: new MemoryStorage() });

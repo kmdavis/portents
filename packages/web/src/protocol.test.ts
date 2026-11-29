@@ -22,6 +22,10 @@ describe("typed gameplay protocol", () => {
 			() => parseCommandRequest({ version: PROTOCOL_VERSION + 1, command: { type: "campaign.list" } }),
 			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
 		);
+		assert.throws(
+			() => parseCommandRequest({ version: 1, command: { type: "deck.draw", campaignId: "campaign", deckId: "deck" } }),
+			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
+		);
 	});
 
 	it("requires campaign identity and rejects unknown operation fields", () => {
@@ -82,6 +86,28 @@ describe("typed gameplay protocol", () => {
 			version: PROTOCOL_VERSION,
 			command: { type: "campaign.context", campaignId: "outer-id", audience: "unknown" },
 		}), ProtocolValidationError);
+	});
+	it("accepts only roll event kinds for dice and durable player-roll commands", () => {
+		for (const kind of ["roll", "hit", "damage", "skill", "save", "death-save", "initiative"]) {
+			assert.doesNotThrow(() => parseCommandRequest({
+				version: PROTOCOL_VERSION,
+				command: { type: "dice.roll", expression: "1d20", kind },
+			}));
+			assert.doesNotThrow(() => parseCommandRequest({
+				version: PROTOCOL_VERSION,
+				command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
+			}));
+		}
+		for (const kind of ["card", "table", "oracle", "map", "shuffle"]) {
+			assert.throws(() => parseCommandRequest({
+				version: PROTOCOL_VERSION,
+				command: { type: "dice.roll", expression: "1d20", kind },
+			}), ProtocolValidationError);
+			assert.throws(() => parseCommandRequest({
+				version: PROTOCOL_VERSION,
+				command: { type: "campaign.roll.request", campaignId: "campaign", requestId: "request_1", expression: "1d20", reason: "test", kind },
+			}), ProtocolValidationError);
+		}
 	});
 
 	it("rejects non-JSON values and non-finite numeric arguments", () => {
@@ -205,12 +231,31 @@ describe("typed gameplay protocol", () => {
 			() => parseCommandResponse({ version: PROTOCOL_VERSION, result: { type: "roll", lines: [], totals: [], ledger: [], fabricated: true } }),
 			ProtocolValidationError,
 		);
+		assert.throws(
+			() => parseCommandResponse({ version: 1, result: { type: "text", text: "legacy response" } }),
+			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
+		);
+	});
+	it("reports an unsupported-version response from an older server", async () => {
+		const client = createCommandClient(async (body) => {
+			const request = JSON.parse(body) as { version: number; command: { type: string } };
+			assert.equal(request.version, PROTOCOL_VERSION);
+			assert.equal(request.command.type, "deck.draw");
+			return {
+				version: 1,
+				error: { code: "UNSUPPORTED_VERSION", message: "Protocol version 2 is not supported" },
+			};
+		});
+		await assert.rejects(
+			() => client.execute({ type: "deck.draw", campaignId: "campaign", deckId: "cards" }),
+			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
+		);
 	});
 	it("binds context responses to the requested audience and validates player projections", async () => {
 		const command = { type: "campaign.context" as const, campaignId: "campaign", audience: "player" as const };
 		const context = {
 			type: "context",
-			campaign: { name: "Campaign", system: "d20", systemLine: "D&D 5e", sessions: 0, rolls: 0, draws: 0 },
+			campaign: { name: "Campaign", system: "d20", systemLine: "D&D 5e" },
 			audience: "player",
 			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true } }],
 			clocks: [],
@@ -222,6 +267,8 @@ describe("typed gameplay protocol", () => {
 		await assert.rejects(() => clientFor({ ...context, audience: "gm" }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, scene: { summary: "private" } }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, pendingRoll: { ...context.pendingRoll, kind: 12 } }).execute(command), ProtocolValidationError);
+		await assert.rejects(() => clientFor({ ...context, campaign: { ...context.campaign, rolls: 1 } }).execute(command), ProtocolValidationError);
+		await assert.rejects(() => clientFor({ ...context, campaign: { ...context.campaign, activeCharacter: "Hidden" } }).execute(command), ProtocolValidationError);
 		assert.deepEqual(await clientFor(context).execute(command), context);
 	});
 	it("rejects inherited command names and malformed domain inputs", () => {

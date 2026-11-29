@@ -6,6 +6,8 @@ export {
 	formatId,
 	isEventKind,
 	isSecretKind,
+	isRollEventKind,
+	type RollEventKind,
 	kindLabel,
 	Ledger,
 	type LedgerEntry,

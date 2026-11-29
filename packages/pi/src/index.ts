@@ -34,13 +34,15 @@ import {
 	isSecretKind,
 	LIKELIHOODS,
 	ORACLE_KINDS,
+	isRollEventKind,
+	type RollEventKind,
 	type EventKind,
 	type WorldSection,
 	WORLD_SECTIONS,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
 import { withCommandClient, type ConfiguredCommandClient } from "@portents/server";
-import { ProtocolCommandError } from "@portents/web";
+import { ProtocolCommandError, ProtocolValidationError } from "@portents/web";
 import type { Command, CommandResult, ResultFor } from "@portents/web";
 
 export interface PortentsExtensionOptions {
@@ -103,7 +105,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					return retry(() => client.execute(value, { idempotencyKey }));
 				}
 				const mutation = value.type === "campaign.roll.request" || value.type === "campaign.roll.resolve" ||
-					value.type === "campaign.roll.decline" || value.type === "dice.roll" || value.type === "deck.draw" ||
+					value.type === "campaign.roll.acknowledge" || value.type === "campaign.roll.decline" || value.type === "dice.roll" || value.type === "deck.draw" ||
 					(value.type === "deck.pile" && (value.operation === "shuffle" || value.operation === "status")) ||
 					value.type === "campaign.map.save" || value.type === "table.roll" || value.type === "oracle.answer" ||
 					value.type === "campaign.journal" || value.type === "campaign.scene" || value.type === "campaign.setting" ||
@@ -199,13 +201,17 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
 			return `roll_resolve_${digest}`;
 		}
+		function rollAcknowledgeIdempotencyKey(requestId: string): string {
+			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
+			return `roll_ack_${digest}`;
+		}
 
 		async function rollBatch(
 			expression: string,
-			rollOptions: { kind?: EventKind; actor?: string; reason?: string; dc?: number },
+			rollOptions: { kind?: RollEventKind; actor?: string; reason?: string; dc?: number },
 			active: SelectedCampaign | undefined = campaign,
 		): Promise<{ body: string; totals: readonly number[]; ids: readonly string[] }> {
-			const result = await command({
+			const rollCommand: Extract<Command, { type: "dice.roll" }> = {
 				type: "dice.roll",
 				expression,
 				...(active ? { campaignId: active.id } : {}),
@@ -213,7 +219,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				...(rollOptions.actor ? { actor: rollOptions.actor } : {}),
 				...(rollOptions.reason ? { reason: rollOptions.reason } : {}),
 				...(rollOptions.dc === undefined ? {} : { dc: rollOptions.dc }),
-			});
+			};
+			const result = await command(rollCommand);
 			const totals = result.totals;
 			const summary = totals.length < 2
 				? ""
@@ -442,7 +449,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		}),
 		async execute(_id, params) {
 			const { body } = await rollBatch(params.expression, {
-				kind: params.kind as EventKind | undefined,
+				kind: params.kind as RollEventKind | undefined,
 				actor: params.actor ?? "gm",
 				reason: params.reason,
 				dc: params.dc,
@@ -476,7 +483,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		async execute(_id, params, signal, _onUpdate, ctx) {
 			const active = requireCampaign();
 			const dc = params.dc ? ` (DC ${params.dc})` : "";
-			const kind = (params.kind as EventKind | undefined) ?? "roll";
+			const kind = (params.kind as RollEventKind | undefined) ?? "roll";
 			const context = await getContext();
 			const requestId = randomUUID();
 			try {
@@ -492,7 +499,14 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					...(params.dc === undefined ? {} : { dc: params.dc }),
 				}, { idempotencyKey: `roll_request_${requestId}` });
 			} catch (error) {
-				return text(`Could not roll \`${params.expression}\`: ${(error as Error).message}. No roll was recorded.`);
+				const definite = error instanceof ProtocolValidationError ||
+					(error instanceof ProtocolCommandError && error.code !== "INTERNAL_ERROR");
+				return text(
+					definite
+						? `Could not create the roll request for \`${params.expression}\`: ${(error as Error).message}. No request was accepted.`
+						: `The request for \`${params.expression}\` has an ambiguous transport outcome. Check campaign context for the durable request; do not create a replacement roll.`,
+					{ error: true, ...(definite ? {} : { ambiguous: true }) },
+				);
 			}
 			await refreshStatusSafely(ctx);
 
@@ -528,7 +542,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			try {
 				result = await command(
 					{ type: "campaign.roll.resolve", campaignId: active.id, requestId },
-					{ idempotencyKey: `roll_resolve_${requestId}` },
+					{ idempotencyKey: rollResolveIdempotencyKey(requestId) },
 				);
 			} catch (error) {
 				return text(
@@ -536,6 +550,10 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					{ error: true, pending: true, requestId },
 				);
 			}
+			await command(
+				{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId },
+				{ idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) },
+			);
 			await refreshStatusSafely(ctx);
 			return text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(result, params.dc)}\n\nResolve it now.`);
 		},
@@ -1140,14 +1158,38 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
 					const pending = context.pendingRoll;
 					if (pending) {
-						if (input.replace(/\s+/g, "") !== pending.expression.replace(/\s+/g, "")) {
+						if (input !== pending.expression) {
 							ctx.ui.notify(`A player roll is pending: ${pending.expression}. Resolve that request rather than rolling a different expression.`, "error");
 							return;
 						}
-						if (!pending.id) throw new Error("The server returned a pending roll without a durable request ID.");
-						const result = await command(
-							{ type: "campaign.roll.resolve", campaignId: active.id, requestId: pending.id },
-							{ idempotencyKey: rollResolveIdempotencyKey(pending.id) },
+						if (pending.kind !== undefined && !isRollEventKind(pending.kind)) {
+							ctx.ui.notify("The pending roll has an unsupported kind and cannot be safely resolved.", "error");
+							return;
+						}
+						let requestId = pending.id;
+						if (!requestId) {
+							requestId = randomUUID();
+							await command({
+								type: "campaign.roll.request",
+								campaignId: active.id,
+								requestId,
+								expression: pending.expression,
+								reason: pending.reason,
+								...(pending.dc === undefined ? {} : { dc: pending.dc }),
+								...(pending.kind === undefined ? {} : { kind: pending.kind as RollEventKind }),
+								...(pending.actor === undefined ? {} : { actor: pending.actor }),
+								audience: "player",
+							}, { idempotencyKey: `roll_request_${requestId}` });
+						}
+						const result = pending.result
+							? { type: "roll" as const, ...pending.result }
+							: await command(
+								{ type: "campaign.roll.resolve", campaignId: active.id, requestId },
+								{ idempotencyKey: rollResolveIdempotencyKey(requestId) },
+							);
+						await command(
+							{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId },
+							{ idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) },
 						);
 						await refreshStatusSafely(ctx);
 						const body = formatRollLines(result, pending.dc);

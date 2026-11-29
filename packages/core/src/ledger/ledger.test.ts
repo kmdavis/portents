@@ -7,6 +7,7 @@ import {
 	EVENT_KINDS,
 	type EventKind,
 	formatId,
+	isRollEventKind,
 	isEventKind,
 	isSecretKind,
 	kindLabel,
@@ -60,6 +61,15 @@ describe("the kind table", () => {
 		assert.ok(isEventKind("hit"));
 		assert.ok(!isEventKind("nonsense"));
 		for (const kind of SECRET_KINDS) assert.ok(isEventKind(kind), `${kind} is not a real kind`);
+	});
+
+	it("recognizes only player roll kinds", () => {
+		for (const kind of ["roll", "hit", "damage", "skill", "save", "death-save", "initiative"]) {
+			assert.equal(isRollEventKind(kind), true, kind);
+		}
+		for (const kind of ["card", "table", "oracle", "map", "shuffle", "nonsense"]) {
+			assert.equal(isRollEventKind(kind), false, kind);
+		}
 	});
 
 	it("keeps world-generation results GM-facing and player rolls citable", () => {

@@ -278,6 +278,68 @@ describe("remote server transport", () => {
 			rmSync(remoteHome, { recursive: true, force: true });
 		}
 	});
+	it("binds an id-less legacy roll only when /roll supplies its exact expression", async () => {
+		let requests = 0;
+		let resolves = 0;
+		let acknowledgements = 0;
+		const legacyPending = {
+			expression: "1d20+3",
+			reason: "legacy request",
+			requestedAt: "2026-01-01T00:00:00.000Z",
+		};
+		const client: ConfiguredCommandClient = {
+			async execute<C extends Command>(command: C): Promise<ResultFor<C>> {
+				let result: unknown;
+				if (command.type === "campaign.brief") {
+					result = { type: "text", text: "legacy campaign" };
+				} else if (command.type === "campaign.context") {
+					result = {
+						type: "context",
+						audience: "gm",
+						campaign: { name: "Legacy", system: "generic", systemLine: "generic" },
+						characters: [],
+						clocks: [],
+						pendingRoll: legacyPending,
+						recentLedger: [],
+						resources: [],
+					};
+				} else if (command.type === "campaign.roll.request") {
+					requests++;
+					assert.equal(command.expression, legacyPending.expression);
+					result = { type: "empty" };
+				} else if (command.type === "campaign.roll.resolve") {
+					resolves++;
+					result = { type: "roll", lines: ["r-1  18"], totals: [18], ledger: [{ id: "r-1", kind: "roll" }] };
+				} else if (command.type === "campaign.roll.acknowledge") {
+					acknowledgements++;
+					result = { type: "empty" };
+				} else {
+					throw new Error(`Unexpected command ${command.type}`);
+				}
+				return result as ResultFor<C>;
+			},
+			async executeWithRevision<C extends Command>(command: C): Promise<{ result: ResultFor<C>; revision: number }> {
+				return { result: await this.execute(command), revision: 1 };
+			},
+		};
+		const { pi, h } = makeHarness();
+		h.entries.push({ customType: "portents-active-campaign", data: { campaignId: "legacy-campaign" } });
+		createPortentsExtension({ client })(pi as never);
+		const ctx = makeCtx(h);
+		await h.handlers.get("session_start")![0]({}, ctx);
+
+		await h.commands.get("roll")!.handler("1d20+4", ctx);
+		assert.equal(requests, 0, "mismatched expression must not bind the legacy request");
+		assert.equal(resolves, 0, "mismatched expression must not resolve the legacy request");
+		assert.equal(h.messages.length, 0, "mismatched expression must not emit a roll");
+
+		await h.commands.get("roll")!.handler("1d20+3", ctx);
+		assert.equal(requests, 1, "exact expression binds the legacy request once");
+		assert.equal(resolves, 1, "exact expression resolves once");
+		assert.equal(acknowledgements, 1, "exact expression acknowledges once");
+		assert.match(h.messages.at(-1)?.message.content as string, /`r-1`/);
+	});
+
 	it("replays a committed player roll after its HTTP response is lost", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-retry-"));
 		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
@@ -286,7 +348,6 @@ describe("remote server transport", () => {
 			endpoint: `http://127.0.0.1:${server.port}`,
 			credential: installed.credential,
 		});
-		let lostResponse = true;
 		let resolveAttempts = 0;
 		let losePostResolveStatus = true;
 		const client: ConfiguredCommandClient = {
@@ -294,12 +355,9 @@ describe("remote server transport", () => {
 				const result = await httpClient.execute(command, options);
 				if (command.type === "campaign.roll.resolve") {
 					resolveAttempts++;
-					if (lostResponse) {
-						lostResponse = false;
-						throw new Error("simulated lost response");
-					}
+					if (resolveAttempts <= 2) throw new Error("simulated lost response");
 				}
-				if (command.type === "campaign.context" && resolveAttempts >= 2 && losePostResolveStatus) {
+				if (command.type === "campaign.context" && resolveAttempts >= 3 && losePostResolveStatus) {
 					losePostResolveStatus = false;
 					throw new Error("simulated status refresh failure");
 				}
@@ -327,11 +385,25 @@ describe("remote server transport", () => {
 				undefined,
 				ctx,
 			);
-			assert.match(result.content[0]!.text, /The player rolled/);
+			assert.match(result.content[0]!.text, /Could not resolve/);
 			assert.equal(resolveAttempts, 2);
+			const { pi: restartedPi, h: restartedHarness } = makeHarness();
+			createPortentsExtension({ client })(restartedPi as never);
+			const restartedCtx = makeCtx(restartedHarness);
+			await restartedHarness.handlers.get("session_start")![0]({}, restartedCtx);
+			await restartedHarness.tools.get("portents_campaign")!.execute(
+				"resume-after-loss", { action: "load", name: campaignId }, undefined, undefined, restartedCtx,
+			);
+			await restartedHarness.commands.get("roll")!.handler("1d20+3", restartedCtx);
+			assert.equal(resolveAttempts, 2, "recovery should use the committed result without another resolve request");
 			const context = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(context.campaign.rolls, 1);
 			assert.equal(context.recentLedger.filter((entry) => entry.kind === "roll").length, 1);
+			const rollEntry = context.recentLedger.find((entry) => entry.kind === "roll");
+			assert.ok(rollEntry);
+			const recoveredText = restartedHarness.messages.at(-1)?.message.content as string | undefined;
+			assert.ok(recoveredText?.includes(rollEntry.id), "restart recovery must return the original ledger citation");
+			assert.equal(context.pendingRoll, undefined, "recovery acknowledges the completed request");
 			const pendingRevision = await httpClient.executeWithRevision({ type: "campaign.brief", campaignId });
 			if (pendingRevision.revision === undefined) throw new Error("Server did not return a campaign revision");
 			await httpClient.execute({
@@ -496,7 +568,7 @@ describe("extension", async () => {
 				// could have rolled.
 				h.confirmAnswer = true;
 				const out = await call("portents_ask_roll", { expression: "not dice", reason: "nonsense" });
-				assert.match(out, /Could not roll/);
+				assert.match(out, /Could not create the roll request/);
 				h.messages.length = 0;
 				await h.commands.get("roll")!.handler("1d6", ctx);
 				assert.notEqual(

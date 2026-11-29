@@ -1,3 +1,4 @@
+import { isRollEventKind } from "@portents/core";
 import {
 	isProtocolActor,
 	isProtocolJsonValue,
@@ -39,6 +40,14 @@ function isLedger(value: unknown): boolean {
 	return Array.isArray(value) && value.every((entry) =>
 		isProtocolRecord(entry) && typeof entry.id === "string" && typeof entry.kind === "string" &&
 		Object.keys(entry).every((key) => key === "id" || key === "kind"));
+}
+
+function isRollOutcome(value: unknown): boolean {
+	return isProtocolRecord(value) && isStringArray(value.lines) &&
+		Array.isArray(value.totals) && value.totals.length === value.lines.length &&
+		value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) &&
+		isLedger(value.ledger) && Array.isArray(value.ledger) && value.ledger.length === value.lines.length &&
+		Object.keys(value).every((key) => ["lines", "totals", "ledger"].includes(key));
 }
 
 function isRecentLedger(value: unknown): boolean {
@@ -109,13 +118,15 @@ function isResult(value: unknown): value is CommandResult {
 		case "context":
 			return (value.audience === "gm" || value.audience === "player") && isProtocolRecord(value.campaign) &&
 				typeof value.campaign.name === "string" && typeof value.campaign.system === "string" && typeof value.campaign.systemLine === "string" &&
-				typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions) &&
-				typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls) &&
-				typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws) &&
+				(value.campaign.sessions === undefined || typeof value.campaign.sessions === "number" && Number.isFinite(value.campaign.sessions)) &&
+				(value.campaign.rolls === undefined || typeof value.campaign.rolls === "number" && Number.isFinite(value.campaign.rolls)) &&
+				(value.campaign.draws === undefined || typeof value.campaign.draws === "number" && Number.isFinite(value.campaign.draws)) &&
 				(value.campaign.edition === undefined || typeof value.campaign.edition === "string") &&
 				(value.campaign.settingId === undefined || typeof value.campaign.settingId === "string") &&
 				(value.campaign.activeCharacter === undefined || typeof value.campaign.activeCharacter === "string") &&
 				Object.keys(value.campaign).every((key) => ["name", "system", "systemLine", "edition", "settingId", "activeCharacter", "sessions", "rolls", "draws"].includes(key)) &&
+				(value.audience === "gm" || (value.campaign.edition === undefined && value.campaign.settingId === undefined && value.campaign.activeCharacter === undefined &&
+					value.campaign.sessions === undefined && value.campaign.rolls === undefined && value.campaign.draws === undefined)) &&
 				Array.isArray(value.characters) &&
 				value.characters.every((character) => isProtocolRecord(character) && typeof character.name === "string" &&
 					isProtocolRecord(character.status) && Object.values(character.status).every((item) =>
@@ -136,10 +147,11 @@ function isResult(value: unknown): value is CommandResult {
 					(value.pendingRoll.id === undefined || typeof value.pendingRoll.id === "string") &&
 					typeof value.pendingRoll.expression === "string" && typeof value.pendingRoll.reason === "string" &&
 					(value.pendingRoll.dc === undefined || typeof value.pendingRoll.dc === "number" && Number.isFinite(value.pendingRoll.dc)) &&
-					(value.pendingRoll.kind === undefined || typeof value.pendingRoll.kind === "string") &&
+					(value.pendingRoll.kind === undefined || typeof value.pendingRoll.kind === "string" && isRollEventKind(value.pendingRoll.kind)) &&
 					(value.pendingRoll.actor === undefined || typeof value.pendingRoll.actor === "string") &&
 					typeof value.pendingRoll.requestedAt === "string" &&
-					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt"].includes(key))) &&
+					(value.pendingRoll.result === undefined || isRollOutcome(value.pendingRoll.result)) &&
+					Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt", "result"].includes(key))) &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
 				Object.keys(value).every((key) => ["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "recentJournal", "recentLedger", "resources"].includes(key)) &&
 				(value.audience !== "player" || (value.scene === undefined && value.recentJournal === undefined &&
@@ -183,6 +195,7 @@ export function parseCommandResponse(value: unknown): CommandResponse {
 function expectedResultTypes(command: Command): readonly CommandResult["type"][] {
 	switch (command.type) {
 		case "campaign.roll.request":
+		case "campaign.roll.acknowledge":
 		case "campaign.roll.decline":
 			return ["empty"];
 		case "campaign.roll.resolve":

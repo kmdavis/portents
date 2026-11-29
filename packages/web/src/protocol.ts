@@ -18,10 +18,10 @@ import {
 	StorageError,
 	StorageUnavailableError,
 	WORLD_SECTIONS,
-	isEventKind,
+	isRollEventKind,
 } from "@portents/core";
-import type { Actor, EventKind, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, Scalar, TileSource, WorldSection } from "@portents/core";
-export const PROTOCOL_VERSION = 1 as const;
+import type { Actor, RollEventKind, Frontmatter, Likelihood, OracleKind, RememberResourceInput, ResourceAudience, Scalar, TileSource, WorldSection } from "@portents/core";
+export const PROTOCOL_VERSION = 2 as const;
 
 export type CampaignCommand =
 	| { readonly type: "campaign.open" | "campaign.load" | "campaign.close" | "campaign.brief"; readonly campaignId: string }
@@ -36,7 +36,7 @@ export type CampaignCommand =
 	| { readonly type: "campaign.create"; readonly name: string; readonly system: string; readonly premise?: string; readonly tone?: string; readonly safety?: string; readonly settingId?: string };
 
 export type Command = CampaignCommand
-	| { readonly type: "dice.roll"; readonly expression: string; readonly dc?: number; readonly reason?: string; readonly kind?: EventKind; readonly actor?: string; readonly campaignId?: string }
+	| { readonly type: "dice.roll"; readonly expression: string; readonly dc?: number; readonly reason?: string; readonly kind?: RollEventKind; readonly actor?: string; readonly campaignId?: string }
 	| { readonly type: "dice.odds"; readonly expression: string; readonly dc?: number }
 	| { readonly type: "deck.list" }
 	| { readonly type: "deck.draw"; readonly deckId: string; readonly count?: number; readonly campaignId?: string }
@@ -56,8 +56,9 @@ export type Command = CampaignCommand
 	| { readonly type: "recall"; readonly campaignId: string; readonly id?: string; readonly query?: string; readonly kind?: string; readonly limit?: number }
 	| { readonly type: "remember"; readonly campaignId: string; readonly resource: RememberResourceInput }
 	| { readonly type: "guidance.get"; readonly topic: string }
-	| { readonly type: "campaign.roll.request"; readonly campaignId: string; readonly requestId: string; readonly expression: string; readonly dc?: number; readonly reason: string; readonly kind?: EventKind; readonly actor?: string; readonly audience?: "gm" | "player" }
+	| { readonly type: "campaign.roll.request"; readonly campaignId: string; readonly requestId: string; readonly expression: string; readonly dc?: number; readonly reason: string; readonly kind?: RollEventKind; readonly actor?: string; readonly audience?: "gm" | "player" }
 	| { readonly type: "campaign.roll.resolve"; readonly campaignId: string; readonly requestId: string }
+	| { readonly type: "campaign.roll.acknowledge"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.roll.decline"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.context"; readonly campaignId: string; readonly audience: "gm" | "player" }
 	| { readonly type: "ledger.verify"; readonly campaignId: string; readonly id: string };
@@ -75,7 +76,7 @@ export type CommandResult =
 	| { readonly type: "catalog"; readonly ids: readonly string[] }
 	| { readonly type: "clock"; readonly name: string; readonly filled: number; readonly segments: number; readonly note?: string }
 	| { readonly type: "remembered"; readonly id: string; readonly name: string; readonly path: string; readonly ledger?: LedgerReference }
-	| { readonly type: "context"; readonly campaign: { readonly name: string; readonly system: string; readonly systemLine: string; readonly edition?: string; readonly settingId?: string; readonly activeCharacter?: string; readonly sessions: number; readonly rolls: number; readonly draws: number }; readonly audience: "gm" | "player"; readonly scene?: Readonly<Record<string, string>>; readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>> }[]; readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[]; readonly pendingRoll?: { readonly id?: string; readonly expression: string; readonly reason: string; readonly dc?: number; readonly kind?: string; readonly actor?: string; readonly requestedAt: string }; readonly recentJournal?: string; readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[]; readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[] }
+	| { readonly type: "context"; readonly campaign: { readonly name: string; readonly system: string; readonly systemLine: string; readonly edition?: string; readonly settingId?: string; readonly activeCharacter?: string; readonly sessions?: number; readonly rolls?: number; readonly draws?: number }; readonly audience: "gm" | "player"; readonly scene?: Readonly<Record<string, string>>; readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>> }[]; readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[]; readonly pendingRoll?: { readonly id?: string; readonly expression: string; readonly reason: string; readonly dc?: number; readonly kind?: string; readonly actor?: string; readonly requestedAt: string; readonly result?: { readonly lines: readonly string[]; readonly totals: readonly number[]; readonly ledger: readonly LedgerReference[] } }; readonly recentJournal?: string; readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[]; readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[] }
 	| { readonly type: "empty" };
 type TextResult = Extract<CommandResult, { readonly type: "text" }>;
 type EmptyResult = Extract<CommandResult, { readonly type: "empty" }>;
@@ -94,7 +95,7 @@ export interface CommandResultMap {
 	"campaign.list": CampaignsResult; "campaign.create": CampaignsResult;
 	"campaign.metadata": Extract<CommandResult, { readonly type: "campaign-metadata" }>;
 	"campaign.map.save": RememberedResult;
-	"campaign.roll.request": EmptyResult; "campaign.roll.resolve": RollResult; "campaign.roll.decline": EmptyResult;
+	"campaign.roll.request": EmptyResult; "campaign.roll.resolve": RollResult; "campaign.roll.acknowledge": EmptyResult; "campaign.roll.decline": EmptyResult;
 	"campaign.context": Extract<CommandResult, { readonly type: "context" }>;
 	"dice.roll": RollResult; "dice.odds": TextResult; "deck.list": CatalogResult; "deck.draw": Extract<CommandResult, { readonly type: "deck-state" }>;
 	"deck.pile": Extract<CommandResult, { readonly type: "deck-state" }>;
@@ -260,7 +261,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.clock": ["campaignId", "name", "filled", "segments", "body"], "campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
 	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience", "kind", "actor"],
-	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
+	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.acknowledge": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
 	"campaign.context": ["campaignId", "audience"], "campaign.map.save": ["campaignId", "name", "map"],
 	"dice.roll": ["expression", "dc", "reason", "kind", "actor", "campaignId"], "dice.odds": ["expression", "dc"],
 	"deck.list": [], "deck.draw": ["deckId", "count", "campaignId"],
@@ -280,7 +281,7 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"campaign.journal": ["campaignId", "heading", "body"], "campaign.scene": ["campaignId", "summary"], "campaign.world": ["campaignId"],
 	"campaign.setting": ["campaignId"], "campaign.system": ["campaignId", "system"], "campaign.clock": ["campaignId", "name"],
 	"campaign.create": ["name", "system"], "campaign.roll.request": ["campaignId", "requestId", "expression", "reason"],
-	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
+	"campaign.roll.resolve": ["campaignId", "requestId"], "campaign.roll.acknowledge": ["campaignId", "requestId"], "campaign.roll.decline": ["campaignId", "requestId"],
 	"campaign.context": ["campaignId", "audience"], "campaign.map.save": ["campaignId", "name", "map"],
 	"dice.roll": ["expression"], "dice.odds": ["expression"], "deck.draw": ["deckId"],
 	"deck.pile": ["campaignId", "deckId", "operation"],
@@ -334,7 +335,7 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 		throw new ProtocolValidationError("map must include ASCII rendering, SVG asset and seed strings");
 	}
 	if ((type === "dice.roll" || type === "campaign.roll.request") && c.kind !== undefined &&
-		(typeof c.kind !== "string" || !isEventKind(c.kind))) {
+		(typeof c.kind !== "string" || !isRollEventKind(c.kind))) {
 		throw new ProtocolValidationError("Roll kind is unsupported");
 	}
 	if ((type === "dice.roll" || type === "campaign.roll.request") && c.actor !== undefined &&

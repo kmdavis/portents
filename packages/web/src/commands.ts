@@ -1,5 +1,5 @@
 import {
-	isEventKind,
+	isRollEventKind,
 	appendToSection,
 	createPile,
 	formatCard,
@@ -286,7 +286,8 @@ export async function executeCommand(
 				if (await campaign.readRollAction(command.requestId)) throw new ProtocolValidationError("Roll request ID has already been used", "IDEMPOTENCY_CONFLICT");
 				const legacy = campaign.pendingRoll;
 				if (legacy?.id) throw new ProtocolValidationError("Campaign already has a pending roll", "STALE_REVISION");
-				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc || legacy.kind !== command.kind || legacy.actor !== command.actor)) {
+				if (legacy && (legacy.expression !== command.expression || legacy.reason !== command.reason || legacy.dc !== command.dc ||
+					(legacy.kind ?? "roll") !== (command.kind ?? "roll") || legacy.actor !== command.actor)) {
 					throw new ProtocolValidationError("A legacy pending roll can only be resumed with its original details", "IDEMPOTENCY_CONFLICT");
 				}
 				const action = {
@@ -307,17 +308,27 @@ export async function executeCommand(
 				const campaign = await getCampaign(command.campaignId);
 				const action = await campaign.readRollAction(command.requestId);
 				const pending = campaign.pendingRoll;
-				if (!action || action.status !== "pending" || !pending || pending.id !== command.requestId) {
+				if (!action || !pending || pending.id !== command.requestId) {
 					throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
 				}
-				if (action.kind !== undefined && !isEventKind(action.kind)) {
+				if (action.status === "completed" && action.result) return { type: "roll", ...action.result };
+				if (action.status !== "pending") throw new ProtocolValidationError("Roll request is no longer pending", "STALE_REVISION");
+				if (action.kind !== undefined && !isRollEventKind(action.kind)) {
 					throw new ProtocolValidationError("Stored roll kind is unsupported", "INVALID_INPUT");
 				}
 				const outcome = await session.roll(action.expression, { dc: action.dc, reason: action.reason, kind: action.kind, actor: action.actor, record: true, campaign });
 				const result = { lines: outcome.lines, totals: outcome.totals, ledger: outcome.ids.map((id) => ({ id, kind: action.kind ?? "roll" })) };
 				await campaign.writeRollAction({ ...action, status: "completed", result });
-				await campaign.setPendingRoll(undefined);
 				return { type: "roll", ...result };
+			}
+			case "campaign.roll.acknowledge": {
+				const campaign = await getCampaign(command.campaignId);
+				const action = await campaign.readRollAction(command.requestId);
+				if (!action || action.status !== "completed" || campaign.pendingRoll?.id !== command.requestId) {
+					throw new ProtocolValidationError("Roll result is not awaiting acknowledgement", "STALE_REVISION");
+				}
+				await campaign.setPendingRoll(undefined);
+				return { type: "empty" };
 			}
 			case "campaign.roll.decline": {
 				const campaign = await getCampaign(command.campaignId);
@@ -352,16 +363,25 @@ export async function executeCommand(
 						name: campaign.name,
 						system: campaign.system,
 						systemLine: campaign.systemLine,
-						...(campaign.edition === undefined ? {} : { edition: campaign.edition }),
-						...(campaign.settingId === undefined ? {} : { settingId: campaign.settingId }),
-						...(campaign.activeCharacter === undefined ? {} : { activeCharacter: campaign.activeCharacter }),
-						...campaign.counters,
+						...(gm && campaign.edition !== undefined ? { edition: campaign.edition } : {}),
+						...(gm && campaign.settingId !== undefined ? { settingId: campaign.settingId } : {}),
+						...(gm && campaign.activeCharacter !== undefined ? { activeCharacter: campaign.activeCharacter } : {}),
+						...(gm ? campaign.counters : {}),
 					},
 					audience: command.audience,
 					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
 					characters,
 					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],
-					...(gm && campaign.pendingRoll ? { pendingRoll: campaign.pendingRoll } :
+					...(gm && campaign.pendingRoll ? {
+						pendingRoll: await (async () => {
+							const pending = campaign.pendingRoll!;
+							const action = pending.id ? await campaign.readRollAction(pending.id) : undefined;
+							return {
+								...pending,
+								...(action?.status === "completed" && action.result ? { result: action.result } : {}),
+							};
+						})(),
+					} :
 						!gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),

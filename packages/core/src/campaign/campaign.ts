@@ -31,7 +31,7 @@
  */
 
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
-import { isEventKind, Ledger } from "../ledger/ledger.ts";
+import { isRollEventKind, Ledger } from "../ledger/ledger.ts";
 import {
 	appendToSectionBody,
 	lastSections,
@@ -524,7 +524,7 @@ export class Campaign {
 	get pendingRoll(): PendingRoll | undefined {
 		const stored = asMap(this.#data.pendingRoll);
 		if (!stored.expression) return undefined;
-		if (stored.kind !== undefined && !isEventKind(String(stored.kind))) throw new CampaignError("Pending roll kind is invalid");
+		if (stored.kind !== undefined && !isRollEventKind(String(stored.kind))) throw new CampaignError("Pending roll kind is invalid");
 		if (stored.actor !== undefined && (typeof stored.actor !== "string" || !stored.actor.trim())) throw new CampaignError("Pending roll actor is invalid");
 		return {
 			...(typeof stored.id === "string" ? { id: String(stored.id) } : {}),
@@ -673,7 +673,7 @@ export class Campaign {
 		if (record.id !== id || typeof record.expression !== "string" || !record.expression.trim() ||
 			typeof record.reason !== "string" ||
 			(record.dc !== undefined && (typeof record.dc !== "number" || !Number.isFinite(record.dc))) ||
-			(record.kind !== undefined && (typeof record.kind !== "string" || !isEventKind(record.kind))) ||
+			(record.kind !== undefined && (typeof record.kind !== "string" || !isRollEventKind(record.kind))) ||
 			(record.actor !== undefined && (typeof record.actor !== "string" || !record.actor.trim())) ||
 			(typeof record.audience !== "undefined" && record.audience !== "gm" && record.audience !== "player") ||
 			typeof record.status !== "string" || !["pending", "completed", "declined"].includes(record.status)) {
@@ -688,8 +688,8 @@ export class Campaign {
 				!outcome.totals.every((total) => typeof total === "number" && Number.isFinite(total)) ||
 				!Array.isArray(outcome.ledger) || outcome.ledger.length !== outcome.lines.length ||
 				!outcome.ledger.every((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry) &&
-					typeof (entry as Record<string, unknown>).id === "string" && typeof (entry as Record<string, unknown>).kind === "string")) {
-				throw new CampaignError(`Roll action ${id} is corrupt`);
+					typeof (entry as Record<string, unknown>).id === "string" &&
+					typeof (entry as Record<string, unknown>).kind === "string" && isRollEventKind((entry as Record<string, unknown>).kind as string))) {
 			}
 		} else if (record.result !== undefined) {
 			throw new CampaignError(`Roll action ${id} is corrupt`);
