@@ -52,13 +52,14 @@ interface Harness {
 	tools: Map<string, ToolDef>;
 	commands: Map<string, CommandDef>;
 	handlers: Map<string, Array<(event: unknown, ctx: unknown) => unknown>>;
-	entries: Array<{ customType: string; data: unknown }>;
+	entries: Array<{ type?: string; customType?: string; data?: unknown; message?: Record<string, unknown> }>;
 	messages: Array<{ message: Record<string, unknown>; options?: Record<string, unknown> }>;
 	widgets: Record<string, string[]>;
 	statuses: Record<string, string | undefined>;
 	notifications: Array<{ text: string; level: string }>;
 	confirms: Array<{ title: string; message: string }>;
 	confirmAnswer: boolean;
+	sessionPersisted: boolean;
 	activeTools: string[];
 	activeSetCalls: string[][];
 }
@@ -88,6 +89,7 @@ function makeHarness() {
 		commands: new Map(),
 		handlers: new Map(),
 		entries: [],
+		sessionPersisted: true,
 		messages: [],
 		widgets: {},
 		statuses: {},
@@ -117,9 +119,10 @@ function makeHarness() {
 		on: (event: string, handler: (e: unknown, c: unknown) => unknown) => {
 			h.handlers.set(event, [...(h.handlers.get(event) ?? []), handler]);
 		},
-		appendEntry: (customType: string, data: unknown) => h.entries.push({ customType, data }),
+		appendEntry: (customType: string, data: unknown) => h.entries.push({ type: "custom", customType, data }),
 		sendMessage: (message: Record<string, unknown>, options?: Record<string, unknown>) => {
 			h.messages.push({ message, options });
+			h.entries.push({ type: "message", message: { role: "custom", ...message, timestamp: Date.now() } });
 		},
 		sendUserMessage: () => {},
 	};
@@ -132,7 +135,11 @@ function makeCtx(h: Harness, overrides: Record<string, unknown> = {}) {
 		mode: "tui",
 		cwd: home,
 		isIdle: () => true,
-		sessionManager: { getEntries: () => h.entries.map((e) => ({ type: "custom", ...e })) },
+		sessionManager: {
+			getEntries: () => h.entries.map((entry) => (entry.type === "message" ? entry : { type: "custom", ...entry })),
+			getBranch: () => h.entries.map((entry) => (entry.type === "message" ? entry : { type: "custom", ...entry })),
+			getSessionFile: () => (h.sessionPersisted ? "persisted-session.jsonl" : undefined),
+		},
 		ui: {
 			notify: (text: string, level = "info") => h.notifications.push({ text, level }),
 			setStatus: (key: string, value: string | undefined) => {
@@ -150,6 +157,30 @@ function makeCtx(h: Harness, overrides: Record<string, unknown> = {}) {
 		},
 		...overrides,
 	};
+}
+
+function persistToolResult(
+	h: Harness,
+	toolCallId: string,
+	toolName: string,
+	result: { content: Array<{ type: string; text: string }>; details?: Record<string, unknown> },
+): void {
+	h.entries.push({
+		type: "message",
+		message: {
+			role: "toolResult",
+			toolCallId,
+			toolName,
+			content: result.content,
+			details: result.details,
+			isError: false,
+			timestamp: Date.now(),
+		},
+	});
+}
+
+async function settle(h: Harness, ctx: unknown): Promise<void> {
+	for (const handler of h.handlers.get("agent_settled") ?? []) await handler({}, ctx);
 }
 
 function selectedCampaignId(h: Harness): string | undefined {
@@ -318,6 +349,7 @@ describe("remote server transport", () => {
 		await h.commands.get("roll")!.handler("1d20+3", ctx);
 		assert.equal(requests, 1, "exact expression binds the legacy request once");
 		assert.equal(resolves, 1, "exact expression resolves once");
+		await settle(h, ctx);
 		assert.equal(acknowledgements, 1, "exact expression acknowledges once");
 		assert.match(h.messages.at(-1)?.message.content as string, /`r-1`/);
 	});
@@ -333,8 +365,20 @@ describe("remote server transport", () => {
 		let resolveAttempts = 0;
 		let losePostResolveStatus = true;
 		let loseAckResponses = 0;
+		let acknowledgeAttempts = 0;
+		let loseResolveBeforeCommit = 0;
+		let loseAckBeforeCommit = 0;
 		const client: ConfiguredCommandClient = {
 			async execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
+				if (command.type === "campaign.roll.acknowledge") acknowledgeAttempts++;
+				if (command.type === "campaign.roll.resolve" && loseResolveBeforeCommit > 0) {
+					loseResolveBeforeCommit--;
+					throw new Error("simulated lost resolve before commit");
+				}
+				if (command.type === "campaign.roll.acknowledge" && loseAckBeforeCommit > 0) {
+					loseAckBeforeCommit--;
+					throw new Error("simulated lost acknowledgement before commit");
+				}
 				const result = await httpClient.execute(command, options);
 				if (command.type === "campaign.roll.resolve") {
 					resolveAttempts++;
@@ -375,6 +419,7 @@ describe("remote server transport", () => {
 				.get("portents_campaign")!
 				.execute("resume-after-loss", { action: "load", name: campaignId }, undefined, undefined, restartedCtx);
 			await restartedHarness.commands.get("roll")!.handler("1d20+3", restartedCtx);
+			await settle(restartedHarness, restartedCtx);
 			assert.equal(resolveAttempts, 2, "recovery should use the committed result without another resolve request");
 			const context = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(context.campaign.rolls, 1);
@@ -403,54 +448,173 @@ describe("remote server transport", () => {
 				},
 			);
 			await h.commands.get("roll")!.handler("1d20+4", ctx);
+			await settle(h, ctx);
 			const afterLongRequest = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(afterLongRequest.pendingRoll, undefined);
 			assert.equal(afterLongRequest.campaign.rolls, 2);
-			loseAckResponses = 2;
-			await assert.rejects(() =>
-				h.tools.get("portents_ask_roll")!.execute("ask-lost-ack", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, ctx),
-			);
+			const ackResult = await h.tools
+				.get("portents_ask_roll")!
+				.execute("ask-lost-ack", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, ctx);
+			const delivery = ackResult.details?.portentsRollDelivery as { requestId?: string } | undefined;
+			assert.ok(delivery?.requestId);
+			const requestId = delivery.requestId!;
 			const recoveryEntry = h.entries.filter((entry) => entry.customType === "portents-roll-recovery").at(-1)?.data as
 				| {
 						campaignId?: string;
 						requestId?: string;
+						toolCallId?: string;
 						result?: { ledger?: Array<{ id: string }> };
 				  }
 				| undefined;
 			assert.equal(recoveryEntry?.campaignId, campaignId);
-			assert.ok(recoveryEntry?.requestId);
-			const beforeRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
-			assert.equal(beforeRecovery.campaign.rolls, 3);
-			const acknowledgedId = beforeRecovery.recentLedger.find((entry) => entry.reason === "lost acknowledgement response")?.id;
-			assert.ok(acknowledgedId);
-			assert.ok(recoveryEntry?.result?.ledger?.some((entry) => entry.id === acknowledgedId));
+			assert.equal(recoveryEntry?.requestId, requestId);
+			assert.equal(recoveryEntry?.toolCallId, "ask-lost-ack");
+			const beforeTranscript = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(beforeTranscript.campaign.rolls, 3);
+			assert.ok(beforeTranscript.pendingRoll, "the server keeps the result pending until transcript delivery");
+
+			await h.tools
+				.get("portents_campaign")!
+				.execute("create-second-campaign", { action: "create", name: "Second Recovery Campaign", system: "generic" }, undefined, undefined, ctx);
+			const secondCampaignId = selectedCampaignId(h)!;
+			const otherCampaignResult = await h.tools
+				.get("portents_ask_roll")!
+				.execute("same-details-other-campaign", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, ctx);
+			persistToolResult(h, "same-details-other-campaign", "portents_ask_roll", otherCampaignResult);
+			await settle(h, ctx);
+			const secondCampaignContext = await httpClient.execute({
+				type: "campaign.context",
+				campaignId: secondCampaignId,
+				audience: "gm",
+			});
+			assert.equal(secondCampaignContext.campaign.rolls, 1, "an unresolved result from another campaign must not block this campaign");
+			assert.ok(
+				h.entries.some((entry) => {
+					if (entry.customType !== "portents-roll-recovery") return false;
+					const recovery = entry.data as { requestId?: string } | undefined;
+					return recovery?.requestId === requestId;
+				}),
+				"delivering another campaign's result must not overwrite the unresolved recovery",
+			);
+			await h.tools.get("portents_campaign")!.execute("restore-first-campaign", { action: "load", name: campaignId }, undefined, undefined, ctx);
+			const sessionAEntries = [...h.entries];
+			h.entries = [{ customType: "portents-active-campaign", data: { campaignId: secondCampaignId } }];
+			await h.handlers.get("session_start")![0]({}, ctx);
+			const switchedSessionResult = await h.tools
+				.get("portents_ask_roll")!
+				.execute("same-details-new-session", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, ctx);
+			persistToolResult(h, "same-details-new-session", "portents_ask_roll", switchedSessionResult);
+			await settle(h, ctx);
+			const afterSessionSwitch = await httpClient.execute({
+				type: "campaign.context",
+				campaignId: secondCampaignId,
+				audience: "gm",
+			});
+			assert.equal(afterSessionSwitch.campaign.rolls, 2, "a new session must not inherit stale recovery state");
+
+			h.entries = sessionAEntries;
+			await h.handlers.get("session_start")![0]({}, ctx);
 			const { pi: ackRestartPi, h: ackRestartHarness } = makeHarness();
-			ackRestartHarness.entries.push(...h.entries);
+			ackRestartHarness.entries.push(...sessionAEntries);
 			createPortentsExtension({ client })(ackRestartPi as never);
 			const ackRestartCtx = makeCtx(ackRestartHarness);
 			await ackRestartHarness.handlers.get("session_start")![0]({}, ackRestartCtx);
-			await ackRestartHarness.commands.get("roll")!.handler("1d20+6", ackRestartCtx);
-			assert.equal(resolveAttempts, 4, "the durable Pi transcript record recovers without another server mutation");
-			const afterRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
-			assert.equal(afterRecovery.campaign.rolls, 3, "post-ack recovery must not append another roll");
-			assert.equal(afterRecovery.recentLedger.filter((entry) => entry.reason === "lost acknowledgement response").length, 1);
-			const recoveryDelivery = ackRestartHarness.messages.at(-1)?.message.content;
-			assert.ok(
-				typeof recoveryDelivery === "string" && recoveryDelivery.includes(acknowledgedId!),
-				"restart recovery must cite the original acknowledged ledger entry",
+			const recoveredResult = await ackRestartHarness.tools
+				.get("portents_ask_roll")!
+				.execute("ask-lost-ack", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, ackRestartCtx);
+			const recoveredDelivery = recoveredResult.details?.portentsRollDelivery as { requestId?: string } | undefined;
+			assert.equal(recoveredDelivery?.requestId, requestId, "restart replays the same request ID and result");
+			assert.ok(recoveredResult.content[0]!.text.includes(recoveryEntry!.result!.ledger![0]!.id));
+			assert.equal(resolveAttempts, 6, "same tool call recovery must not resolve again");
+			ackRestartHarness.sessionPersisted = false;
+			persistToolResult(ackRestartHarness, "ask-lost-ack", "portents_ask_roll", recoveredResult);
+			await settle(ackRestartHarness, ackRestartCtx);
+			const beforeSessionPersistence = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.ok(beforeSessionPersistence.pendingRoll, "a transcript entry in an unsaved session is not durable delivery evidence");
+			ackRestartHarness.sessionPersisted = true;
+			const acknowledgeAttemptsBeforeLoss = acknowledgeAttempts;
+			loseAckResponses = 2;
+			await settle(ackRestartHarness, ackRestartCtx);
+			assert.equal(acknowledgeAttempts - acknowledgeAttemptsBeforeLoss, 2, "both lost responses should be retried");
+			const afterLostAck = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterLostAck.campaign.rolls, 3);
+			assert.equal(
+				ackRestartHarness.entries.some((entry) => {
+					if (entry.customType !== "portents-roll-recovery-delivered") return false;
+					const data = entry.data as { requestId?: string } | undefined;
+					return data?.requestId === requestId;
+				}),
+				false,
+				"lost acknowledgement responses must leave recovery available",
 			);
-			const deliveredEntry = ackRestartHarness.entries.find((entry) => {
+
+			const { pi: finalPi, h: finalHarness } = makeHarness();
+			finalHarness.entries.push(...ackRestartHarness.entries);
+			createPortentsExtension({ client })(finalPi as never);
+			const finalCtx = makeCtx(finalHarness);
+			const acknowledgeAttemptsBeforeRestart = acknowledgeAttempts;
+			await finalHarness.handlers.get("session_start")![0]({}, finalCtx);
+			assert.equal(acknowledgeAttempts, acknowledgeAttemptsBeforeRestart + 1, "restart retries the durable acknowledgment");
+			const afterRecovery = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterRecovery.campaign.rolls, 3, "transcript recovery must not append another roll");
+			assert.equal(afterRecovery.recentLedger.filter((entry) => entry.reason === "lost acknowledgement response").length, 1);
+			const deliveredEntry = finalHarness.entries.find((entry) => {
 				if (entry.customType !== "portents-roll-recovery-delivered") return false;
-				const data = entry.data;
-				return !!data && typeof data === "object" && "requestId" in data && data.requestId === recoveryEntry?.requestId;
+				const data = entry.data as { requestId?: string } | undefined;
+				return data?.requestId === requestId;
 			});
-			assert.ok(deliveredEntry, "successful /roll handoff retires this recovery guard in the transcript");
-			await ackRestartHarness.commands.get("roll")!.handler("2d6", ackRestartCtx);
-			const ordinaryRollDelivery = ackRestartHarness.messages.at(-1)?.message.content;
-			assert.doesNotMatch(
-				typeof ordinaryRollDelivery === "string" ? ordinaryRollDelivery : "",
-				/lost acknowledgement response/,
-				"successful recovery must not block a later ordinary /roll",
+			assert.ok(
+				deliveredEntry,
+				`a persisted transcript result reconciles the durable server acknowledgement: ${JSON.stringify(
+					finalHarness.entries.filter(
+						(entry) => entry.customType === "portents-roll-recovery" || entry.customType === "portents-roll-recovery-delivered" || entry.type === "message",
+					),
+				)}`,
+			);
+			const sameToolCallReplay = await finalHarness.tools
+				.get("portents_ask_roll")!
+				.execute("ask-lost-ack", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, finalCtx);
+			const replayedDelivery = sameToolCallReplay.details?.portentsRollDelivery as { requestId?: string } | undefined;
+			assert.equal(replayedDelivery?.requestId, requestId);
+			assert.equal(resolveAttempts, 6, "replaying a persisted tool result must not issue another roll");
+			await finalHarness.tools
+				.get("portents_campaign")!
+				.execute("switch-to-second-campaign", { action: "load", name: secondCampaignId }, undefined, undefined, finalCtx);
+			const staleCampaignReplay = await finalHarness.tools
+				.get("portents_ask_roll")!
+				.execute("ask-lost-ack", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, finalCtx);
+			assert.match(staleCampaignReplay.content[0]!.text, /different roll details or campaign/);
+			assert.equal(resolveAttempts, 6, "a persisted result must not leak into another active campaign");
+			await finalHarness.tools
+				.get("portents_campaign")!
+				.execute("switch-back-to-first-campaign", { action: "load", name: campaignId }, undefined, undefined, finalCtx);
+			const mismatchedRetry = await finalHarness.tools
+				.get("portents_ask_roll")!
+				.execute("ask-lost-ack", { expression: "2d6", reason: "lost acknowledgement response" }, undefined, undefined, finalCtx);
+			assert.match(mismatchedRetry.content[0]!.text, /different roll details or campaign/);
+			assert.equal(resolveAttempts, 6, "a mismatched tool retry must not create another roll");
+
+			loseResolveBeforeCommit = 1;
+			const laterIdenticalRoll = await finalHarness.tools
+				.get("portents_ask_roll")!
+				.execute("later-legitimate-identical-roll", { expression: "1d20+6", reason: "lost acknowledgement response" }, undefined, undefined, finalCtx);
+			const laterDelivery = laterIdenticalRoll.details?.portentsRollDelivery as { requestId?: string } | undefined;
+			assert.ok(laterDelivery?.requestId);
+			assert.notEqual(laterDelivery.requestId, requestId, "a new tool call with identical details is a new roll");
+			assert.equal(resolveAttempts, 7, "a lost pre-commit resolve request is retried once");
+			persistToolResult(finalHarness, "later-legitimate-identical-roll", "portents_ask_roll", laterIdenticalRoll);
+			loseAckBeforeCommit = 1;
+			await settle(finalHarness, finalCtx);
+			const afterIdenticalRoll = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(afterIdenticalRoll.campaign.rolls, 4);
+			assert.equal(afterIdenticalRoll.recentLedger.filter((entry) => entry.reason === "lost acknowledgement response").length, 2);
+			assert.ok(
+				finalHarness.entries.some((entry) => {
+					if (entry.customType !== "portents-roll-recovery-delivered") return false;
+					const data = entry.data as { requestId?: string } | undefined;
+					return data?.requestId === laterDelivery.requestId;
+				}),
+				"a pre-commit acknowledgement failure is retried after transcript persistence",
 			);
 		} finally {
 			await server.close();
@@ -465,10 +629,16 @@ describe("extension", async () => {
 	const ctx = makeCtx(h);
 	let harnessCampaignId = "";
 
+	let toolCallCounter = 0;
 	async function call(name: string, params: Record<string, unknown> = {}, useCtx: unknown = ctx) {
 		const tool = h.tools.get(name);
 		assert.ok(tool, `no tool ${name}`);
-		const out = await tool.execute("t", params, undefined, undefined, useCtx);
+		const toolCallId = `test-call-${++toolCallCounter}`;
+		const out = await tool.execute(toolCallId, params, undefined, undefined, useCtx);
+		if (name === "portents_ask_roll" && out.details?.portentsRollDelivery) {
+			persistToolResult(h, toolCallId, name, out);
+			await settle(h, useCtx);
+		}
 		return out.content.map((part) => part.text).join("\n");
 	}
 
@@ -604,6 +774,7 @@ describe("extension", async () => {
 			await call("portents_ask_roll", { expression: "1d20", reason: "a save", kind: "save", dc: 12 }, makeCtx(h, { hasUI: false }));
 			h.messages.length = 0;
 			await h.commands.get("roll")!.handler("1d20", ctx);
+			await settle(h, ctx);
 			assert.match(h.messages[0].message.content as string, /`v-\d+`/, "an answered save should get the save prefix, not the generic one");
 		});
 
@@ -830,9 +1001,11 @@ describe("extension", async () => {
 			// A headless ask_roll test in the shared harness leaves a request behind.
 			// Resolve it before creating this test's request so ordering cannot leak state.
 			await h.commands.get("roll")!.handler("1d20", ctx);
+			await settle(h, ctx);
 			await call("portents_ask_roll", { expression: "1d20+7", reason: "initiative", dc: 12 }, makeCtx(h, { hasUI: false }));
 			h.messages.length = 0;
 			await h.commands.get("roll")!.handler("1d20+7", ctx);
+			await settle(h, ctx);
 			assert.equal(h.messages.length, 1, h.notifications.map((notification) => notification.text).join("\n"));
 			assert.equal(h.messages[0].options?.triggerTurn, true, "a requested roll should make the GM respond");
 			assert.match(h.messages[0].message.content as string, /Requested for: initiative/);

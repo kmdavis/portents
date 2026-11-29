@@ -65,6 +65,15 @@ interface SelectedCampaign {
 }
 
 type CampaignContext = Extract<CommandResult, { type: "context" }>;
+interface RollRecovery {
+	readonly campaignId: string;
+	readonly requestId: string;
+	readonly expression: string;
+	readonly reason: string;
+	readonly toolCallId?: string;
+	readonly dc?: number;
+	readonly result: Extract<CommandResult, { type: "roll" }>;
+}
 
 /** Build an extension with additional content, while the default export stays batteries-included. */
 export function createPortentsExtension(options: PortentsExtensionOptions = {}): (pi: ExtensionAPI) => void {
@@ -77,17 +86,52 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		const decks = registry.deckIds().map((id) => registry.requireDeck(id));
 		const tables = registry.tableIds().map((id) => registry.requireTable(id));
 		let campaign: SelectedCampaign | undefined;
-		let recoveredRoll:
-			| {
-					campaignId: string;
-					requestId: string;
-					expression: string;
-					reason: string;
-					dc?: number;
-					result: Extract<CommandResult, { type: "roll" }>;
-			  }
-			| undefined;
-		let recoveryBriefShown = false;
+		let recoveredRolls = new Map<string, RollRecovery>();
+		const recoveryBriefShown = new Set<string>();
+
+		function isRecord(value: unknown): value is Record<string, unknown> {
+			return value !== null && typeof value === "object" && !Array.isArray(value);
+		}
+
+		function parseRollRecovery(value: unknown): RollRecovery | undefined {
+			if (!isRecord(value) || typeof value.campaignId !== "string" || typeof value.requestId !== "string" || !value.requestId) return;
+			if (typeof value.expression !== "string" || typeof value.reason !== "string") return;
+			if (value.toolCallId !== undefined && typeof value.toolCallId !== "string") return;
+			if (value.dc !== undefined && (typeof value.dc !== "number" || !Number.isFinite(value.dc))) return;
+			const result = value.result;
+			if (
+				!isRecord(result) ||
+				result.type !== "roll" ||
+				!Array.isArray(result.lines) ||
+				!result.lines.every((line) => typeof line === "string") ||
+				!Array.isArray(result.totals) ||
+				!result.totals.every((total) => typeof total === "number" && Number.isFinite(total)) ||
+				!Array.isArray(result.ledger) ||
+				!result.ledger.every((reference) => isRecord(reference) && typeof reference.id === "string" && typeof reference.kind === "string")
+			)
+				return;
+			return value as unknown as RollRecovery;
+		}
+
+		function persistedRollDeliveryRequestId(entry: unknown): string | undefined {
+			if (!isRecord(entry)) return;
+			const message = entry.type === "message" && isRecord(entry.message) ? entry.message : entry.type === "custom_message" ? entry : undefined;
+			if (!message) return;
+			const customType = message.customType ?? entry.customType;
+			const toolResult = message.role === "toolResult" && message.isError !== true;
+			const rollMessage = (message.role === "custom" || entry.type === "custom_message") && customType === "portents-roll";
+			if (!toolResult && !rollMessage) return;
+			const details = isRecord(message.details) ? message.details : isRecord(entry.details) ? entry.details : undefined;
+			const delivery = details && isRecord(details.portentsRollDelivery) ? details.portentsRollDelivery : undefined;
+			return typeof delivery?.requestId === "string" ? delivery.requestId : undefined;
+		}
+
+		function recoveryForCampaign(campaignId: string): RollRecovery | undefined {
+			for (const recovery of recoveredRolls.values()) {
+				if (recovery.campaignId === campaignId) return recovery;
+			}
+			return undefined;
+		}
 
 		function persistRollRecovery(
 			active: SelectedCampaign,
@@ -96,22 +140,85 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			reason: string,
 			dc: number | undefined,
 			result: Extract<CommandResult, { type: "roll" }>,
+			toolCallId?: string,
 		): void {
-			recoveredRoll = {
+			if (recoveredRolls.has(requestId)) return;
+			if (recoveryForCampaign(active.id)) {
+				throw new Error("A completed player roll is still awaiting transcript delivery; recover it before resolving another roll.");
+			}
+			const recovery: RollRecovery = {
 				campaignId: active.id,
 				requestId,
 				expression,
 				reason,
+				...(toolCallId === undefined ? {} : { toolCallId }),
 				...(dc === undefined ? {} : { dc }),
 				result,
 			};
-			recoveryBriefShown = false;
-			pi.appendEntry("portents-roll-recovery", recoveredRoll);
+			recoveredRolls.set(requestId, recovery);
+			recoveryBriefShown.delete(requestId);
+			pi.appendEntry("portents-roll-recovery", recovery);
 		}
+
 		function retireRollRecovery(requestId: string): void {
+			if (!recoveredRolls.has(requestId)) return;
 			pi.appendEntry("portents-roll-recovery-delivered", { requestId });
-			if (recoveredRoll?.requestId === requestId) recoveredRoll = undefined;
-			recoveryBriefShown = false;
+			recoveredRolls.delete(requestId);
+			recoveryBriefShown.delete(requestId);
+		}
+
+		function persistedToolResult(entries: readonly unknown[], toolCallId: string) {
+			for (const entry of entries) {
+				if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+				const message = entry.message;
+				if (message.role !== "toolResult" || message.isError === true || message.toolCallId !== toolCallId || !Array.isArray(message.content)) continue;
+				const details = isRecord(message.details) ? message.details : undefined;
+				const delivery = details && isRecord(details.portentsRollDelivery) ? details.portentsRollDelivery : undefined;
+				if (
+					typeof delivery?.requestId !== "string" ||
+					!message.content.every((part) => isRecord(part) && part.type === "text" && typeof part.text === "string")
+				)
+					continue;
+				return {
+					content: message.content as Array<{ type: "text"; text: string }>,
+					details: details ?? {},
+				};
+			}
+			return undefined;
+		}
+
+		async function reconcileRollRecoveries(entries: readonly unknown[], sessionPersisted: boolean): Promise<void> {
+			const restored = new Map<string, RollRecovery>();
+			const delivered = new Set<string>();
+			const persistedDeliveries = new Set<string>();
+			for (const entry of entries) {
+				const deliveredRequestId = persistedRollDeliveryRequestId(entry);
+				if (deliveredRequestId) persistedDeliveries.add(deliveredRequestId);
+				if (!isRecord(entry) || entry.type !== "custom") continue;
+				if (entry.customType === "portents-roll-recovery") {
+					const recovery = parseRollRecovery(entry.data);
+					if (recovery) restored.set(recovery.requestId, recovery);
+				} else if (entry.customType === "portents-roll-recovery-delivered") {
+					const data = entry.data;
+					if (isRecord(data) && typeof data.requestId === "string") delivered.add(data.requestId);
+				}
+			}
+			for (const requestId of delivered) restored.delete(requestId);
+			recoveredRolls = restored;
+			for (const requestId of persistedDeliveries) {
+				const recovery = recoveredRolls.get(requestId);
+				if (!sessionPersisted || !recovery) continue;
+				try {
+					// Use a fresh command key per reconciliation; acknowledged request state makes retries idempotent across revisions.
+					await command({ type: "campaign.roll.acknowledge", campaignId: recovery.campaignId, requestId });
+					retireRollRecovery(requestId);
+				} catch {
+					// Keep the result recoverable; the next lifecycle event retries this idempotent acknowledgment.
+				}
+			}
+			for (const requestId of recoveryBriefShown) {
+				if (!recoveredRolls.has(requestId)) recoveryBriefShown.delete(requestId);
+			}
 		}
 
 		function text(body: string, details: Record<string, unknown> = {}) {
@@ -248,10 +355,6 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
 			return `roll_resolve_${digest}`;
 		}
-		function rollAcknowledgeIdempotencyKey(requestId: string): string {
-			const digest = createHash("sha256").update(requestId, "utf8").digest("hex");
-			return `roll_ack_${digest}`;
-		}
 
 		async function rollBatch(
 			expression: string,
@@ -359,31 +462,10 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 
 		pi.on("session_start", async (_event, ctx) => {
 			setCampaign(undefined);
-			recoveryBriefShown = false;
+			recoveredRolls = new Map();
+			recoveryBriefShown.clear();
 			for (const entry of ctx.sessionManager.getEntries()) {
-				if (entry.type !== "custom") continue;
-				if (entry.customType === "portents-roll-recovery") {
-					const recovery = entry.data as typeof recoveredRoll;
-					if (
-						recovery &&
-						typeof recovery.campaignId === "string" &&
-						typeof recovery.requestId === "string" &&
-						typeof recovery.expression === "string" &&
-						typeof recovery.reason === "string" &&
-						recovery.result?.type === "roll"
-					) {
-						recoveredRoll = recovery;
-					}
-					continue;
-				}
-				if (entry.customType === "portents-roll-recovery-delivered") {
-					const delivered = entry.data as { requestId?: unknown };
-					if (typeof delivered?.requestId === "string" && recoveredRoll?.requestId === delivered.requestId) {
-						recoveredRoll = undefined;
-					}
-					continue;
-				}
-				if (entry.customType !== "portents-active-campaign") continue;
+				if (entry.type !== "custom" || entry.customType !== "portents-active-campaign") continue;
 				const data = entry.data as { campaignId?: string; slug?: string | null };
 				const id = data?.campaignId ?? data?.slug;
 				if (!id) continue;
@@ -393,8 +475,11 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					setCampaign(undefined);
 				}
 			}
-			if (recoveredRoll && campaign?.id !== recoveredRoll.campaignId) recoveredRoll = undefined;
+			await reconcileRollRecoveries(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionFile() !== undefined);
 			await showStatus(ctx);
+		});
+		pi.on("agent_settled", async (_event, ctx) => {
+			await reconcileRollRecoveries(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionFile() !== undefined);
 		});
 
 		/**
@@ -469,13 +554,14 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					`**Waiting on the player** for ${context.pendingRoll.expression} (${context.pendingRoll.reason}). Do not roll it for them and do not assume a result.`,
 				);
 			}
-			if (recoveredRoll?.campaignId === active.id && !recoveryBriefShown) {
-				recoveryBriefShown = true;
+			for (const recovery of recoveredRolls.values()) {
+				if (recovery.campaignId !== active.id || recoveryBriefShown.has(recovery.requestId)) continue;
+				recoveryBriefShown.add(recovery.requestId);
 				lines.push(
-					`**Recovered completed player roll** (${recoveredRoll.expression}, ${recoveredRoll.reason}): ` +
-						`${recoveredRoll.result.lines.join(" · ")} ` +
-						`[${recoveredRoll.result.ledger.map((entry) => entry.id).join(", ")}]. ` +
-						`Request \`${recoveredRoll.requestId}\`; do not roll again.`,
+					`**Recovered completed player roll** (${recovery.expression}, ${recovery.reason}): ` +
+						`${recovery.result.lines.join(" · ")} ` +
+						`[${recovery.result.ledger.map((entry) => entry.id).join(", ")}]. ` +
+						`Request \`${recovery.requestId}\`; do not roll again.`,
 				);
 			}
 			const recent = context.recentLedger.filter((entry) => entry.result !== undefined);
@@ -571,22 +657,59 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				kind: Type.Optional(StringEnum(ROLL_KINDS, { description: "What sort of roll, for the ledger id prefix" })),
 				dc: Type.Optional(Type.Number({ description: "The DC, if the player is allowed to know it" })),
 			}),
-			async execute(_id, params, signal, _onUpdate, ctx) {
+			async execute(toolCallId, params, signal, _onUpdate, ctx) {
+				const entries = ctx.sessionManager.getBranch();
+				await reconcileRollRecoveries(entries, ctx.sessionManager.getSessionFile() !== undefined);
 				const active = requireCampaign();
+				const persisted = persistedToolResult(entries, toolCallId);
+				if (persisted) {
+					const details = isRecord(persisted.details) ? persisted.details : undefined;
+					const delivery = details && isRecord(details.portentsRollDelivery) ? details.portentsRollDelivery : undefined;
+					if (
+						!delivery ||
+						delivery.campaignId !== active.id ||
+						delivery.expression !== params.expression ||
+						delivery.reason !== params.reason ||
+						delivery.dc !== params.dc
+					) {
+						return text("This tool call ID already has a persisted result for different roll details or campaign.", {
+							error: true,
+						});
+					}
+					return persisted;
+				}
 				const dc = params.dc ? ` (DC ${params.dc})` : "";
-				if (
-					recoveredRoll?.campaignId === active.id &&
-					recoveredRoll.expression === params.expression &&
-					recoveredRoll.reason === params.reason &&
-					recoveredRoll.dc === params.dc
-				) {
-					const recovered = recoveredRoll;
-					const response = text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(recovered.result, params.dc)}\n\nResolve it now.`, {
+				let recovery: RollRecovery | undefined;
+				for (const candidate of recoveredRolls.values()) {
+					if (candidate.campaignId === active.id && candidate.toolCallId === toolCallId) {
+						recovery = candidate;
+						break;
+					}
+				}
+				if (recovery) {
+					if (recovery.expression !== params.expression || recovery.reason !== params.reason || recovery.dc !== params.dc) {
+						return text("This tool call ID is already bound to a different completed roll. Do not create another request.", {
+							error: true,
+							requestId: recovery.requestId,
+						});
+					}
+					return text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(recovery.result, params.dc)}\n\nResolve it now.`, {
 						recovered: true,
-						requestId: recovered.requestId,
+						portentsRollDelivery: {
+							campaignId: recovery.campaignId,
+							requestId: recovery.requestId,
+							expression: recovery.expression,
+							reason: recovery.reason,
+							...(recovery.dc === undefined ? {} : { dc: recovery.dc }),
+						},
 					});
-					retireRollRecovery(recovered.requestId);
-					return response;
+				}
+				const unresolved = recoveryForCampaign(active.id);
+				if (unresolved) {
+					return text(
+						`A completed player roll for \`${unresolved.expression}\` is still awaiting transcript delivery. Recover it with /roll ${unresolved.expression}; do not create a replacement result.`,
+						{ error: true, pending: true, requestId: unresolved.requestId },
+					);
 				}
 				const kind = (params.kind as RollEventKind | undefined) ?? "roll";
 				const context = await getContext();
@@ -651,12 +774,17 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 						{ error: true, pending: true, requestId },
 					);
 				}
-				persistRollRecovery(active, requestId, params.expression, params.reason, params.dc, result);
-				await command({ type: "campaign.roll.acknowledge", campaignId: active.id, requestId }, { idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) });
+				persistRollRecovery(active, requestId, params.expression, params.reason, params.dc, result, toolCallId);
 				await refreshStatusSafely(ctx);
-				const response = text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(result, params.dc)}\n\nResolve it now.`);
-				retireRollRecovery(requestId);
-				return response;
+				return text(`The player rolled for ${params.reason}${dc}:\n${formatRollLines(result, params.dc)}\n\nResolve it now.`, {
+					portentsRollDelivery: {
+						campaignId: active.id,
+						requestId,
+						expression: params.expression,
+						reason: params.reason,
+						...(params.dc === undefined ? {} : { dc: params.dc }),
+					},
+				});
 			},
 		});
 
@@ -1263,33 +1391,30 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				}
 				try {
 					const active = campaign;
-					if (active && recoveredRoll?.campaignId === active.id) {
-						const recovery = recoveredRoll;
+					if (active) await reconcileRollRecoveries(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionFile() !== undefined);
+					const recovery = active ? recoveryForCampaign(active.id) : undefined;
+					if (active && recovery) {
 						if (input !== recovery.expression) {
 							ctx.ui.notify(`A completed player roll is awaiting recovery: ${recovery.expression}. Do not roll a replacement.`, "error");
 							return;
 						}
-						const context = await command({
-							type: "campaign.context",
-							campaignId: active.id,
-							audience: "gm",
-						});
 						pi.sendMessage(
 							{
 								customType: "portents-roll",
 								content: `**Player rolled**\n${formatRollLines(recovery.result, recovery.dc)}\n\n_Requested for: ${recovery.reason}. Resolve it now._`,
 								display: true,
+								details: {
+									portentsRollDelivery: {
+										campaignId: recovery.campaignId,
+										requestId: recovery.requestId,
+										expression: recovery.expression,
+										reason: recovery.reason,
+										...(recovery.dc === undefined ? {} : { dc: recovery.dc }),
+									},
+								},
 							},
 							{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
 						);
-						const action = context.rollAction;
-						if (action && action.requestId === recovery.requestId && action.status !== "acknowledged") {
-							await command(
-								{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId: recovery.requestId },
-								{ idempotencyKey: `roll_ack_recovery_${randomUUID()}` },
-							);
-						}
-						retireRollRecovery(recovery.requestId);
 						return;
 					}
 					if (active) {
@@ -1326,10 +1451,6 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 								? { type: "roll" as const, ...pending.result }
 								: await command({ type: "campaign.roll.resolve", campaignId: active.id, requestId }, { idempotencyKey: rollResolveIdempotencyKey(requestId) });
 							persistRollRecovery(active, requestId, pending.expression, pending.reason, pending.dc, result);
-							await command(
-								{ type: "campaign.roll.acknowledge", campaignId: active.id, requestId },
-								{ idempotencyKey: rollAcknowledgeIdempotencyKey(requestId) },
-							);
 							await refreshStatusSafely(ctx);
 							const body = formatRollLines(result, pending.dc);
 							pi.sendMessage(
@@ -1337,10 +1458,18 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 									customType: "portents-roll",
 									content: `**Player rolled**\n${body}\n\n_Requested for: ${pending.reason}${pending.dc ? ` (DC ${pending.dc})` : ""}. Resolve it now._`,
 									display: true,
+									details: {
+										portentsRollDelivery: {
+											campaignId: active.id,
+											requestId,
+											expression: pending.expression,
+											reason: pending.reason,
+											...(pending.dc === undefined ? {} : { dc: pending.dc }),
+										},
+									},
 								},
 								{ deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true },
 							);
-							retireRollRecovery(requestId);
 							return;
 						}
 					}
