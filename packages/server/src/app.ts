@@ -765,11 +765,21 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 	let admittedArchiveTransfers = 0;
 	const maxAdmittedRequests = 64;
 	const maxAdmittedArchiveTransfers = 1;
+	// Credential lookup also uses the serialized storage queue, so admission must precede authentication.
+	const tryAdmitRequest = (archiveTransfer = false): boolean => {
+		if (admittedRequests >= maxAdmittedRequests || (archiveTransfer && admittedArchiveTransfers >= maxAdmittedArchiveTransfers)) return false;
+		admittedRequests++;
+		if (archiveTransfer) admittedArchiveTransfers++;
+		return true;
+	};
+	const releaseAdmission = (archiveTransfer = false): void => {
+		admittedRequests--;
+		if (archiveTransfer) admittedArchiveTransfers--;
+	};
 	app.post("/api/commands", async (context) => {
 		let admitted = false;
 		try {
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
-			if (admittedRequests >= maxAdmittedRequests) {
+			if (!tryAdmitRequest()) {
 				return context.json(
 					{
 						version: PROTOCOL_VERSION,
@@ -778,8 +788,8 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 					503,
 				);
 			}
-			admittedRequests++;
 			admitted = true;
+			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const request = parseCommandRequest(await readRequestBody(context.req.raw));
@@ -800,14 +810,13 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) admittedRequests--;
+			if (admitted) releaseAdmission();
 		}
 	});
 	app.get("/api/campaigns/:campaignId/archive", async (context) => {
 		let admitted = false;
 		try {
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
-			if (admittedRequests >= maxAdmittedRequests || admittedArchiveTransfers >= maxAdmittedArchiveTransfers) {
+			if (!tryAdmitRequest(true)) {
 				return context.json(
 					{
 						version: PROTOCOL_VERSION,
@@ -816,9 +825,8 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 					503,
 				);
 			}
-			admittedRequests++;
-			admittedArchiveTransfers++;
 			admitted = true;
+			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			const campaignId = requireOpaqueSegment(context.req.param("campaignId"), "Campaign ID");
 			const archive = await storage.transaction(async (transaction) => {
 				await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
@@ -833,17 +841,13 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) {
-				admittedRequests--;
-				admittedArchiveTransfers--;
-			}
+			if (admitted) releaseAdmission(true);
 		}
 	});
 	app.post("/api/campaigns/import", async (context) => {
 		let admitted = false;
 		try {
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
-			if (admittedRequests >= maxAdmittedRequests || admittedArchiveTransfers >= maxAdmittedArchiveTransfers) {
+			if (!tryAdmitRequest(true)) {
 				return context.json(
 					{
 						version: PROTOCOL_VERSION,
@@ -852,9 +856,8 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 					503,
 				);
 			}
-			admittedRequests++;
-			admittedArchiveTransfers++;
 			admitted = true;
+			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const idempotencyKey = requireArchiveIdempotencyKey(context.req.header("idempotency-key"));
@@ -878,10 +881,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) {
-				admittedRequests--;
-				admittedArchiveTransfers--;
-			}
+			if (admitted) releaseAdmission(true);
 		}
 	});
 	app.onError((error, context) => {

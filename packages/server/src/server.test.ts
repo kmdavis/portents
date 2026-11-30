@@ -61,6 +61,36 @@ async function fetchCommand(endpoint: string, credential: string, command: unkno
 	});
 	return { status: response.status, body: (await response.json()) as CommandResponse };
 }
+function blockCredentialLookups(storage: SqliteStorage, expectedConcurrentLookups: number) {
+	let releaseBlockedLookups!: () => void;
+	const blockedLookups = new Promise<void>((resolve) => {
+		releaseBlockedLookups = resolve;
+	});
+	let markStarted!: () => void;
+	const started = new Promise<void>((resolve) => {
+		markStarted = resolve;
+	});
+	const findByDigest = storage.findByDigest.bind(storage);
+	let active = 0;
+	storage.findByDigest = async (digest) => {
+		active++;
+		if (active === expectedConcurrentLookups) markStarted();
+		try {
+			await blockedLookups;
+			return await findByDigest(digest);
+		} finally {
+			active--;
+		}
+	};
+	return {
+		started,
+		release: () => releaseBlockedLookups(),
+		get active() {
+			return active;
+		},
+	};
+}
+
 function archiveDigest(value: string): string {
 	return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -717,6 +747,134 @@ describe("local and self-hosted command server", () => {
 			const recovered = await postCommand(app, owner.credential, { type: "campaign.list" });
 			assert.equal(recovered.status, 200);
 		} finally {
+			await storage.close();
+		}
+	});
+
+	it("bounds unauthenticated command credential lookups before admission", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
+		let releaseLookups = () => {};
+		const requests: Promise<{ status: number; body: CommandResponse }>[] = [];
+		try {
+			const provider = new LocalCredentialProvider(storage);
+			const owner = await provider.issue("admission-owner");
+			const invalid = await provider.issue("revoked-admission-owner");
+			assert.equal(await provider.revoke("revoked-admission-owner", invalid.id), true);
+			const app = createServerApp(storage);
+			const blockedLookups = blockCredentialLookups(storage, 64);
+			releaseLookups = blockedLookups.release;
+			for (let index = 0; index < 64; index++) {
+				requests.push(
+					postCommand(
+						app,
+						invalid.credential,
+						{ type: "campaign.create", name: `Unauthorized ${index}`, system: "5e" },
+						{ idempotencyKey: `unauthorized-${index}` },
+					),
+				);
+			}
+			await blockedLookups.started;
+			assert.equal(blockedLookups.active, 64);
+
+			const overflow = postCommand(app, owner.credential, { type: "campaign.list" });
+			requests.unshift(overflow);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			assert.equal(blockedLookups.active, 64, "overloaded requests must not start credential lookups");
+
+			blockedLookups.release();
+			const [overloaded, ...unauthorized] = await Promise.all(requests);
+			assert.equal(overloaded!.status, 503);
+			assert.deepEqual(overloaded!.body.error, {
+				code: "SERVER_BUSY",
+				message: "The server is at capacity; retry the request",
+			});
+			assert.equal(unauthorized.length, 64);
+			for (const response of unauthorized) {
+				assert.equal(response.status, 401);
+				assert.equal(response.body.error?.code, "UNAUTHENTICATED");
+			}
+			assert.equal(blockedLookups.active, 0);
+
+			const recovered = await postCommand(app, owner.credential, { type: "campaign.list" });
+			assert.equal(recovered.status, 200);
+			if (recovered.body.result?.type !== "campaigns") throw new Error("campaign.list returned no campaigns");
+			assert.deepEqual(recovered.body.result.campaigns, []);
+		} finally {
+			releaseLookups();
+			await Promise.allSettled(requests);
+			await storage.close();
+		}
+	});
+
+	it("admits archive routes before credential lookup and releases admission on auth failure", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
+		let releaseLookups = () => {};
+		const requests: Promise<unknown>[] = [];
+		try {
+			const provider = new LocalCredentialProvider(storage);
+			const owner = await provider.issue("archive-admission-owner");
+			const invalid = await provider.issue("revoked-archive-admission-owner");
+			assert.equal(await provider.revoke("revoked-archive-admission-owner", invalid.id), true);
+			const app = createServerApp(storage);
+			const created = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.create", name: "Admission Archive", system: "5e" },
+				{ idempotencyKey: "archive-admission-create" },
+			);
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const blockedLookups = blockCredentialLookups(storage, 1);
+			releaseLookups = blockedLookups.release;
+
+			const blockedImport = (async () => {
+				const response = await app.request("/api/campaigns/import", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${invalid.credential}`,
+						"content-type": "application/json",
+						"idempotency-key": "blocked-import",
+					},
+					body: "not JSON",
+				});
+				return { status: response.status, body: (await response.json()) as CommandResponse };
+			})();
+			requests.push(blockedImport);
+			await blockedLookups.started;
+			assert.equal(blockedLookups.active, 1);
+
+			const overloadedExport = (async () => {
+				const response = await app.request(`/api/campaigns/${campaignId}/archive`, {
+					headers: { authorization: `Bearer ${owner.credential}` },
+				});
+				return { status: response.status, body: (await response.json()) as CommandResponse };
+			})();
+			requests.push(overloadedExport);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			assert.equal(blockedLookups.active, 1, "the second archive route must not start authentication");
+
+			blockedLookups.release();
+			const [importResponse, exportResponse] = await Promise.all([blockedImport, overloadedExport]);
+			assert.equal(importResponse.status, 401);
+			assert.equal(importResponse.body.error?.code, "UNAUTHENTICATED");
+			assert.equal(exportResponse.status, 503);
+			assert.equal(exportResponse.body.error?.code, "SERVER_BUSY");
+			assert.equal(blockedLookups.active, 0);
+
+			const recoveredExport = await app.request(`/api/campaigns/${campaignId}/archive`, {
+				headers: { authorization: `Bearer ${owner.credential}` },
+			});
+			assert.equal(recoveredExport.status, 200);
+			assert.equal(parseCampaignArchive(await recoveredExport.json()).campaignSlug, "admission-archive");
+			const listed = await postCommand(app, owner.credential, { type: "campaign.list" });
+			if (listed.body.result?.type !== "campaigns") throw new Error("campaign.list returned no campaigns");
+			assert.deepEqual(
+				listed.body.result.campaigns.map(({ id }) => id),
+				[campaignId],
+			);
+		} finally {
+			releaseLookups();
+			await Promise.allSettled(requests);
 			await storage.close();
 		}
 	});
