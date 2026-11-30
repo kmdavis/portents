@@ -15,6 +15,10 @@ import { access, appendFile, mkdir, readdir, readFile, rename, rm, writeFile } f
 import { dirname, join, resolve, sep } from "node:path";
 import { assertValidKey, InvalidKeyError, type Storage, type StorageKey, StorageUnavailableError } from "../../ports/storage.ts";
 
+// Windows can reject replacing a file while it is open; serialize same-path
+// operations across NodeStorage instances in this process.
+const operationsByPath = new Map<string, Promise<void>>();
+
 export interface NodeStorageOptions {
 	/** Directory that holds everything. Created on first write. */
 	readonly root: string;
@@ -26,6 +30,20 @@ export class NodeStorage implements Storage {
 	constructor(options: NodeStorageOptions) {
 		if (!options.root) throw new TypeError("NodeStorage: root is required");
 		this.root = resolve(options.root);
+	}
+
+	#serialize<T>(path: string, operation: () => Promise<T>): Promise<T> {
+		const previous = operationsByPath.get(path) ?? Promise.resolve();
+		const result = previous.then(operation);
+		const settled = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		operationsByPath.set(path, settled);
+		void settled.then(() => {
+			if (operationsByPath.get(path) === settled) operationsByPath.delete(path);
+		});
+		return result;
 	}
 
 	#path(key: StorageKey): string {
@@ -40,56 +58,65 @@ export class NodeStorage implements Storage {
 	}
 
 	async read(key: StorageKey): Promise<string | undefined> {
-		try {
-			return await readFile(this.#path(key), "utf8");
-		} catch (error) {
-			if (isMissing(error)) return undefined;
-			throw wrap(error, `reading ${key}`, "read", key);
-		}
+		const path = this.#path(key);
+		return this.#serialize(path, async () => {
+			try {
+				return await readFile(path, "utf8");
+			} catch (error) {
+				if (isMissing(error)) return undefined;
+				throw wrap(error, `reading ${key}`, "read", key);
+			}
+		});
 	}
 
 	async write(key: StorageKey, contents: string): Promise<void> {
 		const path = this.#path(key);
-		try {
-			await mkdir(dirname(path), { recursive: true });
-			// Always temp-then-rename. There is deliberately no option to skip this:
-			// the Storage contract requires that a reader never see a partial value,
-			// and an option to violate the contract is just a footgun.
-			// A unique suffix so two writers cannot collide on the temp file itself.
-			const temp = `${path}.${process.pid.toString(36)}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.tmp`;
+		return this.#serialize(path, async () => {
 			try {
-				await writeFile(temp, contents, "utf8");
-				await rename(temp, path);
+				await mkdir(dirname(path), { recursive: true });
+				// Always temp-then-rename. There is deliberately no option to skip this:
+				// the Storage contract requires that a reader never see a partial value,
+				// and an option to violate the contract is just a footgun.
+				// A unique suffix so two writers cannot collide on the temp file itself.
+				const temp = `${path}.${process.pid.toString(36)}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.tmp`;
+				try {
+					await writeFile(temp, contents, "utf8");
+					await rename(temp, path);
+				} catch (error) {
+					await rm(temp, { force: true }).catch(() => {});
+					throw error;
+				}
 			} catch (error) {
-				await rm(temp, { force: true }).catch(() => {});
-				throw error;
+				throw wrap(error, `writing ${key}`, "write", key);
 			}
-		} catch (error) {
-			throw wrap(error, `writing ${key}`, "write", key);
-		}
+		});
 	}
 
 	async append(key: StorageKey, contents: string): Promise<void> {
 		const path = this.#path(key);
-		try {
-			await mkdir(dirname(path), { recursive: true });
-			await appendFile(path, contents, "utf8");
-		} catch (error) {
-			throw wrap(error, `appending to ${key}`, "append", key);
-		}
+		return this.#serialize(path, async () => {
+			try {
+				await mkdir(dirname(path), { recursive: true });
+				await appendFile(path, contents, "utf8");
+			} catch (error) {
+				throw wrap(error, `appending to ${key}`, "append", key);
+			}
+		});
 	}
 
 	async exists(key: StorageKey): Promise<boolean> {
-		// Resolve the path first: a bad key is the caller's error and must surface,
-		// not be swallowed by the catch that turns a missing file into `false`.
 		const path = this.#path(key);
-		try {
-			await access(path, constants.F_OK);
-			return true;
-		} catch (error) {
-			if (isMissing(error)) return false;
-			throw wrap(error, `checking ${key}`, "exists", key);
-		}
+		return this.#serialize(path, async () => {
+			// Resolve the path first: a bad key is the caller's error and must surface,
+			// not be swallowed by the catch that turns a missing file into `false`.
+			try {
+				await access(path, constants.F_OK);
+				return true;
+			} catch (error) {
+				if (isMissing(error)) return false;
+				throw wrap(error, `checking ${key}`, "exists", key);
+			}
+		});
 	}
 
 	async list(prefix: string): Promise<StorageKey[]> {
@@ -128,11 +155,14 @@ export class NodeStorage implements Storage {
 	}
 
 	async remove(key: StorageKey): Promise<void> {
-		try {
-			await rm(this.#path(key), { force: true });
-		} catch (error) {
-			throw wrap(error, `removing ${key}`, "remove", key);
-		}
+		const path = this.#path(key);
+		return this.#serialize(path, async () => {
+			try {
+				await rm(path, { force: true });
+			} catch (error) {
+				throw wrap(error, `removing ${key}`, "remove", key);
+			}
+		});
 	}
 }
 

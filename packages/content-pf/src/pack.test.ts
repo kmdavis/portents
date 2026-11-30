@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { createRegistry, deckProblems } from "@portents/core";
 import { licenceConformanceCases } from "@portents/core/testing";
 import { genericContent } from "@portents/content-generic";
 import { critFumbles, critHits, pf1eContent, pf2eContent, pf2eLegacyContent, pfPacks } from "./index.ts";
 
-const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url).pathname, "utf8")) as {
+const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
 	license: string;
 	private?: boolean;
 };

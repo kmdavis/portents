@@ -10,6 +10,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { licenceConformanceCases } from "@portents/core/testing";
 import {
@@ -57,8 +58,8 @@ describe("the pack loads", () => {
 // The licence rules now come from @portents/core/testing, so a fork publishing its
 // own pack gets the same checks -- including the attribution ones it would not
 // have thought to write -- instead of copying a test file that drifts.
-const noticePath = new URL("../NOTICE.md", import.meta.url).pathname;
-const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url).pathname, "utf8")) as {
+const noticePath = fileURLToPath(new URL("../NOTICE.md", import.meta.url));
+const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
 	license: string;
 };
 
