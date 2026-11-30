@@ -21,7 +21,7 @@
     "enabled": true,
     "indentStyle": "tab",
     "lineWidth": 160,
-    "lineEnding": "auto"
+    "lineEnding": "lf"
   },
   "json": {
     "formatter": {

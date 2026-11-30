@@ -61,3 +61,39 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+
+  check-windows:
+    runs-on: windows-latest
+    steps:
+      # Exercise the common Windows checkout configuration before files are read.
+      - name: Enable core.autocrlf for checkout
+        shell: pwsh
+        run: git config --global core.autocrlf true
+
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Verify LF checkout with autocrlf enabled
+        shell: pwsh
+        run: |
+          if ((git config --get core.autocrlf) -ne "true") {
+            throw "Windows CI must exercise core.autocrlf=true"
+          }
+          $crlf = git ls-files --eol | Select-String -Pattern "i/lf w/crlf"
+          if ($crlf) {
+            $crlf
+            throw "Tracked LF text files checked out as CRLF"
+          }
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:quality
+      - run: node scripts/build-guidance.mjs --check
+      - run: pnpm typecheck
+      - name: Run workspace and generated-source tests
+        run: pnpm test
+      - run: pnpm check:browser
+      - run: pnpm -r build
