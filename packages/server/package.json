@@ -2,7 +2,7 @@
   "name": "@portents/server",
   "version": "0.0.0",
   "description": "Local and self-hosted Node server for Portents.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Kevan Davis",
   "repository": {
     "type": "git",
@@ -15,7 +15,9 @@
   "files": [
     "dist",
     "README.md",
-    "Dockerfile"
+    "Dockerfile",
+    "LICENSE",
+    "NOTICE"
   ],
   "exports": {
     ".": {

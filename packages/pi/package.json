@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Portents as a pi extension: dice, decks, oracles, maps and campaign state for solo tabletop play.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Kevan Davis",
   "type": "module",
   "scripts": {

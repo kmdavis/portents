@@ -31,6 +31,7 @@ mkdirSync(out, { recursive: true });
 // Static files first, so a bundle written afterwards is never clobbered.
 cpSync(join(here, "public"), out, { recursive: true });
 cpSync(join(here, "..", "LICENSE"), join(out, "LICENSE.txt"));
+cpSync(join(here, "..", "NOTICE"), join(out, "NOTICE.txt"));
 cpSync(join(here, "..", "licenses", "third-party-notices.txt"), join(out, "third-party-licenses.txt"));
 cpSync(join(here, "..", "packages", "content-dnd", "NOTICE.md"), join(out, "content-attribution.md"));
 

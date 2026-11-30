@@ -6,7 +6,7 @@
 
 | Scope | Declared terms and evidence | Review notes |
 |---|---|---|
-| Project code and repository material | Root [`LICENSE`](../LICENSE) declares MIT, copyright Kevan Davis (2026). | This records the project declaration, not a determination that every contribution is covered. No project license change is proposed. |
+| Project software | Root [`LICENSE`](../LICENSE) is unmodified Apache-2.0; [`NOTICE`](../NOTICE) identifies Portents and Kevan Davis (2026). At the #62 base commit `4e8c809`, GitHub's contributor API listed only `kmdavis`; `git shortlog -sne` attributed the recorded commits to Kevan Davis, consistent with the original root MIT copyright notice. The maintainer confirms rights to license these tracked software contributions. | Repository records and maintainer confirmation are not an independent legal opinion. This scope does not include content, assets, dependencies, or work not covered by that confirmation. Prior MIT grants are not revoked. |
 
 ## RPG content and package declarations
 
@@ -32,7 +32,7 @@ Preserve applicable source materials and notices when regenerating output. Gener
 
 ## Contributor rights
 
-[`CONTRIBUTING.md`](../CONTRIBUTING.md) says not to change `LICENSE`, add a contribution agreement, or make legal assurances without maintainer approval. It says contributors must have authority to submit material and identify third-party provenance, and warns against assuming submissions are automatically relicensable. No CLA or DCO was identified in the inspected repository. Do not infer a grant beyond the terms actually accepted for a contribution. Absent contributor grants may limit the ability to relicense third-party contributions if Portents' own license changes in the future.
+`CONTRIBUTING.md` now states that Portents software contributions are offered under Apache-2.0, contributors retain copyright, and no CLA/DCO is required. The maintainer confirmed rights to license the tracked software contributions based on the repository's contributor and author records; no additional human contributor account or author name was identified on the audited main branch. This is not independent legal review and does not establish rights in separate content, assets, employer-owned material, or future contributions. Preserve prior MIT grants; assess future rights individually.
 
 ## Release blockers
 
@@ -44,6 +44,6 @@ These are maintainer release gates, not legal conclusions, license approvals, or
 | D&D SRD-derived content | **RELEASE BLOCKED — distribution review unresolved.** The generated attribution notice is published locally; this is not compliance approval. | Verify the included SRD scope, CC-BY attribution/modification notes, and notice coverage before distributing the pack or browser bundle. |
 | Greywater map and generated setting content | **RELEASE BLOCKED — generation provenance and output rights unresolved.** | Retain the generation source/prompt and applicable tool/model terms; obtain qualified review of provenance and the claimed dedication. |
 | Pathfinder pack | **RELEASE BLOCKED for any new rules-derived material.** Existing original-writing claims are maintainer declarations, not independent verification. | Review source and license before adding or distributing rules-derived material; document any provenance changes. |
-| Contributor rights | **BLOCKED for any future project-license change.** No blanket relicensing grant is documented. | Obtain and record contributor permissions or retain the existing license; do not imply a CLA/DCO or broader grant. |
+| Contributor rights | **Current software change:** maintainer-confirmed for tracked Portents software contributions; no CLA/DCO adopted. Prior MIT grants remain in effect. | Before including material not covered by the current confirmation, verify the contributor's authority and applicable grant. Preserve separate content/assets terms; do not treat this transition as a blanket relicensing grant. |
 
-This inventory does not change project or package licenses, grant contributor rights, or make legal guarantees. Any project-license change, contribution agreement, or legal assurance requires maintainer approval.
+This inventory records declarations and evidence; it does not itself grant rights, make legal guarantees, or supersede license terms. Issue #62 records maintainer approval of Apache-2.0 for Portents-owned software; future project-license changes, contribution agreements, or legal assurances require maintainer approval and contribution-specific rights review.

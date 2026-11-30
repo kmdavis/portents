@@ -256,7 +256,7 @@ Content packs have their own license declarations and provenance; their contents
 
 The D&D and Pathfinder packs describe their respective content scope and sources in their package READMEs. Those declarations are not a legal review or guarantee.
 
-Code is MIT. See [LICENSE](LICENSE).
+Portents-owned software is licensed under Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Content packs, assets, and third-party dependencies retain their own terms; see the [content, asset, and contributor-rights inventory](licenses/content-rights.md). Earlier MIT grants are not revoked.
 
 ## Contributing
 

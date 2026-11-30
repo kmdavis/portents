@@ -12,7 +12,7 @@
     "tiles",
     "generator"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Kevan Davis",
   "repository": {
     "type": "git",
@@ -24,7 +24,9 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "exports": {
     ".": {
