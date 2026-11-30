@@ -27,7 +27,7 @@ import {
 } from "@portents/core";
 import { commonContent } from "@portents/content";
 import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
-import { PROTOCOL_VERSION, WebSession, type CommandResponse } from "@portents/web";
+import { createHttpCommandClient, PROTOCOL_VERSION, WebSession, type Command, type CommandResponse } from "@portents/web";
 import { createServerApp } from "./app.ts";
 import { DATABASE_FILENAME, installLocalServer, startServer } from "./runtime.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
@@ -372,6 +372,100 @@ describe("local and self-hosted command server", () => {
 		} finally {
 			await storage.close();
 			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	it("validates audience-specific durable results through the authenticated HTTP client", async () => {
+		const directory = temporaryDirectory();
+		const installation = await installLocalServer({ dataDir: directory });
+		const server = await startServer({ dataDir: directory, host: "127.0.0.1", port: 0 });
+		try {
+			const client = createHttpCommandClient({
+				endpoint: `http://${server.host}:${server.port}`,
+				credential: installation.credential,
+			});
+			const created = await client.executeWithRevision(
+				{ type: "campaign.create", name: "Roll Audiences", system: "5e" },
+				{ idempotencyKey: "roll-audience-create" },
+			);
+			const campaignId = created.result.campaigns[0]!.id;
+			const brief = await client.executeWithRevision({ type: "campaign.brief", campaignId });
+			if (brief.revision === undefined) throw new Error("campaign.brief returned no revision");
+			let revision = brief.revision;
+			const mutate = async (command: Command, idempotencyKey: string) => {
+				const response = await client.executeWithRevision(command, { expectedRevision: revision, idempotencyKey });
+				if (response.revision === undefined) throw new Error(`${command.type} returned no revision`);
+				revision = response.revision;
+				return response.result;
+			};
+			const context = (audience: "gm" | "player") => client.execute({ type: "campaign.context", campaignId, audience });
+			const requestRoll = (requestId: string, audience: "gm" | "player") =>
+				mutate(
+					{
+						type: "campaign.roll.request",
+						campaignId,
+						requestId,
+						expression: "2#1d20",
+						reason: "test audience projection",
+						audience,
+					},
+					`roll-request-${requestId}`,
+				);
+
+			assert.equal((await requestRoll("player_roll", "player")).type, "empty");
+			const playerPending = await context("player");
+			const gmPending = await context("gm");
+			assert.equal(playerPending.pendingRoll?.id, "player_roll");
+			assert.equal(playerPending.rollAction?.status, "pending");
+			assert.equal(playerPending.pendingRoll?.result, undefined);
+			assert.equal(gmPending.pendingRoll?.id, "player_roll");
+			assert.equal(gmPending.rollAction?.status, "pending");
+
+			const resolved = await mutate({ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" }, "player-roll-resolve");
+			if (resolved.type !== "roll") throw new Error("campaign.roll.resolve returned no roll");
+			const outcome = { lines: resolved.lines, totals: resolved.totals, ledger: resolved.ledger };
+			const playerCompleted = await context("player");
+			const gmCompleted = await context("gm");
+			assert.equal(playerCompleted.pendingRoll?.result, undefined);
+			assert.equal(playerCompleted.rollAction?.status, "completed");
+			assert.deepEqual(playerCompleted.rollAction?.result, outcome);
+			assert.deepEqual(gmCompleted.pendingRoll?.result, outcome);
+			assert.deepEqual(gmCompleted.rollAction?.result, outcome);
+
+			assert.equal((await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" }, "player-roll-acknowledge")).type, "empty");
+			for (const audience of ["player", "gm"] as const) {
+				const acknowledged = await context(audience);
+				assert.equal(acknowledged.pendingRoll, undefined);
+				assert.equal(acknowledged.rollAction?.status, "acknowledged");
+				assert.deepEqual(acknowledged.rollAction?.result, outcome);
+			}
+
+			assert.equal((await requestRoll("gm_roll", "gm")).type, "empty");
+			const hiddenPending = await context("player");
+			assert.equal(hiddenPending.pendingRoll, undefined);
+			assert.equal(hiddenPending.rollAction, undefined);
+			assert.equal((await context("gm")).rollAction?.status, "pending");
+
+			const gmOnlyResolved = await mutate({ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll" }, "gm-roll-resolve");
+			if (gmOnlyResolved.type !== "roll") throw new Error("campaign.roll.resolve returned no GM-only roll");
+			const hiddenCompleted = await context("player");
+			assert.equal(hiddenCompleted.pendingRoll, undefined);
+			assert.equal(hiddenCompleted.rollAction, undefined);
+			const gmOnlyCompleted = await context("gm");
+			assert.equal(gmOnlyCompleted.rollAction?.status, "completed");
+			assert.deepEqual(gmOnlyCompleted.pendingRoll?.result, {
+				lines: gmOnlyResolved.lines,
+				totals: gmOnlyResolved.totals,
+				ledger: gmOnlyResolved.ledger,
+			});
+
+			await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "gm_roll" }, "gm-roll-acknowledge");
+			const hiddenAcknowledged = await context("player");
+			assert.equal(hiddenAcknowledged.pendingRoll, undefined);
+			assert.equal(hiddenAcknowledged.rollAction, undefined);
+			assert.equal((await context("gm")).rollAction?.status, "acknowledged");
+		} finally {
+			await server.close();
 		}
 	});
 

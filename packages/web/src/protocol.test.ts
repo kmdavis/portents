@@ -331,6 +331,8 @@ describe("typed gameplay protocol", () => {
 			{ type: "roll", lines: ["one", "two"], totals: [1, 2], ledger: [{ id: "r-1", kind: "roll" }] },
 			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "h-1", kind: "roll" }] },
 			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "r-1", kind: "unknown" }] },
+			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "r-0", kind: "roll" }] },
+			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "r-9007199254740992", kind: "roll" }] },
 			{
 				type: "roll",
 				lines: ["one", "two"],
@@ -466,6 +468,18 @@ describe("typed gameplay protocol", () => {
 				}).execute(command),
 			ProtocolValidationError,
 		);
+		for (const id of ["r-0", "r-9007199254740992"]) {
+			const malformedOutcome = { ...outcome, ledger: [{ id, kind: "roll" }, outcome.ledger[1]!] };
+			await assert.rejects(
+				() =>
+					clientFor({
+						...context,
+						pendingRoll: { ...context.pendingRoll, result: malformedOutcome },
+						rollAction: { ...context.rollAction, result: malformedOutcome },
+					}).execute(command),
+				ProtocolValidationError,
+			);
+		}
 	});
 	it("reports an unsupported-version response from an older server", async () => {
 		const client = createCommandClient(async (body) => {

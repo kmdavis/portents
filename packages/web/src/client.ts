@@ -74,6 +74,8 @@ function isRollLedger(value: unknown, expectedKind?: string): value is RollLedge
 		const parsed = parseId(entry.id);
 		if (
 			parsed === undefined ||
+			!Number.isSafeInteger(parsed.seq) ||
+			parsed.seq < 1 ||
 			parsed.kind !== entry.kind ||
 			seen.has(entry.id) ||
 			formatId(parsed.kind, parsed.seq, parsed.writer) !== entry.id ||
@@ -167,7 +169,10 @@ function contextRollsCorrelate(value: Record<string, unknown>): boolean {
 	)
 		return false;
 	if (action.status === "pending") return pending.result === undefined;
-	if (action.status !== "completed" || !sameRollOutcome(pending.result, action.result)) return false;
+	if (action.status !== "completed") return false;
+	if (value.audience === "gm") {
+		if (!sameRollOutcome(pending.result, action.result)) return false;
+	} else if (value.audience !== "player" || pending.result !== undefined) return false;
 	const expectedKind = typeof pending.kind === "string" ? pending.kind : "roll";
 	return isRollLedger(action.result && isProtocolRecord(action.result) ? action.result.ledger : undefined, expectedKind);
 }
