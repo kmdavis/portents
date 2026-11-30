@@ -18,8 +18,8 @@
  * yesNo("Is the gate still guarded?", "likely", { registry });
  * ```
  *
- * All original writing, CC0. Nothing is reproduced from a published rulebook,
- * solo system or commercial deck.
+ * Most original writing is declared CC0-1.0. The playing-cards deck has a
+ * separate, currently unverified provenance declaration; see package README.
  */
 
 import type { ContentPack } from "@portents/core";

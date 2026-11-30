@@ -71,8 +71,7 @@ package.
 
 ## Decks and tables
 
-Six decks and 23 tables, all original writing except the standard 54-card French
-deck, which is public domain.
+Six decks and 23 tables. The standard 54-card French deck is identified as a “public domain card set,” but its specific source has not been identified; that provenance claim remains unverified. See the [content, asset, and contributor-rights inventory](../../licenses/content-rights.md).
 
 ```ts
 import { createRegistry, rollTableById, yesNo } from "@portents/core";
@@ -100,10 +99,7 @@ must be present.
 
 ## Licensing
 
-All original writing, CC0. Nothing is reproduced from a published rulebook, solo
-system or commercial deck.
-
-Package code is MIT, like the rest of the repo.
+The package manifest declares CC0-1.0; the scope across package source code versus data is not separately specified. The standard 54-card deck has a separate, currently unverified provenance declaration; see the [content, asset, and contributor-rights inventory](../../licenses/content-rights.md). Do not rely on the package declaration to resolve that source question.
 
 ## GM guidance
 

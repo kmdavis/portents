@@ -252,13 +252,9 @@ believes they match.
 
 ## Content and licensing
 
-Bundled content — tiles, and the decks and tables to come — is original writing,
-CC0, with provenance metadata on every pack. Nothing is reproduced from a
-published solo system, crit deck or rulebook.
+Content packs have their own license declarations and provenance; their contents are not all covered by the project code license. See the [content, asset, and contributor-rights inventory](licenses/content-rights.md) for declared terms and unresolved provenance questions.
 
-Portents supports D&D 5E and Pathfinder 2E. It is not affiliated with, endorsed
-by, or derived from Wizards of the Coast or Paizo, and it contains no rules text
-from either.
+The D&D and Pathfinder packs describe their respective content scope and sources in their package READMEs. Those declarations are not a legal review or guarantee.
 
 Code is MIT. See [LICENSE](LICENSE).
 

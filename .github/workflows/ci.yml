@@ -21,6 +21,9 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Check dependency license inventory
+        run: pnpm check:licenses
       - name: Check formatting and lint
         run: pnpm check:quality
       - name: Check generated guidance is current
@@ -60,6 +63,7 @@ jobs:
           node-version: 22.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:licenses
       - run: pnpm test
 
   check-windows:
@@ -90,6 +94,8 @@ jobs:
           }
 
       - run: pnpm install --frozen-lockfile
+      - name: Check dependency license inventory
+        run: pnpm check:licenses
       - run: pnpm check:quality
       - run: node scripts/build-guidance.mjs --check
       - run: pnpm typecheck
