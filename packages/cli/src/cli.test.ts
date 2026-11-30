@@ -650,7 +650,7 @@ describe("server-backed campaign commands", () => {
 			return {
 				version: PROTOCOL_VERSION,
 				revision: 3,
-				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "roll-1", kind: "roll" }] },
+				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "r-1", kind: "roll" }] },
 			};
 		});
 		const result = await run(["campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll"], { client });

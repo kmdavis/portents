@@ -26,6 +26,21 @@ describe("deck tool", () => {
 	});
 });
 
+describe("roll tool", () => {
+	it("renders every repeated result from the shared command response", async () => {
+		const traces: { name: string; summary: string; secret: boolean; detail?: string }[] = [];
+		const tools = portentsTools(new WebSession({ storage: new MemoryStorage(), seed: "site-repeated-roll" }), (entry) => traces.push(entry));
+		const rollTool = tools.portents_roll as unknown as {
+			execute: (input: { readonly expression: string }) => Promise<unknown>;
+		};
+
+		const result = String(await rollTool.execute({ expression: "2#1d6" }));
+
+		assert.equal(result.split("\n").length, 2);
+		assert.equal(traces[0]?.detail, result);
+	});
+});
+
 describe("tool action parity", () => {
 	it("exposes every campaign action the shared guidance names", () => {
 		const actions = actionValues("portents_campaign");

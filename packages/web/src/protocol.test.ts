@@ -320,6 +320,61 @@ describe("typed gameplay protocol", () => {
 			(error: unknown) => error instanceof ProtocolValidationError && error.code === "UNSUPPORTED_VERSION",
 		);
 	});
+	it("correlates direct roll results with repeats and recording mode", async () => {
+		const clientFor = (result: unknown) => createCommandClient(async () => ({ version: PROTOCOL_VERSION, result }));
+		const repeatedStateless = { type: "roll", lines: ["1d20: [3] = **3**", "1d20: [8] = **8**"], totals: [3, 8], ledger: [] };
+		const statelessCommand = { type: "dice.roll" as const, expression: "2#1d20" };
+		assert.deepEqual(await clientFor(repeatedStateless).execute(statelessCommand), repeatedStateless);
+
+		for (const malformed of [
+			{ type: "roll", lines: ["one", "two"], totals: [1], ledger: [] },
+			{ type: "roll", lines: ["one", "two"], totals: [1, 2], ledger: [{ id: "r-1", kind: "roll" }] },
+			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "h-1", kind: "roll" }] },
+			{ type: "roll", lines: ["one"], totals: [1], ledger: [{ id: "r-1", kind: "unknown" }] },
+			{
+				type: "roll",
+				lines: ["one", "two"],
+				totals: [1, 2],
+				ledger: [
+					{ id: "r-1", kind: "roll" },
+					{ id: "r-1", kind: "roll" },
+				],
+			},
+		]) {
+			assert.throws(() => parseCommandResponse({ version: PROTOCOL_VERSION, result: malformed }), ProtocolValidationError);
+		}
+
+		const recordedCommand = { type: "dice.roll" as const, campaignId: "campaign", expression: "2#1d20", kind: "damage" as const };
+		const recorded = {
+			type: "roll",
+			lines: ["1d20: [3] = **3**", "1d20: [8] = **8**"],
+			totals: [3, 8],
+			ledger: [
+				{ id: "d-1", kind: "damage" },
+				{ id: "d-2", kind: "damage" },
+			],
+		};
+		assert.deepEqual(await clientFor(recorded).execute(recordedCommand), recorded);
+		await assert.rejects(() => clientFor({ ...recorded, ledger: [] }).execute(recordedCommand), ProtocolValidationError);
+		await assert.rejects(
+			() =>
+				clientFor({
+					...recorded,
+					lines: recorded.lines.slice(0, 1),
+					totals: recorded.totals.slice(0, 1),
+					ledger: recorded.ledger.slice(0, 1),
+				}).execute(recordedCommand),
+			ProtocolValidationError,
+		);
+		await assert.rejects(
+			() => clientFor({ ...recorded, ledger: recorded.ledger.map(() => ({ id: "r-1", kind: "roll" })) }).execute(recordedCommand),
+			ProtocolValidationError,
+		);
+
+		const resolve = { type: "campaign.roll.resolve" as const, campaignId: "campaign", requestId: "request_1" };
+		assert.deepEqual(await clientFor(recorded).execute(resolve), recorded);
+		await assert.rejects(() => clientFor(repeatedStateless).execute(resolve), ProtocolValidationError);
+	});
 	it("strictly rejects malformed roll state in context responses", () => {
 		const context = {
 			type: "context",
@@ -359,6 +414,59 @@ describe("typed gameplay protocol", () => {
 			);
 		}
 	});
+	it("correlates completed durable roll results with their pending request", async () => {
+		const outcome = {
+			lines: ["1d20: [3] = **3**", "1d20: [8] = **8**"],
+			totals: [3, 8],
+			ledger: [
+				{ id: "r-1", kind: "roll" },
+				{ id: "r-2", kind: "roll" },
+			],
+		};
+		const context = {
+			type: "context",
+			audience: "gm",
+			campaign: { name: "Campaign", system: "generic", systemLine: "generic" },
+			characters: [],
+			clocks: [],
+			pendingRoll: {
+				id: "request_1",
+				expression: "2#1d20",
+				reason: "test",
+				kind: "roll",
+				requestedAt: "2026-01-01T00:00:00.000Z",
+				result: outcome,
+			},
+			rollAction: { requestId: "request_1", expression: "2#1d20", reason: "test", status: "completed", result: outcome },
+			recentLedger: [],
+			resources: [],
+		};
+		const command = { type: "campaign.context" as const, campaignId: "campaign", audience: "gm" as const };
+		const clientFor = (result: unknown) => createCommandClient(async () => ({ version: PROTOCOL_VERSION, result }));
+		assert.deepEqual(await clientFor(context).execute(command), context);
+		await assert.rejects(
+			() => clientFor({ ...context, rollAction: { ...context.rollAction, requestId: "request_2" } }).execute(command),
+			ProtocolValidationError,
+		);
+		const singleRoll = { lines: outcome.lines.slice(0, 1), totals: outcome.totals.slice(0, 1), ledger: outcome.ledger.slice(0, 1) };
+		await assert.rejects(
+			() =>
+				clientFor({
+					...context,
+					pendingRoll: { ...context.pendingRoll, result: singleRoll },
+					rollAction: { ...context.rollAction, result: singleRoll },
+				}).execute(command),
+			ProtocolValidationError,
+		);
+		await assert.rejects(
+			() =>
+				clientFor({
+					...context,
+					pendingRoll: { ...context.pendingRoll, kind: "damage" },
+				}).execute(command),
+			ProtocolValidationError,
+		);
+	});
 	it("reports an unsupported-version response from an older server", async () => {
 		const client = createCommandClient(async (body) => {
 			const request = JSON.parse(body) as { version: number; command: { type: string } };
@@ -383,6 +491,7 @@ describe("typed gameplay protocol", () => {
 			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true } }],
 			clocks: [],
 			pendingRoll: { id: "request_1", expression: "1d20", reason: "test", requestedAt: "2026-01-01T00:00:00.000Z" },
+			rollAction: { requestId: "request_1", expression: "1d20", reason: "test", status: "pending" },
 			recentLedger: [],
 			resources: [],
 		};

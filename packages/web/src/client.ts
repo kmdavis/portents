@@ -1,4 +1,4 @@
-import { isRollEventKind } from "@portents/core";
+import { assertRollBudget, formatId, isRollEventKind, parse, parseId, splitRepeat } from "@portents/core";
 import {
 	isProtocolActor,
 	isProtocolJsonValue,
@@ -48,18 +48,77 @@ function isLedger(value: unknown): boolean {
 	);
 }
 
-function isRollOutcome(value: unknown): boolean {
+interface RollLedgerReference {
+	readonly id: string;
+	readonly kind: string;
+}
+
+interface RollOutcome {
+	readonly lines: readonly string[];
+	readonly totals: readonly number[];
+	readonly ledger: readonly RollLedgerReference[];
+}
+
+function isRollLedger(value: unknown, expectedKind?: string): value is RollLedgerReference[] {
+	if (!Array.isArray(value)) return false;
+	const seen = new Set<string>();
+	return value.every((entry) => {
+		if (
+			!isProtocolRecord(entry) ||
+			typeof entry.id !== "string" ||
+			typeof entry.kind !== "string" ||
+			!isRollEventKind(entry.kind) ||
+			Object.keys(entry).some((key) => key !== "id" && key !== "kind")
+		)
+			return false;
+		const parsed = parseId(entry.id);
+		if (
+			parsed === undefined ||
+			parsed.kind !== entry.kind ||
+			seen.has(entry.id) ||
+			formatId(parsed.kind, parsed.seq, parsed.writer) !== entry.id ||
+			(expectedKind !== undefined && entry.kind !== expectedKind)
+		)
+			return false;
+		seen.add(entry.id);
+		return true;
+	});
+}
+
+function hasRollArrays(value: unknown): value is Record<string, unknown> & { lines: string[]; totals: number[] } {
 	return (
 		isProtocolRecord(value) &&
 		isStringArray(value.lines) &&
 		Array.isArray(value.totals) &&
 		value.totals.length === value.lines.length &&
-		value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) &&
-		isLedger(value.ledger) &&
-		Array.isArray(value.ledger) &&
-		value.ledger.length === value.lines.length &&
-		Object.keys(value).every((key) => ["lines", "totals", "ledger"].includes(key))
+		value.totals.every((item) => typeof item === "number" && Number.isFinite(item))
 	);
+}
+
+function isRollFields(value: unknown, expectedCount: number | undefined, includeType: boolean): value is RollOutcome {
+	if (!hasRollArrays(value) || !isRollLedger(value.ledger) || value.ledger.length !== value.lines.length) return false;
+	if (expectedCount !== undefined && value.lines.length !== expectedCount) return false;
+	return Object.keys(value).every((key) => key === "lines" || key === "totals" || key === "ledger" || (includeType && key === "type"));
+}
+
+function isRollOutcome(value: unknown, expectedCount?: number): value is RollOutcome {
+	return isRollFields(value, expectedCount, false);
+}
+
+function expectedRepeatCount(expression: unknown): number | undefined {
+	if (typeof expression !== "string") return undefined;
+	try {
+		const repeated = splitRepeat(expression);
+		assertRollBudget(parse(repeated.expression), repeated.times);
+		return repeated.times;
+	} catch {
+		return undefined;
+	}
+}
+
+function rollOutcomeMatchesExpression(value: unknown, expression: unknown): value is RollOutcome {
+	const expectedCount = expectedRepeatCount(expression);
+	return expectedCount !== undefined && isRollOutcome(value, expectedCount);
 }
 
 function isContextRollAction(value: unknown): boolean {
@@ -71,10 +130,46 @@ function isContextRollAction(value: unknown): boolean {
 		typeof value.reason === "string" &&
 		(value.dc === undefined || (typeof value.dc === "number" && Number.isFinite(value.dc))) &&
 		(value.status === "pending" || value.status === "completed" || value.status === "acknowledged") &&
-		(value.result === undefined || isRollOutcome(value.result)) &&
+		(value.result === undefined || rollOutcomeMatchesExpression(value.result, value.expression)) &&
 		(value.status === "pending") === (value.result === undefined) &&
 		Object.keys(value).every((key) => ["requestId", "expression", "reason", "dc", "status", "result"].includes(key))
 	);
+}
+
+function sameRollOutcome(left: unknown, right: unknown): boolean {
+	if (!isRollOutcome(left) || !isRollOutcome(right) || left.lines.length !== right.lines.length) return false;
+	for (let index = 0; index < left.lines.length; index += 1) {
+		if (
+			left.lines[index] !== right.lines[index] ||
+			left.totals[index] !== right.totals[index] ||
+			left.ledger[index]?.id !== right.ledger[index]?.id ||
+			left.ledger[index]?.kind !== right.ledger[index]?.kind
+		)
+			return false;
+	}
+	return true;
+}
+
+function contextRollsCorrelate(value: Record<string, unknown>): boolean {
+	const pending = value.pendingRoll;
+	const action = value.rollAction;
+	if (action === undefined) {
+		return pending === undefined || (isProtocolRecord(pending) && pending.id === undefined && pending.result === undefined);
+	}
+	if (!isProtocolRecord(action)) return false;
+	if (action.status === "acknowledged") return pending === undefined;
+	if (
+		!isProtocolRecord(pending) ||
+		pending.id !== action.requestId ||
+		pending.expression !== action.expression ||
+		pending.reason !== action.reason ||
+		pending.dc !== action.dc
+	)
+		return false;
+	if (action.status === "pending") return pending.result === undefined;
+	if (action.status !== "completed" || !sameRollOutcome(pending.result, action.result)) return false;
+	const expectedKind = typeof pending.kind === "string" ? pending.kind : "roll";
+	return isRollLedger(action.result && isProtocolRecord(action.result) ? action.result.ledger : undefined, expectedKind);
 }
 
 function isRecentLedger(value: unknown): boolean {
@@ -123,10 +218,9 @@ function isResult(value: unknown): value is CommandResult {
 			);
 		case "roll":
 			return (
-				isStringArray(value.lines) &&
-				Array.isArray(value.totals) &&
-				value.totals.every((item) => typeof item === "number" && Number.isFinite(item)) &&
-				isLedger(value.ledger) &&
+				hasRollArrays(value) &&
+				Array.isArray(value.ledger) &&
+				(value.ledger.length === 0 ? isLedger(value.ledger) : isRollFields(value, undefined, true)) &&
 				Object.keys(value).every((key) => key === "type" || key === "lines" || key === "totals" || key === "ledger")
 			);
 		case "map":
@@ -271,9 +365,11 @@ function isResult(value: unknown): value is CommandResult {
 						(value.pendingRoll.kind === undefined || (typeof value.pendingRoll.kind === "string" && isRollEventKind(value.pendingRoll.kind))) &&
 						(value.pendingRoll.actor === undefined || typeof value.pendingRoll.actor === "string") &&
 						typeof value.pendingRoll.requestedAt === "string" &&
-						(value.pendingRoll.result === undefined || isRollOutcome(value.pendingRoll.result)) &&
+						(value.pendingRoll.result === undefined || rollOutcomeMatchesExpression(value.pendingRoll.result, value.pendingRoll.expression)) &&
 						Object.keys(value.pendingRoll).every((key) => ["id", "expression", "reason", "dc", "kind", "actor", "requestedAt", "result"].includes(key)))) &&
 				(value.rollAction === undefined || isContextRollAction(value.rollAction)) &&
+				contextRollsCorrelate(value) &&
+				(value.audience !== "player" || value.pendingRoll === undefined || (isProtocolRecord(value.pendingRoll) && typeof value.pendingRoll.id === "string")) &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
 				Object.keys(value).every((key) =>
 					["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "rollAction", "recentJournal", "recentLedger", "resources"].includes(
@@ -386,6 +482,21 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 		}
 	}
 }
+function rollResultMatchesCommand(command: Command, result: Extract<CommandResult, { type: "roll" }>): boolean {
+	switch (command.type) {
+		case "dice.roll": {
+			const count = expectedRepeatCount(command.expression);
+			if (count === undefined || result.lines.length !== count) return false;
+			if (command.campaignId === undefined) return result.ledger.length === 0;
+			const expectedKind = command.kind ?? "roll";
+			return result.ledger.length === count && result.ledger.every((entry) => entry.kind === expectedKind);
+		}
+		case "campaign.roll.resolve":
+			return result.ledger.length > 0;
+		default:
+			return true;
+	}
+}
 
 export interface CommandClientOptions {
 	readonly expectedRevision?: number;
@@ -411,6 +522,9 @@ export function createCommandClient(transport: (body: string) => Promise<unknown
 		}
 		if (!expectedResultTypes(command).includes(response.result.type)) {
 			throw new ProtocolValidationError("Response result does not match the command type");
+		}
+		if (response.result.type === "roll" && !rollResultMatchesCommand(command, response.result)) {
+			throw new ProtocolValidationError("Roll response does not match the command");
 		}
 		return { result: response.result as ResultFor<C>, ...(response.revision === undefined ? {} : { revision: response.revision }) };
 	}

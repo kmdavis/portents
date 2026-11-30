@@ -48,6 +48,22 @@ describe("shared gameplay commands", () => {
 		assert.equal(session.campaign?.slug, other.slug);
 		assert.equal(other.ledger.recent(10).length, 0);
 	});
+	it("records each repeated campaign roll with aligned results and ledger references", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "repeated-recorded-command" });
+		const campaign = await session.createCampaign("Repeated", "generic");
+		const result = await executeCommand(session, request({ type: "dice.roll", expression: "3#1d6", campaignId: campaign.slug, kind: "damage" }));
+
+		assert.equal(result.type, "roll");
+		if (result.type !== "roll") return;
+		assert.equal(result.lines.length, 3);
+		assert.equal(result.totals.length, 3);
+		assert.deepEqual(
+			result.ledger.map((entry) => entry.kind),
+			["damage", "damage", "damage"],
+		);
+		const persistedIds = new Set((await session.loadCampaign(campaign.slug)).ledger.recent(10).map((entry) => entry.id));
+		assert.ok(result.ledger.every((entry) => persistedIds.has(entry.id)));
+	});
 	it("returns ledger references for campaign deck, table, and oracle actions", async () => {
 		const session = new WebSession({ storage: new MemoryStorage(), seed: "content-command" });
 		const campaign = await session.createCampaign("Content", "generic");
