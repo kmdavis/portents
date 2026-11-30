@@ -44,7 +44,7 @@
   "devDependencies": {
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
-    "fake-indexeddb": "^6.2.5",
+    "fake-indexeddb": "^6.2.8",
     "@portents/guidance": "workspace:*"
   }
 }
