@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "expressions": [
+    {
+      "expression": "0BSD",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Keep any package-provided notices; no distribution approval is implied."
+    },
+    {
+      "expression": "Apache-2.0",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Review and retain applicable license and NOTICE material, including patent terms."
+    },
+    {
+      "expression": "BSD-2-Clause",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Retain required copyright, conditions, and disclaimer text."
+    },
+    {
+      "expression": "BSD-3-Clause",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Retain required copyright, conditions, and disclaimer text."
+    },
+    {
+      "expression": "CC0-1.0",
+      "riskClass": "permissive-dedication",
+      "humanReviewRequired": false,
+      "notes": "This classification records metadata only; do not infer rights beyond the declaration."
+    },
+    {
+      "expression": "ISC",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Retain required copyright and permission text."
+    },
+    {
+      "expression": "MIT",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Retain required copyright and permission text."
+    },
+    {
+      "expression": "MIT-0",
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Keep any package-provided notices; no distribution approval is implied."
+    },
+    {
+      "expression": "MIT OR Apache-2.0",
+      "riskClass": "permissive-alternatives",
+      "humanReviewRequired": false,
+      "notes": "Confirm the chosen alternative and preserve its applicable notices."
+    },
+    {
+      "expression": "(BSD-2-Clause OR MIT OR Apache-2.0)",
+      "riskClass": "permissive-alternatives",
+      "humanReviewRequired": false,
+      "notes": "Confirm the chosen alternative and preserve its applicable notices."
+    },
+    {
+      "expression": "(AFL-2.1 OR BSD-3-Clause)",
+      "riskClass": "alternative-requires-review",
+      "humanReviewRequired": true,
+      "notes": "Review the AFL option and document a chosen alternative; BSD-3-Clause is the permissive preference if suitable."
+    },
+    {
+      "expression": "(MIT OR WTFPL)",
+      "riskClass": "alternative-requires-review",
+      "humanReviewRequired": true,
+      "notes": "Review the WTFPL option and document a chosen alternative; MIT is the permissive preference if suitable."
+    },
+    {
+      "expression": "(MPL-2.0 OR Apache-2.0)",
+      "riskClass": "copyleft-alternative",
+      "humanReviewRequired": true,
+      "notes": "Review the MPL option and document the chosen alternative; Apache-2.0 is the permissive preference if suitable."
+    },
+    {
+      "expression": "BlueOak-1.0.0",
+      "riskClass": "custom-or-uncommon",
+      "humanReviewRequired": true,
+      "notes": "Review the exact license text and distribution implications before relying on it."
+    },
+    {
+      "expression": "MPL-2.0",
+      "riskClass": "weak-copyleft",
+      "humanReviewRequired": true,
+      "notes": "Review the exact source-disclosure and redistribution implications before including this package in a distribution."
+    }
+  ]
+}

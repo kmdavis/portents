@@ -7,13 +7,15 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs",
+    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs scripts/check-dependency-licenses.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "check:browser": "pnpm --filter @portents/core check:browser && node scripts/check-browser-packages.mjs",
+    "check:licenses": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --check",
     "check:quality": "biome check .",
-    "check": "pnpm check:quality && pnpm typecheck && pnpm test && pnpm check:browser",
+    "check": "pnpm check:quality && pnpm check:licenses && pnpm typecheck && pnpm test && pnpm check:browser",
     "manual": "node manual/build.mjs",
-    "build:guidance": "node scripts/build-guidance.mjs"
+    "build:guidance": "node scripts/build-guidance.mjs",
+    "licenses:update": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --update"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
@@ -21,6 +23,7 @@
     "@types/node": "^26.3.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
+    "yaml": "2.9.0",
     "@portents/content-generic": "workspace:*",
     "@portents/content": "workspace:*"
   },
