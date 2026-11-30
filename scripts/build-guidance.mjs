@@ -78,7 +78,7 @@ function buildHarnessGuidance() {
 	if (check) {
 		let current = "";
 		try {
-			current = readFileSync(target, "utf8");
+			current = readText(target);
 		} catch {
 			/* missing counts as stale */
 		}
