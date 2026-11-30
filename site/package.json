@@ -15,11 +15,11 @@
     "@portents/core": "workspace:*",
     "@portents/guidance": "workspace:*",
     "@portents/web": "workspace:*",
-    "ai": "^7.0.74",
-    "@ai-sdk/openai": "^4.0.45",
-    "@ai-sdk/anthropic": "^4.0.40",
-    "marked": "^18.0.10",
-    "dompurify": "^3.4.14"
+    "ai": "^7.0.183",
+    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/anthropic": "^4.0.110",
+    "marked": "^18.3.0",
+    "dompurify": "^3.5.0"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
