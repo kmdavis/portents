@@ -483,8 +483,9 @@ describe("server-backed campaign commands", () => {
 		}
 	});
 
-	it("repairs credential-file permissions before reading on POSIX", async () => {
-		if (process.platform === "win32") return;
+	it("repairs credential-file permissions before reading on POSIX", {
+		skip: process.platform === "win32" ? "POSIX file mode bits are not portable to Windows" : false,
+	}, async () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
 		const dataDir = join(scratch, "private-config");

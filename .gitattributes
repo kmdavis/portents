@@ -1,0 +1,5 @@
+# Normalize tracked text in Git and check it out with LF on every platform.
+* text=auto eol=lf
+
+# The bundled Greywater region map is binary; preserve its bytes.
+*.webp binary

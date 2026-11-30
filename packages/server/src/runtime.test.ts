@@ -26,8 +26,9 @@ async function command(app: ReturnType<typeof createServerApp>, credential: stri
 	return { status: response.status, body: (await response.json()) as CommandResponse };
 }
 
-it("keeps the database and SQLite sidecars private in an existing permissive directory", async () => {
-	if (process.platform === "win32") return;
+it("keeps the database and SQLite sidecars private in an existing permissive directory", {
+	skip: process.platform === "win32" ? "POSIX file mode bits are not portable to Windows" : false,
+}, async () => {
 	const directory = temp();
 	chmodSync(directory, 0o777);
 	await installLocalServer({ dataDir: directory });
@@ -96,6 +97,7 @@ describe("server lifecycle", () => {
 			rollResult = rolled.body.result;
 			await backupServer(sourceDir, backup);
 			await assert.rejects(() => backupServer(sourceDir, backup));
+			// Windows does not enforce POSIX file mode bits; backup and restore are still tested there.
 			if (process.platform !== "win32") assert.equal(statSync(backup).mode & 0o777, 0o600);
 		} finally {
 			await storage.close();

@@ -56,7 +56,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test 'src/**/*.test.ts'",
+    "test": "node ../../scripts/run-package-tests.mjs",
     "check:browser": "node scripts/check-browser.mjs",
     "prepublishOnly": "pnpm build"
   },

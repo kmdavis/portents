@@ -45,7 +45,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/notice.mjs",
-    "test": "node --conditions=development --test 'src/**/*.test.ts'",
+    "test": "node ../../scripts/run-package-tests.mjs --conditions=development",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "notice": "node scripts/notice.mjs"
   },

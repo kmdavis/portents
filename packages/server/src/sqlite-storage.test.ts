@@ -214,8 +214,9 @@ describe("SqliteStorage", () => {
 		await store.close();
 	});
 
-	it("coordinates symlink aliases and rejects initialization during active same-path work", async () => {
-		if (process.platform === "win32") return;
+	it("coordinates symlink aliases and rejects initialization during active same-path work", {
+		skip: process.platform === "win32" ? "Windows symlink creation requires privileges or Developer Mode" : false,
+	}, async () => {
 		const directory = temporaryDirectory();
 		const path = join(directory, "shared.sqlite");
 		const alias = join(directory, "shared-alias.sqlite");

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { createRegistry, rollTable, seededRandomSource, tableProblems } from "@portents/core";
 import { licenceConformanceCases } from "@portents/core/testing";
 import { genericContent } from "@portents/content-generic";
 import { dnd2014Content, dnd2024Content, dndPacks, SRD_5_1_STATEMENT, SRD_5_2_1_STATEMENT } from "./index.ts";
 
-const noticePath = new URL("../NOTICE.md", import.meta.url).pathname;
-const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url).pathname, "utf8")) as {
+const noticePath = fileURLToPath(new URL("../NOTICE.md", import.meta.url));
+const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
 	license: string;
 	private?: boolean;
 };
