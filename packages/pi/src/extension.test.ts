@@ -14,9 +14,9 @@ import { join } from "node:path";
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { commonContent } from "@portents/content";
-import { type ContentRegistry, createRegistry } from "@portents/core";
+import { parseDocument, stringifyDocument, type ContentRegistry, createRegistry } from "@portents/core";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
-import { type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
+import { SqliteStorage, type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
 import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
 
 /** The same registry the extension builds, so these tests see the shipped prose. */
@@ -302,6 +302,86 @@ describe("remote server transport", () => {
 			rmSync(remoteHome, { recursive: true, force: true });
 		}
 	});
+	it("resumes an id-less legacy roll over HTTP without inventing actor attribution", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-legacy-roll-"));
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
+		let server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const httpClient = createHttpCommandClient({
+				endpoint: `http://127.0.0.1:${server.port}`,
+				credential: installed.credential,
+			});
+			const { pi, h } = makeHarness();
+			createPortentsExtension({ client: httpClient })(pi as never);
+			const ctx = makeCtx(h);
+			await h.handlers.get("session_start")![0]({}, ctx);
+			await h.tools
+				.get("portents_campaign")!
+				.execute("legacy-create", { action: "create", name: "Legacy Actor", system: "generic" }, undefined, undefined, ctx);
+			const campaignId = selectedCampaignId(h)!;
+			assert.ok(campaignId);
+
+			const port = server.port;
+			await server.close();
+			const storage = new SqliteStorage(join(dataDir, "portents.sqlite"));
+			try {
+				const root = `campaigns/${campaignId}/campaigns/legacy-actor`;
+				const campaignText = await storage.read(`${root}/campaign.md`);
+				assert.ok(campaignText);
+				const campaign = parseDocument(campaignText);
+				await storage.write(
+					`${root}/campaign.md`,
+					stringifyDocument({
+						data: {
+							...campaign.data,
+							pendingRoll: {
+								expression: "1d20+3",
+								reason: "legacy request without actor",
+								requestedAt: "2026-01-01T00:00:00.000Z",
+							},
+						},
+						body: campaign.body,
+					}),
+				);
+			} finally {
+				await storage.close();
+			}
+			server = await startServer({ dataDir, host: "127.0.0.1", port });
+
+			await h.commands.get("roll")!.handler("1d20+3", ctx);
+			await settle(h, ctx);
+			const context = await httpClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			const rollEntries = context.recentLedger.filter((entry) => entry.kind === "roll");
+			assert.equal(context.campaign.rolls, 1);
+			assert.equal(rollEntries.length, 1, "resuming the legacy request appends exactly one ledger result");
+			const recovery = h.entries.filter((entry) => entry.customType === "portents-roll-recovery").at(-1)?.data as Record<string, unknown> | undefined;
+			assert.ok(recovery);
+			assert.equal("actor" in recovery, false, "recovery metadata preserves the absent legacy actor");
+			const delivery = (h.messages.at(-1)?.message.details as { portentsRollDelivery?: Record<string, unknown> } | undefined)?.portentsRollDelivery;
+			assert.ok(delivery);
+			assert.equal("actor" in delivery, false, "delivery metadata preserves the absent legacy actor");
+			assert.equal(context.pendingRoll, undefined, "the original request is acknowledged");
+			assert.match(h.messages.at(-1)?.message.content as string, new RegExp(rollEntries[0]!.id));
+			await server.close();
+			const ledgerStorage = new SqliteStorage(join(dataDir, "portents.sqlite"));
+			try {
+				const ledgerText = await ledgerStorage.read(`campaigns/${campaignId}/campaigns/legacy-actor/rolls.jsonl`);
+				assert.ok(ledgerText);
+				const ledgerRecords = ledgerText
+					.trim()
+					.split(/\r?\n/)
+					.map((line) => JSON.parse(line) as Record<string, unknown>);
+				assert.equal(ledgerRecords.length, 1);
+				assert.equal("actor" in ledgerRecords[0]!, false, "the server ledger does not invent actor attribution");
+			} finally {
+				await ledgerStorage.close();
+			}
+		} finally {
+			await server.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+
 	it("binds an id-less legacy roll only when /roll supplies its exact expression", async () => {
 		let requests = 0;
 		let resolves = 0;
@@ -329,7 +409,7 @@ describe("remote server transport", () => {
 					};
 				} else if (command.type === "campaign.roll.request") {
 					requests++;
-					assert.equal(command.expression, legacyPending.expression);
+					assert.equal(command.actor, undefined, "legacy actor absence must be preserved when binding the request");
 					result = { type: "empty" };
 				} else if (command.type === "campaign.roll.resolve") {
 					resolves++;

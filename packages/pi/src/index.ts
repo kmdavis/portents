@@ -230,7 +230,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			reason: string,
 			dc: number | undefined,
 			kind: RollEventKind,
-			actor: string,
+			actor: string | undefined,
 			result: Extract<CommandResult, { type: "roll" }>,
 			toolCallId?: string,
 		): void {
@@ -244,7 +244,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				expression,
 				reason,
 				kind,
-				actor,
+				...(actor === undefined ? {} : { actor }),
 				...(toolCallId === undefined ? {} : { toolCallId }),
 				...(dc === undefined ? {} : { dc }),
 				result,
@@ -253,7 +253,6 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			recoveryBriefShown.delete(requestId);
 			pi.appendEntry("portents-roll-recovery", recovery);
 		}
-
 		function retireRollRecovery(requestId: string): void {
 			if (!recoveredRolls.has(requestId)) return;
 			pi.appendEntry("portents-roll-recovery-delivered", { requestId });
@@ -1571,7 +1570,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 								return;
 							}
 							const kind = pending.kind ?? "roll";
-							const actor = pending.actor ?? active.activeCharacter ?? "player";
+							const actor = pending.actor;
 							let requestId = pending.id;
 							if (!requestId) {
 								requestId = randomUUID();
@@ -1584,7 +1583,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 										reason: pending.reason,
 										...(pending.dc === undefined ? {} : { dc: pending.dc }),
 										kind,
-										actor,
+										...(actor === undefined ? {} : { actor }),
 										audience: "player",
 									},
 									{ idempotencyKey: `roll_request_${requestId}` },
@@ -1608,7 +1607,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 											expression: pending.expression,
 											reason: pending.reason,
 											kind,
-											actor,
+											...(actor === undefined ? {} : { actor }),
 											...(pending.dc === undefined ? {} : { dc: pending.dc }),
 										},
 									},
