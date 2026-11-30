@@ -2,7 +2,7 @@
   "name": "@portents/identity",
   "version": "0.0.0",
   "description": "Server-side identity, ownership authorization, and entitlement contracts for Portents.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Kevan Davis",
   "repository": {
     "type": "git",
@@ -14,7 +14,9 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "exports": {
     ".": {

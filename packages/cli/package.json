@@ -11,7 +11,7 @@
     "dungeon",
     "cli"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Kevan Davis",
   "repository": {
     "type": "git",
@@ -25,7 +25,9 @@
   "files": [
     "dist",
     "bin",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "exports": {
     ".": {

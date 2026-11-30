@@ -38,19 +38,25 @@ Always report the exact checks run, result, and any unavailable or skipped check
 
 ## Dependencies, content and contributor rights
 
-Do not change `LICENSE`, add a contribution agreement, or make legal assurances without maintainer approval. Portents' license may change in the future; dependencies or contributed material must not unnecessarily prevent that change or future hosted or distributed monetization.
+Portents-owned software is licensed under Apache-2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+By submitting a contribution intended for inclusion in Portents software, you grant the project and recipients the rights provided by Apache-2.0 unless you explicitly identify different terms. Contributions with different terms require maintainer approval before inclusion. Contributors retain copyright, must have authority to submit their work, and must identify third-party provenance.
+
+No CLA or DCO is required; adopting either requires explicit maintainer approval. Changes to the project license or contribution policy require maintainer approval. The software license does not replace separate terms for third-party dependencies, RPG content, or assets. Apache-2.0 does not grant rights to Portents or Omenverse trademarks; see [#56](https://github.com/kmdavis/portents/issues/56) for brand policy.
 
 Before adding a dependency, content pack, image, font, dataset or other third-party asset:
 
 1. Identify its source, exact version/revision, author or publisher, and license or actual permission terms. Preserve required notices, attribution and source metadata in distributed outputs.
 2. Evaluate software code, third-party RPG content, bundled assets/data and contributor-authored Portents code separately; their obligations differ. Generated output inherits relevant source obligations.
 3. Permissive software licenses are normally acceptable only after obligations and transitive/runtime distribution are checked. Copyleft, source-available, noncommercial, custom, unknown or ambiguous terms require explicit maintainer review before adoption. Do not assume hosted use is exempt from terms.
-4. Do not import proprietary rules or setting text without permission. Do not imply contributor submissions are automatically relicensable; contributors must have authority to submit the material and must identify third-party provenance. Flag uncertain rights rather than silently accepting or redistributing material.
+4. Do not import proprietary rules or setting text without permission. Contributors must have authority to submit their work and identify third-party provenance. Flag uncertain rights rather than silently accepting or redistributing material.
 
-This is a review policy, not a legal opinion. The repository-wide dependency/content license inventory and enforceable license gate belong to [#50](https://github.com/kmdavis/portents/issues/50); until completed, license status is not certified. Weekly vulnerability scans, dependency-changing PR security checks and grouped periodic updates belong to [#51](https://github.com/kmdavis/portents/issues/51). Urgent security updates must be handled promptly and must not wait for routine batches; do not claim advisory cleanliness before those checks exist.
+Previous versions and copies already granted under MIT remain available under those terms. A future project-license change must assess each included contribution's existing grants; do not infer blanket relicensing permission from this policy.
+
+This is a review policy, not a legal opinion. The dependency license inventory and metadata gate are enforced by `pnpm check:licenses` (#50); this issue checks matching root LICENSE/NOTICE copies in the website output and six publishable software package archives, the generated D&D `NOTICE.md` in its content archive, and production site hashes/source-map policy. CI fails if the generated `docs/` output is not committed. These checks do not clear the content/asset release blockers in [`licenses/content-rights.md`](licenses/content-rights.md) or certify every distribution surface. Weekly vulnerability scans, dependency-changing PR security checks and grouped periodic updates belong to [#51](https://github.com/kmdavis/portents/issues/51). Urgent security updates must be handled promptly and must not wait for routine batches; do not claim advisory cleanliness before those checks exist.
 
 ## Tooling and gate status
 
-**Enforced by this change:** pinned pnpm via `packageManager`; frozen lockfile in CI; Biome format/lint quality check; strict typechecks; tests; browser bundle checks; generated-guidance freshness; package builds; Docker smoke; Linux/macOS/Windows CI. Windows CI verifies LF checkout under `core.autocrlf=true`; POSIX-only skips are reported explicitly.
+**Enforced:** pinned pnpm via `packageManager`; frozen lockfile in CI; Biome format/lint quality check; dependency license metadata, package LICENSE/NOTICE artifacts, and production site hash/source-map checks; strict typechecks; tests; browser bundle checks; generated-guidance freshness; package builds; Docker smoke; Linux/macOS/Windows CI. Windows CI verifies LF checkout under `core.autocrlf=true`; POSIX-only skips are reported explicitly.
 
-**Not yet enforced:** package/content license inventory and license gate (#50); weekly advisory scans, PR vulnerability checks and grouped Dependabot updates (#51); coverage reporting and measured performance baseline (#53). Cost, full workload, crash/recovery and comprehensive architecture/security assessments remain assigned to #24, #26 and #28. These are explicit follow-ups, not current guarantees.
+**Not yet enforced:** weekly advisory scans, PR vulnerability checks and grouped Dependabot updates (#51); coverage reporting and measured performance baseline (#53). Content/asset rights blockers and comprehensive distribution review remain documented in [`licenses/content-rights.md`](licenses/content-rights.md). Cost, full workload, crash/recovery and comprehensive architecture/security assessments remain assigned to #24, #26 and #28. These are explicit follow-ups, not current guarantees.

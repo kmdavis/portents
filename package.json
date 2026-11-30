@@ -11,8 +11,10 @@
     "typecheck": "pnpm -r typecheck",
     "check:browser": "pnpm --filter @portents/core check:browser && node scripts/check-browser-packages.mjs",
     "check:licenses": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --check",
+    "check:package-license-artifacts": "node scripts/build-package-license-artifacts.mjs --check",
+    "check:site-artifacts": "node scripts/check-site-production-artifacts.mjs",
     "check:quality": "biome check .",
-    "check": "pnpm check:quality && pnpm check:licenses && pnpm typecheck && pnpm test && pnpm check:browser",
+    "check": "pnpm check:quality && pnpm check:licenses && pnpm check:package-license-artifacts && pnpm check:site-artifacts && pnpm typecheck && pnpm test && pnpm check:browser",
     "manual": "node manual/build.mjs",
     "build:guidance": "node scripts/build-guidance.mjs",
     "licenses:update": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --update"
@@ -27,5 +29,5 @@
     "@portents/content-generic": "workspace:*",
     "@portents/content": "workspace:*"
   },
-  "license": "MIT"
+  "license": "Apache-2.0"
 }
