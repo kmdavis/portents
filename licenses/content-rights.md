@@ -23,23 +23,27 @@ The Greywater WebP is a bundled package asset; see its [provenance description](
 
 Generated output does not by itself establish rights; it carries the relevant source/provenance questions. Repository-described examples include:
 
-- D&D [`NOTICE.md`](../packages/content-dnd/NOTICE.md), generated from pack provenance declarations and containing SRD attribution/modification information.
+- D&D [`NOTICE.md`](../packages/content-dnd/NOTICE.md), generated from pack provenance declarations and published as [`docs/content-attribution.md`](../docs/content-attribution.md).
 - Greywater resource TypeScript, generated from Markdown by [`scripts/build-resources.mjs`](../packages/setting-greywater/scripts/build-resources.mjs).
 - Guidance TypeScript generated from Markdown by the repository guidance generator; [`packages/content-generic/src/guidance.generated.ts`](../packages/content-generic/src/guidance.generated.ts) identifies that source relationship.
 - Site build output, which bundles JavaScript and copies public assets. No external art/font/data source was identified in the inspected scope.
 
 Preserve applicable source materials and notices when regenerating output. Generated form is not independent evidence of a grant or license.
 
-## Contributor rights and review actions
+## Contributor rights
 
 [`CONTRIBUTING.md`](../CONTRIBUTING.md) says not to change `LICENSE`, add a contribution agreement, or make legal assurances without maintainer approval. It says contributors must have authority to submit material and identify third-party provenance, and warns against assuming submissions are automatically relicensable. No CLA or DCO was identified in the inspected repository. Do not infer a grant beyond the terms actually accepted for a contribution. Absent contributor grants may limit the ability to relicense third-party contributions if Portents' own license changes in the future.
 
-Before relying on this material for redistribution or monetization, maintainers should:
+## Release blockers
 
-1. Identify and retain source/citation evidence for the generic playing-card data; resolve its unverified provenance declaration.
-2. Review Greywater's generation provenance, applicable tool/model terms, and the basis for the CC0 dedication.
-3. Preserve D&D notices and review the provenance of SRD-derived material and future changes.
-4. Check contributor provenance and permissions as needed; do not imply a blanket grant, CLA, or relicensing authority that is not documented.
-5. Escalate ambiguous or restrictive terms to qualified human review before deciding whether to distribute or monetize.
+These are maintainer release gates, not legal conclusions, license approvals, or grants. The affected scope must not be distributed or monetized until the listed evidence and review are documented. A blocker is removed only by updating this inventory with an explicit disposition.
+
+| Scope | Current disposition | Required action before unblocking |
+|---|---|---|
+| Generic playing-card data | **RELEASE BLOCKED — provenance unresolved.** Do not rely on the public-domain declaration. | Identify the source, retain citation evidence, and obtain maintainer/qualified review of source and scope. |
+| D&D SRD-derived content | **RELEASE BLOCKED — distribution review unresolved.** The generated attribution notice is published locally; this is not compliance approval. | Verify the included SRD scope, CC-BY attribution/modification notes, and notice coverage before distributing the pack or browser bundle. |
+| Greywater map and generated setting content | **RELEASE BLOCKED — generation provenance and output rights unresolved.** | Retain the generation source/prompt and applicable tool/model terms; obtain qualified review of provenance and the claimed dedication. |
+| Pathfinder pack | **RELEASE BLOCKED for any new rules-derived material.** Existing original-writing claims are maintainer declarations, not independent verification. | Review source and license before adding or distributing rules-derived material; document any provenance changes. |
+| Contributor rights | **BLOCKED for any future project-license change.** No blanket relicensing grant is documented. | Obtain and record contributor permissions or retain the existing license; do not imply a CLA/DCO or broader grant. |
 
 This inventory does not change project or package licenses, grant contributor rights, or make legal guarantees. Any project-license change, contribution agreement, or legal assurance requires maintainer approval.

@@ -9,10 +9,15 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { parseDocument } from "yaml";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const inventoryPath = path.join(root, "licenses", "dependency-inventory.json");
 const policyPath = path.join(root, "licenses", "dependency-policy.json");
+const reviewPath = path.join(root, "licenses", "distribution-review.json");
 const noticesPath = path.join(root, "licenses", "third-party-notices.txt");
+const lockfilePath = path.join(root, "pnpm-lock.yaml");
+const lockfileVersion = "9.0";
 const licenseFileName = /^(?:LICENSE|LICENCE|COPYING|NOTICE)(?:$|[._ -])/i;
 const rootDependencyTypes = {
 	dependencies: "runtime",
@@ -26,6 +31,41 @@ const compareText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
 const readJson = (filename) => JSON.parse(readFileSync(filename, "utf8"));
 const keyOf = ({ name, version }) => `${name}@${version}`;
 const relativePath = (filename) => path.relative(root, filename).split(path.sep).join("/");
+
+function lockfileIdentity(key) {
+	const normalized = key.startsWith("/") ? key.slice(1) : key;
+	const separator = normalized.startsWith("@") ? normalized.indexOf("@", normalized.indexOf("/") + 1) : normalized.indexOf("@");
+	if (separator <= 0) throw new Error(`Unsupported pnpm lockfile package key: ${key}`);
+	const name = normalized.slice(0, separator);
+	const version = normalized.slice(separator + 1).split("(", 1)[0];
+	if (!name || !version || version.startsWith("npm:")) throw new Error(`Unsupported pnpm lockfile package key: ${key}`);
+	return keyOf({ name, version });
+}
+
+export function parseLockfilePackages(source) {
+	const document = parseDocument(source, { uniqueKeys: true });
+	if (document.errors.length) throw new Error(`Invalid pnpm lockfile: ${document.errors[0].message}`);
+	const lockfile = document.toJS();
+	if (lockfile.lockfileVersion !== lockfileVersion) {
+		throw new Error(`Unsupported pnpm lockfile version ${lockfile.lockfileVersion}; expected ${lockfileVersion}`);
+	}
+	if (!lockfile.packages || typeof lockfile.packages !== "object" || Array.isArray(lockfile.packages)) {
+		throw new Error("pnpm lockfile has no packages map");
+	}
+	const keys = Object.keys(lockfile.packages).sort(compareText);
+	for (const key of keys) lockfileIdentity(key);
+	return keys;
+}
+
+function scopeKey(use) {
+	return `${use.workspace}|${use.dependencyType}|${use.direct ? "direct" : "transitive"}|${use.optional ? "optional" : "required"}|${use.peer ? "peer" : "non-peer"}`;
+}
+
+const sameStrings = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
+
+function usesOf(record) {
+	return record.uses.map(scopeKey).sort(compareText);
+}
 
 function isWorkspacePath(packagePath) {
 	const relative = relativePath(packagePath);
@@ -202,10 +242,213 @@ function policyMap(policy) {
 	return new Map(policy.expressions.map((entry) => [entry.expression, entry]));
 }
 
-export function validateExpressions(packages, policy) {
+const reviewRequiredRiskClasses = new Set(["alternative-requires-review", "copyleft-alternative", "custom-or-uncommon", "weak-copyleft"]);
+const knownRiskClasses = new Set([...reviewRequiredRiskClasses, "permissive", "permissive-dedication", "permissive-alternatives"]);
+const unlicensedExpressions = new Set(["NOASSERTION", "UNLICENSED"]);
+const emptyReview = { releaseBlockers: [], reviewedDispositions: [], temporaryExceptions: [], qualifiedExceptions: [] };
+
+function isIsoDate(value) {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const timestamp = Date.parse(value);
+	return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
+}
+
+export function validatePolicy(policy) {
+	if (!policy || policy.schemaVersion !== 1 || !Array.isArray(policy.expressions)) throw new Error("Invalid dependency policy schema");
+	const expressions = new Set();
+	for (const entry of policy.expressions) {
+		if (
+			!entry ||
+			typeof entry.expression !== "string" ||
+			!entry.expression ||
+			typeof entry.riskClass !== "string" ||
+			typeof entry.humanReviewRequired !== "boolean" ||
+			typeof entry.notes !== "string" ||
+			expressions.has(entry.expression)
+		) {
+			throw new Error("Invalid dependency policy expression record");
+		}
+		if (!knownRiskClasses.has(entry.riskClass) || entry.humanReviewRequired !== reviewRequiredRiskClasses.has(entry.riskClass)) {
+			throw new Error(`Invalid review classification for license expression ${entry.expression}`);
+		}
+		if (unlicensedExpressions.has(entry.expression)) {
+			throw new Error(`${entry.expression} requires an exact qualified exception, not an expression allowlist entry`);
+		}
+		expressions.add(entry.expression);
+	}
+}
+
+function reviewEntries(review) {
+	return [
+		...review.releaseBlockers.map((entry) => ({ ...entry, recordType: "release-blocker" })),
+		...review.reviewedDispositions.map((entry) => ({ ...entry, recordType: "reviewed-disposition" })),
+		...review.temporaryExceptions.map((entry) => ({ ...entry, recordType: "temporary-exception" })),
+		...review.qualifiedExceptions.map((entry) => ({ ...entry, recordType: "qualified-exception" })),
+	];
+}
+
+export function validateReview(review) {
+	if (
+		!review ||
+		review.schemaVersion !== 1 ||
+		!Array.isArray(review.releaseBlockers) ||
+		!Array.isArray(review.reviewedDispositions) ||
+		!Array.isArray(review.temporaryExceptions) ||
+		!Array.isArray(review.qualifiedExceptions)
+	) {
+		throw new Error("Invalid distribution review schema");
+	}
+	const seen = new Set();
+	for (const entry of reviewEntries(review)) {
+		const id = entry.name && entry.version ? `${entry.name}@${entry.version}` : "";
+		if (
+			!id ||
+			typeof entry.license !== "string" ||
+			!Array.isArray(entry.scopes) ||
+			entry.scopes.length === 0 ||
+			entry.scopes.some((scope) => typeof scope !== "string" || !scope) ||
+			new Set(entry.scopes).size !== entry.scopes.length ||
+			seen.has(id)
+		) {
+			throw new Error("Invalid or duplicate distribution review identity/scope");
+		}
+		seen.add(id);
+		if (entry.recordType === "release-blocker") {
+			if (entry.status !== "release-blocked-unresolved" || typeof entry.requiredAction !== "string" || !entry.requiredAction.trim()) {
+				throw new Error(`Invalid release blocker for ${id}`);
+			}
+		} else if (entry.recordType === "reviewed-disposition") {
+			if (
+				entry.status !== "reviewed" ||
+				!["allow-with-notices", "exclude-from-distribution"].includes(entry.decision) ||
+				typeof entry.reviewer !== "string" ||
+				!entry.reviewer.trim() ||
+				typeof entry.reviewerQualification !== "string" ||
+				!entry.reviewerQualification.trim() ||
+				!isIsoDate(entry.reviewedAt) ||
+				typeof entry.rationale !== "string" ||
+				!entry.rationale.trim()
+			) {
+				throw new Error(`Invalid reviewed disposition for ${id}`);
+			}
+		} else if (entry.recordType === "temporary-exception") {
+			if (
+				entry.status !== "temporary-exception" ||
+				typeof entry.reviewer !== "string" ||
+				!entry.reviewer.trim() ||
+				typeof entry.reviewerQualification !== "string" ||
+				!entry.reviewerQualification.trim() ||
+				!isIsoDate(entry.expiresAt) ||
+				Date.parse(entry.expiresAt) <= Date.now() ||
+				typeof entry.rationale !== "string" ||
+				!entry.rationale.trim()
+			) {
+				throw new Error(`Invalid temporary exception for ${id}`);
+			}
+		} else if (
+			entry.status !== "release-blocked-unresolved" ||
+			typeof entry.reviewer !== "string" ||
+			!entry.reviewer.trim() ||
+			typeof entry.reviewerQualification !== "string" ||
+			!entry.reviewerQualification.trim() ||
+			!isIsoDate(entry.reviewedAt) ||
+			typeof entry.rationale !== "string" ||
+			!entry.rationale.trim()
+		) {
+			throw new Error(`Invalid qualified exception for ${id}`);
+		}
+	}
+}
+
+export function validateExpressions(packages, policy, review = emptyReview) {
 	const allowed = policyMap(policy);
-	const unknown = [...new Set(packages.map((record) => record.license).filter((expression) => !allowed.has(expression)))].sort(compareText);
-	if (unknown.length) throw new Error(`License expressions missing from licenses/dependency-policy.json: ${unknown.join(", ")}`);
+	const exceptions = new Map(review.qualifiedExceptions.map((entry) => [keyOf(entry), entry]));
+	const unreviewed = packages.filter((record) => {
+		if (allowed.has(record.license) && !unlicensedExpressions.has(record.license)) return false;
+		const exception = exceptions.get(keyOf(record));
+		return !exception || exception.license !== record.license || !sameStrings([...exception.scopes].sort(compareText), usesOf(record));
+	});
+	if (unreviewed.length) {
+		throw new Error(
+			`License expressions missing from policy or exact qualified exception: ${unreviewed.map((record) => `${keyOf(record)} (${record.license})`).join(", ")}`,
+		);
+	}
+}
+
+export function validateDispositions(packages, policy, review, baselinePackages = []) {
+	const allowed = policyMap(policy);
+	const entries = reviewEntries(review);
+	const dispositions = new Map(entries.map((entry) => [keyOf(entry), entry]));
+	const baselineIds = new Set(baselinePackages.map(keyOf));
+	const packageRecords = new Map(packages.map((record) => [keyOf(record), record]));
+
+	for (const record of packages) {
+		const classification = allowed.get(record.license);
+		const requiresReview = !classification || classification.humanReviewRequired || unlicensedExpressions.has(record.license);
+		if (!requiresReview) continue;
+
+		const identity = keyOf(record);
+		const disposition = dispositions.get(identity);
+		if (!disposition) throw new Error(`No version- and scope-specific distribution disposition for ${identity} (${record.license})`);
+		if (classification?.humanReviewRequired && disposition.recordType === "qualified-exception") {
+			throw new Error(`Qualified exceptions cannot replace a reviewed disposition or temporary exception for ${identity}`);
+		}
+		if (disposition.license !== record.license || !sameStrings([...disposition.scopes].sort(compareText), usesOf(record))) {
+			throw new Error(`Distribution disposition does not match current license/scope for ${identity}`);
+		}
+		if (disposition.recordType === "release-blocker" && !baselineIds.has(identity)) {
+			throw new Error(`New unresolved review-required dependency ${identity} needs a reviewed disposition or qualified temporary exception`);
+		}
+	}
+
+	for (const disposition of entries) {
+		const identity = keyOf(disposition);
+		const record = packageRecords.get(identity);
+		if (!record) throw new Error(`Stale distribution review record for ${identity}; remove or update it after reviewing the dependency graph`);
+		if (record.license !== disposition.license || !sameStrings([...disposition.scopes].sort(compareText), usesOf(record))) {
+			throw new Error(`Distribution review record does not match inventory version/license/scope for ${identity}`);
+		}
+	}
+}
+
+export function compareLockfileInventory(lockfilePackages, baseline) {
+	const errors = [];
+	if (!Array.isArray(baseline.lockfilePackages)) {
+		errors.push("Inventory has no complete lockfile package-key snapshot; refresh it with all locked packages installed");
+		return errors;
+	}
+	const locked = new Set(lockfilePackages);
+	const approved = new Set(baseline.lockfilePackages);
+	for (const key of locked) {
+		if (!approved.has(key)) errors.push(`Uninventoried lockfile package ${key}`);
+	}
+	for (const key of approved) {
+		if (!locked.has(key)) errors.push(`Stale lockfile inventory entry ${key}`);
+	}
+	const lockedIdentities = new Set([...locked].map(lockfileIdentity));
+	const inventoryIdentities = new Set(baseline.packages.map(keyOf));
+	for (const identity of lockedIdentities) {
+		if (!inventoryIdentities.has(identity)) errors.push(`Lockfile identity missing from package inventory: ${identity}`);
+	}
+	for (const identity of inventoryIdentities) {
+		if (!lockedIdentities.has(identity)) errors.push(`Package inventory identity absent from lockfile: ${identity}`);
+	}
+	return errors;
+}
+
+export function compareInstalledToLockfile(packages, lockfilePackages, requireComplete = false) {
+	const locked = new Set(lockfilePackages.map(lockfileIdentity));
+	const installed = new Set(packages.map(keyOf));
+	const errors = [];
+	for (const identity of installed) {
+		if (!locked.has(identity)) errors.push(`Installed dependency absent from pnpm lockfile: ${identity}`);
+	}
+	if (requireComplete) {
+		for (const identity of locked) {
+			if (!installed.has(identity)) errors.push(`Locked dependency is not installed for inventory refresh: ${identity}`);
+		}
+	}
+	return errors;
 }
 
 export function compareInventory(actual, baseline, packageManager) {
@@ -249,10 +492,20 @@ async function main() {
 
 	const tree = JSON.parse(await readStdin());
 	const { packages, packagePaths, missingOptional } = collectDependencies(tree);
+	const baseline = readJson(inventoryPath);
 	const policy = readJson(policyPath);
-	validateExpressions(packages, policy);
+	const review = readJson(reviewPath);
+	const lockfilePackages = parseLockfilePackages(readFileSync(lockfilePath, "utf8"));
 	const packageManager = readJson(path.join(root, "package.json")).packageManager;
-	const actual = { schemaVersion: 1, packageManager, packages };
+
+	validatePolicy(policy);
+	validateReview(review);
+	validateExpressions(packages, policy, review);
+	const dispositionPackages =
+		mode === "--update" ? [...new Map([...baseline.packages, ...packages].map((record) => [keyOf(record), record])).values()] : baseline.packages;
+	validateDispositions(dispositionPackages, policy, review, baseline.packages);
+
+	const actual = { schemaVersion: 1, packageManager, lockfilePackages, packages };
 	const notices = buildSiteNotices(packages, packagePaths);
 
 	if (mode === "--update") {
@@ -261,14 +514,21 @@ async function main() {
 				`Cannot refresh the complete inventory with ${missingOptional.size} optional package variants absent. Use the all-architecture install instructions in licenses/README.md first.`,
 			);
 		}
+		const lockfileErrors = compareInstalledToLockfile(packages, lockfilePackages, true);
+		if (lockfileErrors.length) {
+			throw new Error(`Cannot refresh an incomplete lockfile inventory:\n${lockfileErrors.map((error) => `- ${error}`).join("\n")}`);
+		}
 		writeFileSync(inventoryPath, `${JSON.stringify(actual, null, 2)}\n`);
 		writeFileSync(noticesPath, notices);
 		console.log(`Updated ${relativePath(inventoryPath)} (${packages.length} package identities) and ${relativePath(noticesPath)}.`);
 		return;
 	}
 
-	const baseline = readJson(inventoryPath);
-	const errors = compareInventory(actual, baseline, packageManager);
+	const errors = [
+		...compareLockfileInventory(lockfilePackages, baseline),
+		...compareInstalledToLockfile(packages, lockfilePackages),
+		...compareInventory(actual, baseline, packageManager),
+	];
 	const currentNotices = readFileSync(noticesPath, "utf8");
 	if (currentNotices !== notices) errors.push(`${relativePath(noticesPath)} is stale; review and regenerate it`);
 	if (errors.length) {
@@ -277,13 +537,18 @@ async function main() {
 		return;
 	}
 
-	const review = packages.filter((record) => policyMap(policy).get(record.license).humanReviewRequired);
-	const withoutFiles = packages.filter((record) => record.licenseFiles.length === 0);
-	console.log(`Verified ${packages.length} installed dependency identities against the ${baseline.packages.length}-entry inventory.`);
-	if (review.length) console.warn(`Human license review remains required for ${review.map(keyOf).join(", ")} (see licenses/README.md).`);
+	const blocked = review.releaseBlockers.length + review.qualifiedExceptions.length;
+	const withoutFiles = baseline.packages.filter((record) => record.licenseFiles.length === 0);
+	console.log(
+		`Verified ${packages.length} installed dependency identities and ${lockfilePackages.length} lockfile package keys against the ${baseline.packages.length}-entry inventory.`,
+	);
+	if (blocked)
+		console.warn(
+			`${blocked} dependency identities remain explicit release blockers or qualified exceptions; see licenses/distribution-review.json. This is not distribution clearance.`,
+		);
 	if (withoutFiles.length)
 		console.warn(
-			`${withoutFiles.length} installed dependency identities have no root license/notice file; inspect inventory and review distribution obligations.`,
+			`${withoutFiles.length} inventoried dependency identities have no root license/notice file; inspect inventory and resolve applicable distribution obligations.`,
 		);
 }
 

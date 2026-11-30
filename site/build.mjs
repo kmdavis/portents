@@ -32,6 +32,7 @@ mkdirSync(out, { recursive: true });
 cpSync(join(here, "public"), out, { recursive: true });
 cpSync(join(here, "..", "LICENSE"), join(out, "LICENSE.txt"));
 cpSync(join(here, "..", "licenses", "third-party-notices.txt"), join(out, "third-party-licenses.txt"));
+cpSync(join(here, "..", "packages", "content-dnd", "NOTICE.md"), join(out, "content-attribution.md"));
 
 /**
  * Jekyll treats a leading underscore as private and would drop such files.

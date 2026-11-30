@@ -23,6 +23,7 @@
     "@types/node": "^26.3.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
+    "yaml": "2.9.0",
     "@portents/content-generic": "workspace:*",
     "@portents/content": "workspace:*"
   },

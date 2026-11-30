@@ -43,6 +43,10 @@ jobs:
 
       - name: Build
         run: pnpm -r build
+      - name: Check published legal artifacts
+        run: |
+          git ls-files --error-unmatch packages/content-dnd/NOTICE.md docs/LICENSE.txt docs/third-party-licenses.txt docs/content-attribution.md
+          git diff --exit-code -- packages/content-dnd/NOTICE.md docs/LICENSE.txt docs/third-party-licenses.txt docs/content-attribution.md
   docker-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -103,3 +107,7 @@ jobs:
         run: pnpm test
       - run: pnpm check:browser
       - run: pnpm -r build
+      - name: Check published legal artifacts
+        run: |
+          git ls-files --error-unmatch packages/content-dnd/NOTICE.md docs/LICENSE.txt docs/third-party-licenses.txt docs/content-attribution.md
+          git diff --exit-code -- packages/content-dnd/NOTICE.md docs/LICENSE.txt docs/third-party-licenses.txt docs/content-attribution.md
