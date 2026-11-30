@@ -34,13 +34,16 @@ campaign ID in its own transcript.
 ## Player roll delivery
 
 Pi keeps a resolved player roll recoverable until its successful tool result or
-`/roll` message is present in the persisted session transcript. The request ID
-is stored with that transcript result; recovery reuses the original ledger
-result and citation rather than rolling again. The server roll acknowledgement
-and Pi transcript write are separate commits, not an atomic operation. If
+`/roll` message is present in the persisted session transcript. Player-roll
+requests, active-campaign `/roll` mutations, and recovery require an existing
+persisted Pi session file; `--no-session` and new sessions before their first
+assistant flush refuse those campaign mutations. The request ID, roll kind,
+actor, and requested details are recorded with recovery and delivery evidence;
+retries reuse the original ledger result and citation. The server roll
+acknowledgement and Pi transcript write are separate commits, not atomic. If
 delivery is interrupted, retry the original tool call or `/roll` with the
-pending expression; the extension reconciles acknowledgement after observing
-the persisted result.
+pending expression; the extension reconciles acknowledgement only after
+observing the persisted result.
 
 Data-only packs configured with the Pi extension are also supplied to its
 automatically started local server. A remote server must have matching packs
