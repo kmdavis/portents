@@ -59,7 +59,7 @@ Credential recovery/rotation is a local administrative operation; no anonymous H
 
 Every command request requires the seeded bearer credential. There is one endpoint, `POST /api/commands`; there is no anonymous health or signup route. The response may include the campaign revision. Persistent mutations require an expected revision and a unique idempotency key:
 
-The server admits at most 64 in-flight authenticated requests; overload returns HTTP 503 with `SERVER_BUSY`. Hosted deployments must add per-principal rate limiting (and suitable abuse monitoring); the server's global in-flight admission cap is not a substitute.
+The server admits at most 64 in-flight command and archive requests before authentication, bounding credential lookups as well as command work; overload returns HTTP 503 with `SERVER_BUSY`. This process-local cap is not a per-principal quota or distributed rate limit; hosted deployments need per-principal limits and abuse monitoring (#26).
 
 Idempotency fingerprints include the protocol version and validated command exactly as supplied. An omitted optional field and an explicitly supplied default are distinct requests; retries must reuse the same fields and values.
 
