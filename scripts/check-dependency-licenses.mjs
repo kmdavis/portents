@@ -15,6 +15,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const inventoryPath = path.join(root, "licenses", "dependency-inventory.json");
 const policyPath = path.join(root, "licenses", "dependency-policy.json");
 const reviewPath = path.join(root, "licenses", "distribution-review.json");
+const grandfatheredPath = path.join(root, "licenses", "grandfathered-dependency-review.json");
 const noticesPath = path.join(root, "licenses", "third-party-notices.txt");
 const lockfilePath = path.join(root, "pnpm-lock.yaml");
 const lockfileVersion = "9.0";
@@ -245,7 +246,7 @@ function policyMap(policy) {
 const reviewRequiredRiskClasses = new Set(["alternative-requires-review", "copyleft-alternative", "custom-or-uncommon", "weak-copyleft"]);
 const knownRiskClasses = new Set([...reviewRequiredRiskClasses, "permissive", "permissive-dedication", "permissive-alternatives"]);
 const unlicensedExpressions = new Set(["NOASSERTION", "UNLICENSED"]);
-const emptyReview = { releaseBlockers: [], reviewedDispositions: [], temporaryExceptions: [], qualifiedExceptions: [] };
+const emptyReview = { schemaVersion: 1, releaseBlockers: [], reviewedDispositions: [], temporaryExceptions: [], qualifiedExceptions: [] };
 
 function isIsoDate(value) {
 	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -278,16 +279,16 @@ export function validatePolicy(policy) {
 	}
 }
 
-function reviewEntries(review) {
+function reviewEntries(review, grandfathered = []) {
 	return [
-		...review.releaseBlockers.map((entry) => ({ ...entry, recordType: "release-blocker" })),
+		...grandfathered.map((entry) => ({ ...entry, recordType: "release-blocker" })),
 		...review.reviewedDispositions.map((entry) => ({ ...entry, recordType: "reviewed-disposition" })),
 		...review.temporaryExceptions.map((entry) => ({ ...entry, recordType: "temporary-exception" })),
 		...review.qualifiedExceptions.map((entry) => ({ ...entry, recordType: "qualified-exception" })),
 	];
 }
 
-export function validateReview(review) {
+export function validateReview(review, grandfathered = []) {
 	if (
 		!review ||
 		review.schemaVersion !== 1 ||
@@ -298,8 +299,9 @@ export function validateReview(review) {
 	) {
 		throw new Error("Invalid distribution review schema");
 	}
+	if (review.releaseBlockers.length) throw new Error("Release blockers must be tracked in grandfathered-dependency-review.json");
 	const seen = new Set();
-	for (const entry of reviewEntries(review)) {
+	for (const entry of reviewEntries(review, grandfathered)) {
 		const id = entry.name && entry.version ? `${entry.name}@${entry.version}` : "";
 		if (
 			!id ||
@@ -360,6 +362,13 @@ export function validateReview(review) {
 	}
 }
 
+export function validateGrandfathered(grandfathered) {
+	if (!grandfathered || grandfathered.schemaVersion !== 1 || !Array.isArray(grandfathered.entries)) {
+		throw new Error("Invalid grandfathered dependency review schema");
+	}
+	validateReview(emptyReview, grandfathered.entries);
+}
+
 export function validateExpressions(packages, policy, review = emptyReview) {
 	const allowed = policyMap(policy);
 	const exceptions = new Map(review.qualifiedExceptions.map((entry) => [keyOf(entry), entry]));
@@ -375,11 +384,11 @@ export function validateExpressions(packages, policy, review = emptyReview) {
 	}
 }
 
-export function validateDispositions(packages, policy, review, baselinePackages = []) {
+export function validateDispositions(packages, policy, review, grandfathered = []) {
 	const allowed = policyMap(policy);
-	const entries = reviewEntries(review);
+	const entries = reviewEntries(review, grandfathered);
 	const dispositions = new Map(entries.map((entry) => [keyOf(entry), entry]));
-	const baselineIds = new Set(baselinePackages.map(keyOf));
+	const grandfatheredIds = new Set(grandfathered.map(keyOf));
 	const packageRecords = new Map(packages.map((record) => [keyOf(record), record]));
 
 	for (const record of packages) {
@@ -396,8 +405,8 @@ export function validateDispositions(packages, policy, review, baselinePackages 
 		if (disposition.license !== record.license || !sameStrings([...disposition.scopes].sort(compareText), usesOf(record))) {
 			throw new Error(`Distribution disposition does not match current license/scope for ${identity}`);
 		}
-		if (disposition.recordType === "release-blocker" && !baselineIds.has(identity)) {
-			throw new Error(`New unresolved review-required dependency ${identity} needs a reviewed disposition or qualified temporary exception`);
+		if (disposition.recordType === "release-blocker" && !grandfatheredIds.has(identity)) {
+			throw new Error(`New unresolved review-required dependency ${identity} needs a reviewed disposition or temporary exception`);
 		}
 	}
 
@@ -495,15 +504,17 @@ async function main() {
 	const baseline = readJson(inventoryPath);
 	const policy = readJson(policyPath);
 	const review = readJson(reviewPath);
+	const grandfathered = readJson(grandfatheredPath);
 	const lockfilePackages = parseLockfilePackages(readFileSync(lockfilePath, "utf8"));
 	const packageManager = readJson(path.join(root, "package.json")).packageManager;
 
 	validatePolicy(policy);
-	validateReview(review);
+	validateGrandfathered(grandfathered);
+	validateReview(review, grandfathered.entries);
 	validateExpressions(packages, policy, review);
 	const dispositionPackages =
 		mode === "--update" ? [...new Map([...baseline.packages, ...packages].map((record) => [keyOf(record), record])).values()] : baseline.packages;
-	validateDispositions(dispositionPackages, policy, review, baseline.packages);
+	validateDispositions(dispositionPackages, policy, review, grandfathered.entries);
 
 	const actual = { schemaVersion: 1, packageManager, lockfilePackages, packages };
 	const notices = buildSiteNotices(packages, packagePaths);
@@ -537,14 +548,14 @@ async function main() {
 		return;
 	}
 
-	const blocked = review.releaseBlockers.length + review.qualifiedExceptions.length;
+	const blocked = grandfathered.entries.length + review.qualifiedExceptions.length;
 	const withoutFiles = baseline.packages.filter((record) => record.licenseFiles.length === 0);
 	console.log(
 		`Verified ${packages.length} installed dependency identities and ${lockfilePackages.length} lockfile package keys against the ${baseline.packages.length}-entry inventory.`,
 	);
 	if (blocked)
 		console.warn(
-			`${blocked} dependency identities remain explicit release blockers or qualified exceptions; see licenses/distribution-review.json. This is not distribution clearance.`,
+			`${blocked} dependency identities remain explicit release blockers or qualified exceptions; see licenses/grandfathered-dependency-review.json and licenses/distribution-review.json. This is not distribution clearance.`,
 		);
 	if (withoutFiles.length)
 		console.warn(

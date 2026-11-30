@@ -10,6 +10,7 @@ import {
 	validateExpressions,
 	validatePolicy,
 	validateReview,
+	validateGrandfathered,
 } from "./check-dependency-licenses.mjs";
 
 const packageManager = "pnpm@10.28.0";
@@ -107,17 +108,28 @@ test("rejects a newly introduced runtime or optional dependency scope", () => {
 test("rejects newly inventoried review-required dependencies without a disposition", () => {
 	const restricted = { ...known, name: "new-restricted", license: "MPL-2.0" };
 	validatePolicy(mplPolicy);
-	assert.throws(() => validateDispositions([restricted], mplPolicy, review(), [restricted]), /No version- and scope-specific distribution disposition/);
+	assert.throws(() => validateDispositions([restricted], mplPolicy, review()), /No version- and scope-specific distribution disposition/);
 });
 
-test("allows only exact tracked release blockers for existing unresolved identities", () => {
+test("allows only exact fixed grandfathered blockers for existing unresolved identities", () => {
 	const restricted = { ...known, license: "MPL-2.0" };
-	const restrictedReview = review({ releaseBlockers: [releaseBlocker(restricted)] });
+	const grandfathered = [releaseBlocker(restricted)];
+	const restrictedReview = review();
 	validatePolicy(mplPolicy);
-	validateReview(restrictedReview);
+	validateGrandfathered({ schemaVersion: 1, entries: grandfathered });
+	validateReview(restrictedReview, grandfathered);
 	validateExpressions([restricted], mplPolicy, restrictedReview);
-	assert.doesNotThrow(() => validateDispositions([restricted], mplPolicy, restrictedReview, [restricted]));
-	assert.throws(() => validateDispositions([restricted], mplPolicy, restrictedReview, []), /New unresolved review-required dependency/);
+	assert.doesNotThrow(() => validateDispositions([restricted], mplPolicy, restrictedReview, grandfathered));
+	assert.throws(() => validateDispositions([restricted], mplPolicy, restrictedReview, []), /No version- and scope-specific distribution disposition/);
+});
+
+test("does not let a refreshed inventory add grandfathered release blockers", () => {
+	const existing = { ...known, license: "MPL-2.0" };
+	const grandfathered = [releaseBlocker(existing)];
+	const added = { ...existing, name: "new-restricted" };
+	const candidateReview = review({ releaseBlockers: [releaseBlocker(added)] });
+	assert.throws(() => validateReview(candidateReview, grandfathered), /Release blockers must be tracked in grandfathered-dependency-review.json/);
+	assert.throws(() => validateDispositions([added], mplPolicy, review(), grandfathered), /No version- and scope-specific distribution disposition/);
 });
 
 test("does not allow a qualified exception to replace human review for a known expression", () => {
@@ -130,10 +142,7 @@ test("does not allow a qualified exception to replace human review for a known e
 		rationale: "This exception does not satisfy the human-review requirement.",
 	};
 	const restrictedReview = review({ qualifiedExceptions: [exception] });
-	assert.throws(
-		() => validateDispositions([restricted], mplPolicy, restrictedReview, [restricted]),
-		/Qualified exceptions cannot replace a reviewed disposition/,
-	);
+	assert.throws(() => validateDispositions([restricted], mplPolicy, restrictedReview, []), /Qualified exceptions cannot replace a reviewed disposition/);
 });
 
 test("rejects expired or impossible temporary exception dates", () => {
@@ -152,8 +161,11 @@ test("rejects expired or impossible temporary exception dates", () => {
 
 test("requires distribution review scopes to match exactly", () => {
 	const restricted = { ...known, license: "MPL-2.0" };
-	const mismatch = review({ releaseBlockers: [{ ...releaseBlocker(restricted), scopes: ["@portents/cli|runtime|direct|required|non-peer"] }] });
-	assert.throws(() => validateDispositions([restricted], mplPolicy, mismatch, [restricted]), /does not match current license\/scope/);
+	const changed = { ...restricted, uses: [{ ...use, direct: false }] };
+	assert.throws(
+		() => validateDispositions([changed], mplPolicy, review(), [releaseBlocker(restricted)]),
+		/Distribution disposition does not match current license\/scope/,
+	);
 });
 
 test("validates expression risk classifications and disposition schema", () => {
@@ -181,5 +193,5 @@ test("rejects unknown or unlicensed terms without an exact qualified exception",
 	const qualified = review({ qualifiedExceptions: [exception] });
 	validateReview(qualified);
 	assert.doesNotThrow(() => validateExpressions([unlicensed], { schemaVersion: 1, expressions: [] }, qualified));
-	assert.doesNotThrow(() => validateDispositions([unlicensed], { schemaVersion: 1, expressions: [] }, qualified, [unlicensed]));
+	assert.doesNotThrow(() => validateDispositions([unlicensed], { schemaVersion: 1, expressions: [] }, qualified, []));
 });
