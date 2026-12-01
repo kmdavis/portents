@@ -30,5 +30,11 @@
     "@portents/content-generic": "workspace:*",
     "@portents/content": "workspace:*"
   },
+  "pnpm": {
+    "overrides": {
+      "@earendil-works/pi-coding-agent>cross-spawn": "7.1.0",
+      "@earendil-works/pi-coding-agent>undici": "8.13.1"
+    }
+  },
   "license": "Apache-2.0"
 }

@@ -156,12 +156,12 @@
     "bindings@1.5.0",
     "bl@4.1.0",
     "bowser@2.14.1",
-    "brace-expansion@5.0.9",
+    "brace-expansion@5.1.2",
     "buffer-equal-constant-time@1.0.1",
     "buffer@5.7.1",
     "chalk@5.6.2",
     "chownr@1.1.4",
-    "cross-spawn@7.0.6",
+    "cross-spawn@7.1.0",
     "css-tree@3.2.1",
     "cssstyle@6.2.0",
     "data-uri-to-buffer@4.0.1",
@@ -250,7 +250,7 @@
     "signal-exit@3.0.7",
     "simple-concat@1.0.1",
     "simple-get@4.0.1",
-    "source-map-js@1.2.1",
+    "source-map-js@1.3.0",
     "string_decoder@1.4.0",
     "strip-json-comments@2.0.1",
     "symbol-tree@3.2.4",
@@ -268,8 +268,8 @@
     "typescript@5.9.3",
     "undici-types@7.29.0",
     "undici-types@8.3.0",
-    "undici@7.29.0",
-    "undici@8.9.0",
+    "undici@7.30.2",
+    "undici@8.13.1",
     "util-deprecate@1.0.2",
     "w3c-xmlserializer@5.0.0",
     "web-streams-polyfill@3.3.3",
@@ -282,7 +282,7 @@
     "xml-name-validator@5.0.0",
     "xmlchars@2.2.0",
     "yaml@2.9.0",
-    "zod@4.4.3"
+    "zod@4.6.6"
   ],
   "packages": [
     {
@@ -3511,7 +3511,7 @@
     },
     {
       "name": "brace-expansion",
-      "version": "5.0.9",
+      "version": "5.1.2",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -3639,7 +3639,7 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.0",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -5876,7 +5876,7 @@
     },
     {
       "name": "source-map-js",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "license": "BSD-3-Clause",
       "licenseFiles": [
         {
@@ -6287,7 +6287,7 @@
     },
     {
       "name": "undici",
-      "version": "7.29.0",
+      "version": "7.30.2",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -6314,7 +6314,7 @@
     },
     {
       "name": "undici",
-      "version": "8.9.0",
+      "version": "8.13.1",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -6677,7 +6677,7 @@
     },
     {
       "name": "zod",
-      "version": "4.4.3",
+      "version": "4.6.6",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -6694,11 +6694,25 @@
           "peer": true
         },
         {
+          "workspace": "@portents/pi",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "@portents/site",
           "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": true
+        },
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": true,
+          "optional": false,
+          "peer": false
         }
       ]
     }
