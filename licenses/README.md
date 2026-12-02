@@ -34,7 +34,7 @@ The expression catalog is not approval. [distribution-review.json](distribution-
 - `dompurify@3.4.14` declares `(MPL-2.0 OR Apache-2.0)`. Review and record the selected alternative; Apache-2.0 is the permissive preference if suitable.
 - `expand-template@2.0.3` declares `(MIT OR WTFPL)`; review and record the selected alternative, with MIT preferred if suitable.
 - `json-schema@0.4.0` declares `(AFL-2.1 OR BSD-3-Clause)`; review and record the selected alternative, with BSD-3-Clause preferred if suitable.
-- `lru-cache@11.5.2` and `minimatch@10.2.5` declare BlueOak-1.0.0. Review the exact license text and implications; do not treat an SPDX identifier as approval.
+- `lru-cache@11.5.3` and `minimatch@10.2.5` declare BlueOak-1.0.0. Review the exact license text and implications; do not treat an SPDX identifier as approval.
 - Seventy-two package identities have no root `LICENSE`/`LICENCE`/`COPYING`/`NOTICE` file. The inventory records empty `licenseFiles`; do not treat package metadata alone as notice fulfillment.
 - `@ai-sdk/provider-utils@5.0.28` is the website runtime case: package metadata declares Apache-2.0, but no root license/notice file was found. The generated site notice records the expression and links to SPDX; verify package-specific notice obligations before distribution.
 
