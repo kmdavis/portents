@@ -37,7 +37,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.0",
+    "@hono/node-server": "^2.1.11",
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
     "@portents/guidance": "workspace:*",
