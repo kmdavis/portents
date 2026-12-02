@@ -135,7 +135,7 @@
     },
     {
       "name": "lru-cache",
-      "version": "11.5.2",
+      "version": "11.5.3",
       "license": "BlueOak-1.0.0",
       "scopes": ["@portents/pi|dev|transitive|required|non-peer", "@portents/site|dev|transitive|required|non-peer"],
       "status": "release-blocked-unresolved",
