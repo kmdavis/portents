@@ -22,7 +22,7 @@
     "@earendil-works/pi-coding-agent": "^0.84.3",
     "@earendil-works/pi-ai": "^0.84.3",
     "typebox": "^1.4.7",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "files": [],
   "dependencies": {

@@ -180,7 +180,7 @@
     "deep-extend@0.6.0",
     "detect-libc@2.1.2",
     "diff@8.0.4",
-    "dompurify@3.4.14",
+    "dompurify@3.4.17",
     "ecdsa-sig-formatter@1.0.11",
     "end-of-stream@1.4.5",
     "entities@8.0.0",
@@ -294,7 +294,7 @@
     "xmlchars@2.2.0",
     "yaml@2.9.0",
     "yaml@2.9.1",
-    "zod@4.6.6"
+    "zod@4.6.7"
   ],
   "packages": [
     {
@@ -4540,7 +4540,7 @@
     },
     {
       "name": "dompurify",
-      "version": "3.4.14",
+      "version": "3.4.17",
       "license": "(MPL-2.0 OR Apache-2.0)",
       "licenseFiles": [
         {
@@ -7356,7 +7356,7 @@
     },
     {
       "name": "zod",
-      "version": "4.6.6",
+      "version": "4.6.7",
       "license": "MIT",
       "licenseFiles": [
         {
