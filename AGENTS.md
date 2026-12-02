@@ -7,6 +7,8 @@ Portents is a host-neutral tabletop RPG engine for AI-assisted play. The engine 
 - TypeScript ESM monorepo; Node >=22.6 and pnpm 10.28.0 (see root package.json). Use pnpm, workspace dependencies and the committed lockfile.
 - Follow local formatting and strict tsconfig.base.json. Use explicit .ts relative imports and type-only imports where appropriate. Node runs source via type stripping: no enums, namespaces, parameter properties, decorators or other syntax requiring transformation.
 - Keep changes focused. Reuse existing abstractions and public exports; avoid unnecessary dependencies, duplicated logic and speculative frameworks. Preserve unrelated user changes.
+- When addressing PR review feedback, update the existing PR on its existing branch; open a separate PR only when the user explicitly instructs otherwise.
+- Remove agent-created worktrees and temporary branches when no longer needed; when a PR is merged or closed, remove its worktree promptly. Preserve user-owned and other sessions' worktrees and uncommitted changes.
 - Place tests alongside implementation as *.test.ts, using node:test and the existing assertion conventions. Use package scripts to preserve development export conditions.
 - Update relevant READMEs and design records when behavior or contracts change. Record intentional breaking changes and migration implications.
 
