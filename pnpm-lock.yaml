@@ -140,7 +140,6 @@ importers:
         specifier: workspace:*
         version: link:../core
       typebox:
-      typebox:
         specifier: ^1.4.7
         version: 1.4.7
       zod:
