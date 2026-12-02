@@ -64,32 +64,32 @@
     "@earendil-works/pi-protocol@0.84.3",
     "@earendil-works/pi-telemetry@0.84.3",
     "@earendil-works/pi-tui@0.84.3",
-    "@esbuild/aix-ppc64@0.25.12",
-    "@esbuild/android-arm64@0.25.12",
-    "@esbuild/android-arm@0.25.12",
-    "@esbuild/android-x64@0.25.12",
-    "@esbuild/darwin-arm64@0.25.12",
-    "@esbuild/darwin-x64@0.25.12",
-    "@esbuild/freebsd-arm64@0.25.12",
-    "@esbuild/freebsd-x64@0.25.12",
-    "@esbuild/linux-arm64@0.25.12",
-    "@esbuild/linux-arm@0.25.12",
-    "@esbuild/linux-ia32@0.25.12",
-    "@esbuild/linux-loong64@0.25.12",
-    "@esbuild/linux-mips64el@0.25.12",
-    "@esbuild/linux-ppc64@0.25.12",
-    "@esbuild/linux-riscv64@0.25.12",
-    "@esbuild/linux-s390x@0.25.12",
-    "@esbuild/linux-x64@0.25.12",
-    "@esbuild/netbsd-arm64@0.25.12",
-    "@esbuild/netbsd-x64@0.25.12",
-    "@esbuild/openbsd-arm64@0.25.12",
-    "@esbuild/openbsd-x64@0.25.12",
-    "@esbuild/openharmony-arm64@0.25.12",
-    "@esbuild/sunos-x64@0.25.12",
-    "@esbuild/win32-arm64@0.25.12",
-    "@esbuild/win32-ia32@0.25.12",
-    "@esbuild/win32-x64@0.25.12",
+    "@esbuild/aix-ppc64@0.28.2",
+    "@esbuild/android-arm64@0.28.2",
+    "@esbuild/android-arm@0.28.2",
+    "@esbuild/android-x64@0.28.2",
+    "@esbuild/darwin-arm64@0.28.2",
+    "@esbuild/darwin-x64@0.28.2",
+    "@esbuild/freebsd-arm64@0.28.2",
+    "@esbuild/freebsd-x64@0.28.2",
+    "@esbuild/linux-arm64@0.28.2",
+    "@esbuild/linux-arm@0.28.2",
+    "@esbuild/linux-ia32@0.28.2",
+    "@esbuild/linux-loong64@0.28.2",
+    "@esbuild/linux-mips64el@0.28.2",
+    "@esbuild/linux-ppc64@0.28.2",
+    "@esbuild/linux-riscv64@0.28.2",
+    "@esbuild/linux-s390x@0.28.2",
+    "@esbuild/linux-x64@0.28.2",
+    "@esbuild/netbsd-arm64@0.28.2",
+    "@esbuild/netbsd-x64@0.28.2",
+    "@esbuild/openbsd-arm64@0.28.2",
+    "@esbuild/openbsd-x64@0.28.2",
+    "@esbuild/openharmony-arm64@0.28.2",
+    "@esbuild/sunos-x64@0.28.2",
+    "@esbuild/win32-arm64@0.28.2",
+    "@esbuild/win32-ia32@0.28.2",
+    "@esbuild/win32-x64@0.28.2",
     "@exodus/bytes@1.15.1",
     "@google/genai@1.52.0",
     "@hono/node-server@2.1.11",
@@ -141,6 +141,7 @@
     "@types/better-sqlite3@7.6.13",
     "@types/jsdom@28.0.3",
     "@types/node@26.3.0",
+    "@types/node@26.6.11",
     "@types/retry@0.12.0",
     "@types/tough-cookie@4.0.5",
     "@types/trusted-types@2.0.7",
@@ -196,11 +197,11 @@
     "ecdsa-sig-formatter@1.0.11",
     "end-of-stream@1.4.5",
     "entities@8.0.0",
-    "esbuild@0.25.12",
+    "esbuild@0.28.2",
     "eventsource-parser@3.1.1",
     "expand-template@2.0.3",
     "extend@3.0.2",
-    "fake-indexeddb@6.2.5",
+    "fake-indexeddb@6.2.8",
     "fetch-blob@3.2.0",
     "file-uri-to-path@1.0.0",
     "formdata-polyfill@4.0.10",
@@ -283,11 +284,12 @@
     "ts-algebra@2.0.0",
     "tslib@2.8.1",
     "tunnel-agent@0.6.0",
-    "typebox@1.3.18",
     "typebox@1.3.7",
+    "typebox@1.4.7",
     "typescript@7.0.2",
     "undici-types@7.29.0",
     "undici-types@8.3.0",
+    "undici-types@8.9.0",
     "undici@7.30.2",
     "undici@8.13.1",
     "util-deprecate@1.0.2",
@@ -302,6 +304,7 @@
     "xml-name-validator@5.0.0",
     "xmlchars@2.2.0",
     "yaml@2.9.0",
+    "yaml@2.9.1",
     "zod@4.6.6"
   ],
   "packages": [
@@ -1467,7 +1470,7 @@
     },
     {
       "name": "@esbuild/aix-ppc64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1496,7 +1499,7 @@
     },
     {
       "name": "@esbuild/android-arm",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1525,7 +1528,7 @@
     },
     {
       "name": "@esbuild/android-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1554,7 +1557,7 @@
     },
     {
       "name": "@esbuild/android-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1583,7 +1586,7 @@
     },
     {
       "name": "@esbuild/darwin-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1612,7 +1615,7 @@
     },
     {
       "name": "@esbuild/darwin-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1641,7 +1644,7 @@
     },
     {
       "name": "@esbuild/freebsd-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1670,7 +1673,7 @@
     },
     {
       "name": "@esbuild/freebsd-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1699,7 +1702,7 @@
     },
     {
       "name": "@esbuild/linux-arm",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1728,7 +1731,7 @@
     },
     {
       "name": "@esbuild/linux-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1757,7 +1760,7 @@
     },
     {
       "name": "@esbuild/linux-ia32",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1786,7 +1789,7 @@
     },
     {
       "name": "@esbuild/linux-loong64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1815,7 +1818,7 @@
     },
     {
       "name": "@esbuild/linux-mips64el",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1844,7 +1847,7 @@
     },
     {
       "name": "@esbuild/linux-ppc64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1873,7 +1876,7 @@
     },
     {
       "name": "@esbuild/linux-riscv64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1902,7 +1905,7 @@
     },
     {
       "name": "@esbuild/linux-s390x",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1931,7 +1934,7 @@
     },
     {
       "name": "@esbuild/linux-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1960,7 +1963,7 @@
     },
     {
       "name": "@esbuild/netbsd-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1989,7 +1992,7 @@
     },
     {
       "name": "@esbuild/netbsd-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2018,7 +2021,7 @@
     },
     {
       "name": "@esbuild/openbsd-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2047,7 +2050,7 @@
     },
     {
       "name": "@esbuild/openbsd-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2076,7 +2079,7 @@
     },
     {
       "name": "@esbuild/openharmony-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2105,7 +2108,7 @@
     },
     {
       "name": "@esbuild/sunos-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2134,7 +2137,7 @@
     },
     {
       "name": "@esbuild/win32-arm64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2163,7 +2166,7 @@
     },
     {
       "name": "@esbuild/win32-ia32",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -2192,7 +2195,7 @@
     },
     {
       "name": "@esbuild/win32-x64",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -3130,13 +3133,6 @@
       ],
       "uses": [
         {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
           "workspace": "@portents/server",
           "dependencyType": "dev",
           "direct": false,
@@ -3145,6 +3141,26 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@types/node",
+      "version": "26.6.11",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -4928,7 +4944,7 @@
     },
     {
       "name": "esbuild",
-      "version": "0.25.12",
+      "version": "0.28.2",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -5036,7 +5052,7 @@
     },
     {
       "name": "fake-indexeddb",
-      "version": "6.2.5",
+      "version": "6.2.8",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -7126,26 +7142,6 @@
     },
     {
       "name": "typebox",
-      "version": "1.3.18",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "license",
-          "sha256": "e8a7cc256941a26ba8234f04390165243a4d42f74fd6491934140605bf7eae2d"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": true,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "typebox",
       "version": "1.3.7",
       "license": "MIT",
       "licenseFiles": [
@@ -7159,6 +7155,26 @@
           "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "typebox",
+      "version": "1.4.7",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "license",
+          "sha256": "e8a7cc256941a26ba8234f04390165243a4d42f74fd6491934140605bf7eae2d"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/pi",
+          "dependencyType": "dev",
+          "direct": true,
           "optional": false,
           "peer": false
         }
@@ -7288,13 +7304,6 @@
       ],
       "uses": [
         {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
           "workspace": "@portents/server",
           "dependencyType": "dev",
           "direct": false,
@@ -7303,6 +7312,26 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "undici-types",
+      "version": "8.9.0",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -7589,7 +7618,20 @@
           "direct": false,
           "optional": false,
           "peer": false
-        },
+        }
+      ]
+    },
+    {
+      "name": "yaml",
+      "version": "2.9.1",
+      "license": "ISC",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869"
+        }
+      ],
+      "uses": [
         {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
