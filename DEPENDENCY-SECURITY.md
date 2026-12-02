@@ -21,7 +21,7 @@ The root `package.json` keeps two pnpm overrides while `@earendil-works/pi-codin
 
 Dependabot version and security update settings are repository-level controls, not represented by `dependabot.yml`. On 2026-11-30, the repository API showed vulnerability alerts and automated security updates disabled; both were enabled for this implementation. Keep both enabled. GitHub account/watch notification preferences determine email delivery. Dependabot update PRs are assigned to the maintainer; scheduled scan results and failures are available in Actions.
 
-The `main` branch had no branch-protection rule when inspected for this issue. Therefore the Dependency Review workflow runs and reports results, but a failed check is not by itself a merge block. A maintainer must require its status check in branch protection or a ruleset if merge blocking is intended.
+The active repository ruleset `Main branch protection` targets the default branch and requires `Review dependency changes`, `check`, `check-macos`, `check-windows`, and `docker-smoke` to pass before merging. A failed required check blocks merging.
 
 ## Coverage limits
 
