@@ -14,6 +14,10 @@ updates:
       prefix-development: "chore(deps-dev)"
       include: scope
     groups:
+      pi-ecosystem:
+        applies-to: version-updates
+        patterns:
+          - "@earendil-works/pi-*"
       production-routine:
         applies-to: version-updates
         dependency-type: production

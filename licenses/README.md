@@ -1,7 +1,7 @@
 # Dependency license inventory and gate
 
 This is a reproducible metadata inventory, not legal approval or a guarantee of compliance. It records exact resolved package versions, the license expression declared by each installed package, workspace usage scopes, and SHA-256 hashes of root-level `LICENSE`, `LICENCE`, `COPYING`, and `NOTICE` files when present. It covers the pnpm workspace dependency graph, including runtime, development, optional, peer, direct, and transitive usages. Internal `@portents/*` package licenses and content provenance are documented separately in [content-rights.md](content-rights.md).
-The current inventory contains 293 external package identities across 13 exact license expressions: 22 are direct workspace dependencies and 271 are transitive-only. Seventy-two entries have no recognized root license/notice file; their `licenseFiles: []` records are explicit, not clearance.
+The current inventory contains 295 external package identities across 14 exact license expressions: 22 are direct workspace dependencies and 273 are transitive-only. Sixty-four entries have no recognized root license/notice file; their `licenseFiles: []` records are explicit, not clearance.
 
 ## Gate
 
@@ -34,8 +34,9 @@ The expression catalog is not approval. [distribution-review.json](distribution-
 - `dompurify@3.4.17` declares `(MPL-2.0 OR Apache-2.0)`. The maintainer selected Apache-2.0 in PR #83; its exact package/version/scope disposition is recorded in [distribution-review.json](distribution-review.json). Retain the package's Apache `LICENSE` text and applicable copyright/NOTICE material; the package includes no separate `NOTICE` file.
 - `expand-template@2.0.3` declares `(MIT OR WTFPL)`; review and record the selected alternative, with MIT preferred if suitable.
 - `json-schema@0.4.0` declares `(AFL-2.1 OR BSD-3-Clause)`; review and record the selected alternative, with BSD-3-Clause preferred if suitable.
-- `lru-cache@11.5.3` and `minimatch@10.2.5` declare BlueOak-1.0.0. Review the exact license text and implications; do not treat an SPDX identifier as approval.
-- Seventy-two package identities have no root `LICENSE`/`LICENCE`/`COPYING`/`NOTICE` file. The inventory records empty `licenseFiles`; do not treat package metadata alone as notice fulfillment.
+- The maintainer decision recorded in PR #76 classifies `BlueOak-1.0.0` as permissive without mandatory per-version review for dependencies declaring that exact expression, including `minimatch` and `lru-cache` and future versions retaining it. Preserve each package's full license text and provenance; the Blue Oak Model License Notices section requires recipients to receive the license text or its canonical link. Different expressions or materially changed terms require renewed review.
+- `fast-sha256@1.3.0` declares `Unlicense`; the maintainer accepted this expression as a permissive dedication in PR #76. Its public-domain effect varies by jurisdiction and it provides no explicit patent grant. Preserve the package-provided `LICENSE` text and provenance. This policy applies to exact `Unlicense`, not `UNLICENSED` or unknown/missing metadata.
+- Sixty-four package identities have no root `LICENSE`/`LICENCE`/`COPYING`/`NOTICE` file. The inventory records empty `licenseFiles`; do not treat package metadata alone as notice fulfillment.
 - `@ai-sdk/provider-utils@5.0.28` is the website runtime case: package metadata declares Apache-2.0, but no root license/notice file was found. The generated site notice records the expression and links to SPDX; verify package-specific notice obligations before distribution.
 
 Content, asset, and contributor release blockers are listed with their current disposition and required evidence in [content-rights.md](content-rights.md). No project license change or CLA is proposed.

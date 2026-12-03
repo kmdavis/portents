@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { commonContent } from "@portents/content";
-import { parseDocument, stringifyDocument, type ContentRegistry, createRegistry } from "@portents/core";
+import { LIKELIHOODS, ORACLE_KINDS, parseDocument, stringifyDocument, type ContentRegistry, createRegistry } from "@portents/core";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
 import { SqliteStorage, type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
 import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
@@ -1001,6 +1001,18 @@ describe("extension", async () => {
 		]) {
 			assert.ok(h.tools.has(name), `missing tool ${name}`);
 		}
+		const oracle = h.tools.get("portents_oracle");
+		assert.ok(oracle);
+		const oracleSchema = oracle.parameters as {
+			properties: {
+				kind: { enum?: readonly string[] };
+				likelihood: { enum?: readonly string[] };
+			};
+			required?: readonly string[];
+		};
+		assert.deepEqual(oracleSchema.properties.kind.enum, ORACLE_KINDS);
+		assert.deepEqual(oracleSchema.properties.likelihood.enum, LIKELIHOODS);
+		assert.deepEqual(oracleSchema.required, ["kind"]);
 		for (const name of ["roll", "portents", "sheet", "draw", "oracle", "portents-status"]) {
 			assert.ok(h.commands.has(name), `missing command ${name}`);
 		}

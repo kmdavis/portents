@@ -33,7 +33,8 @@
   "pnpm": {
     "overrides": {
       "@earendil-works/pi-coding-agent>cross-spawn": "7.1.0",
-      "@earendil-works/pi-coding-agent>undici": "8.13.1"
+      "@earendil-works/pi-mcp>cross-spawn": "7.1.0",
+      "@earendil-works/pi-coding-agent>minimatch": "11.0.8"
     }
   },
   "license": "Apache-2.0"
