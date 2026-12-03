@@ -124,22 +124,6 @@
       "scopes": ["@portents/site|runtime|transitive|required|non-peer"],
       "status": "release-blocked-unresolved",
       "requiredAction": "Review the alternative terms, record any distribution selection, and retain the applicable notice text; this issue selects neither option."
-    },
-    {
-      "name": "lru-cache",
-      "version": "11.5.3",
-      "license": "BlueOak-1.0.0",
-      "scopes": ["@portents/pi|dev|transitive|required|non-peer", "@portents/site|dev|transitive|required|non-peer"],
-      "status": "release-blocked-unresolved",
-      "requiredAction": "Review the exact BlueOak-1.0.0 text and its implications for any distribution that includes workspace development dependencies."
-    },
-    {
-      "name": "minimatch",
-      "version": "10.2.5",
-      "license": "BlueOak-1.0.0",
-      "scopes": ["@portents/pi|dev|transitive|required|non-peer"],
-      "status": "release-blocked-unresolved",
-      "requiredAction": "Review the exact BlueOak-1.0.0 text and its implications for any distribution that includes workspace development dependencies."
     }
   ]
 }

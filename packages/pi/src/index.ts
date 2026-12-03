@@ -1088,9 +1088,11 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				"Keep portents_oracle results hidden: narrate what they mean in the fiction and never quote the answer, the label, the ledger id, or the fact that dice were consulted.",
 			],
 			parameters: Type.Object({
-				kind: StringEnum(ORACLE_KINDS),
+				kind: Type.Unsafe<(typeof ORACLE_KINDS)[number]>(Object.assign(Type.String(), { enum: ORACLE_KINDS })),
 				question: Type.Optional(Type.String({ description: "The question, for yes_no" })),
-				likelihood: Type.Optional(StringEnum(LIKELIHOODS, { description: "How likely a yes is" })),
+				likelihood: Type.Optional(
+					Type.Unsafe<(typeof LIKELIHOODS)[number]>(Object.assign(Type.String({ description: "How likely a yes is" }), { enum: LIKELIHOODS })),
+				),
 				expression: Type.Optional(Type.String({ description: 'Dice for how_many, e.g. "2d6"' })),
 				modifier: Type.Optional(Type.Number({ description: "Modifier for a reaction roll" })),
 			}),

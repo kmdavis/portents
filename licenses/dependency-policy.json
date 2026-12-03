@@ -50,6 +50,12 @@
       "notes": "Keep any package-provided notices; no distribution approval is implied."
     },
     {
+      "expression": "Unlicense",
+      "riskClass": "permissive-dedication",
+      "humanReviewRequired": false,
+      "notes": "The Unlicense is a public-domain dedication whose effect varies by jurisdiction and contains no explicit patent grant. Retain applicable package-provided license, copyright, and provenance material. This entry applies only to the exact Unlicense expression; UNLICENSED and unknown or missing metadata remain unreviewed."
+    },
+    {
       "expression": "MIT OR Apache-2.0",
       "riskClass": "permissive-alternatives",
       "humanReviewRequired": false,
@@ -81,9 +87,9 @@
     },
     {
       "expression": "BlueOak-1.0.0",
-      "riskClass": "custom-or-uncommon",
-      "humanReviewRequired": true,
-      "notes": "Review the exact license text and distribution implications before relying on it."
+      "riskClass": "permissive",
+      "humanReviewRequired": false,
+      "notes": "Maintainer decision recorded in PR #76 classifies the Blue Oak Model License 1.0.0 as permissive without mandatory per-version review for dependencies declaring this exact expression, including minimatch and lru-cache and future versions retaining it. Preserve each package's full license text and provenance; the Notices section requires recipients to receive the license text or its canonical link. A different expression or materially changed terms requires renewed review."
     },
     {
       "expression": "MPL-2.0",
