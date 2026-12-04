@@ -502,7 +502,7 @@ describe("typed gameplay protocol", () => {
 			type: "context",
 			campaign: { name: "Campaign", system: "d20", systemLine: "D&D 5e" },
 			audience: "player",
-			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true } }],
+			characters: [{ name: "Multi Word Hero", status: { HP: 12, poisoned: true }, sheet: "## Equipment\nA silver key." }],
 			clocks: [],
 			pendingRoll: { id: "request_1", expression: "1d20", reason: "test", requestedAt: "2026-01-01T00:00:00.000Z" },
 			rollAction: { requestId: "request_1", expression: "1d20", reason: "test", status: "pending" },
@@ -512,6 +512,7 @@ describe("typed gameplay protocol", () => {
 		const clientFor = (result: unknown) => createCommandClient(async () => ({ version: PROTOCOL_VERSION, result }));
 		await assert.rejects(() => clientFor({ ...context, audience: "gm" }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, scene: { summary: "private" } }).execute(command), ProtocolValidationError);
+		await assert.rejects(() => clientFor({ ...context, characters: [{ ...context.characters[0]!, sheet: 7 }] }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, pendingRoll: { ...context.pendingRoll, kind: 12 } }).execute(command), ProtocolValidationError);
 		await assert.rejects(() => clientFor({ ...context, campaign: { ...context.campaign, rolls: 1 } }).execute(command), ProtocolValidationError);
 		await assert.rejects(

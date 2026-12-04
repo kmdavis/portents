@@ -21,6 +21,15 @@ pnpm --filter @portents/server start -- start
 
 The server binds to `127.0.0.1:7331` by default. Stop it with Ctrl-C or SIGTERM; it closes the listener and database cleanly. Configure `PORTENTS_DATA_DIR`, `PORTENTS_HOST`, and `PORTENTS_PORT` or pass `--data-dir`, `--host`, and `--port` to the CLI. The default host remains loopback; bind a non-loopback address only behind a TLS-terminating reverse proxy.
 
+The static browser demo uses bearer authentication and cannot bypass browser
+cross-origin checks. Set `PORTENTS_WEB_ORIGINS` to a comma-separated list of
+exact origins (scheme, host, and optional port; no paths or wildcard) before
+starting the server. For example, a page served from `https://play.example`
+requires `PORTENTS_WEB_ORIGINS=https://play.example`. Local development must
+allow the actual page origin, such as `http://localhost:5173`; `localhost` and
+`127.0.0.1` are different origins. An unconfigured or unlisted origin receives
+no CORS permission. Never expose the bearer to a page you do not trust.
+
 SQLite connections are serialized within one Node process; opening another connection to the same file while local work is queued or active is rejected. SQLite's 5-second busy timeout still applies across processes. Run one server process per database file; do not run a multi-process server cluster against the same file.
 
 Campaign, resource and sheet misses use typed not-found errors. The shared

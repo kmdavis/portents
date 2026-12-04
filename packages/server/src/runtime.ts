@@ -18,6 +18,8 @@ export interface ServerRuntimeOptions {
 	readonly dataDir?: string;
 	readonly host?: string;
 	readonly port?: number;
+	/** Exact browser origins allowed to call the command endpoint. */
+	readonly webOrigins?: readonly string[];
 	/** Trusted server-side content registry for this process. */
 	readonly registry?: ContentRegistry;
 }
@@ -34,6 +36,66 @@ interface InstallationSettings {
 	readonly host: string;
 	readonly port: number;
 	readonly credentialId?: string;
+}
+
+function configuredWebOrigins(origins?: readonly string[]): ReadonlySet<string> {
+	const values =
+		origins ??
+		(process.env.PORTENTS_WEB_ORIGINS ?? "")
+			.split(",")
+			.map((origin) => origin.trim())
+			.filter(Boolean);
+	const result = new Set<string>();
+	for (const origin of values) {
+		let parsed: URL;
+		try {
+			parsed = new URL(origin);
+		} catch {
+			throw new Error(`Invalid web origin: ${origin}`);
+		}
+		if (origin === "*" || parsed.origin !== origin || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
+			throw new Error(`Invalid web origin: ${origin}`);
+		}
+		result.add(origin);
+	}
+	return result;
+}
+
+function browserCommandFetch(fetchHandler: (request: Request) => Response | Promise<Response>, origins: ReadonlySet<string>) {
+	return async (request: Request): Promise<Response> => {
+		const url = new URL(request.url);
+		if (url.pathname !== "/api/commands") return fetchHandler(request);
+		const origin = request.headers.get("origin");
+		if (!origin) return fetchHandler(request);
+		const allowed = origins.has(origin);
+		if (request.method === "OPTIONS") {
+			if (!allowed || request.headers.get("access-control-request-method") !== "POST") {
+				return new Response(null, { status: 403 });
+			}
+			const requestedHeaders = (request.headers.get("access-control-request-headers") ?? "")
+				.split(",")
+				.map((header) => header.trim().toLowerCase())
+				.filter(Boolean);
+			if (requestedHeaders.some((header) => header !== "authorization" && header !== "content-type")) {
+				return new Response(null, { status: 403 });
+			}
+			return new Response(null, {
+				status: 204,
+				headers: {
+					"access-control-allow-origin": origin,
+					"access-control-allow-methods": "POST, OPTIONS",
+					"access-control-allow-headers": "Authorization, Content-Type",
+					vary: "Origin",
+				},
+			});
+		}
+		const response = await fetchHandler(request);
+		if (!allowed || request.method !== "POST") return response;
+		const headers = new Headers(response.headers);
+		headers.set("access-control-allow-origin", origin);
+		headers.set("vary", "Origin");
+		return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+	};
 }
 
 function dataDirectory(value?: string): string {
@@ -157,6 +219,7 @@ export interface RunningServer {
 
 /** Start the same HTTP implementation used for local and self-hosted installs. */
 export async function startServer(options: ServerRuntimeOptions = {}): Promise<RunningServer> {
+	const webOrigins = configuredWebOrigins(options.webOrigins);
 	const directory = dataDirectory(options.dataDir);
 	const databasePath = join(directory, DATABASE_FILENAME);
 	try {
@@ -172,7 +235,11 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 		const installation = await assertInstalled(storage);
 		const host = configuredHost(options.host, installation.host);
 		const port = configuredPort(options.port, installation.port, options.port === 0);
-		const activeServer = serve({ fetch: createServerApp(storage, { registry: options.registry }).fetch, hostname: host, port });
+		const activeServer = serve({
+			fetch: browserCommandFetch(createServerApp(storage, { registry: options.registry }).fetch, webOrigins),
+			hostname: host,
+			port,
+		});
 		server = activeServer;
 		if (!activeServer.listening) {
 			await new Promise<void>((resolveListening, rejectListening) => {

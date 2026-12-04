@@ -363,7 +363,7 @@ export async function executeCommand(session: WebSession, input: unknown, option
 					: campaign.lastRollActionId
 						? await campaign.readRollAction(campaign.lastRollActionId)
 						: undefined;
-				const characters: { name: string; status: Record<string, Scalar> }[] = [];
+				const characters: { name: string; status: Record<string, Scalar>; sheet?: string }[] = [];
 				for (const name of await campaign.listCharacters()) {
 					const sheet = await campaign.readCharacter(name);
 					if (
@@ -381,7 +381,7 @@ export async function executeCommand(session: WebSession, input: unknown, option
 									),
 								) as Record<string, Scalar>)
 							: {};
-					characters.push({ name: sheet.data.name, status });
+					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
 				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 })).map(({ resource }) => ({
 					id: resource.id,

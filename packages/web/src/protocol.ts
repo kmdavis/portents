@@ -226,7 +226,7 @@ export type CommandResult =
 			};
 			readonly audience: "gm" | "player";
 			readonly scene?: Readonly<Record<string, string>>;
-			readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>> }[];
+			readonly characters: readonly { readonly name: string; readonly status: Readonly<Record<string, Scalar>>; readonly sheet?: string }[];
 			readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number }[];
 			readonly pendingRoll?: {
 				readonly id?: string;

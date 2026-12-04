@@ -332,7 +332,8 @@ function isResult(value: unknown): value is CommandResult {
 						Object.values(character.status).every(
 							(item) => typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)),
 						) &&
-						Object.keys(character).every((key) => key === "name" || key === "status"),
+						(character.sheet === undefined || typeof character.sheet === "string") &&
+						Object.keys(character).every((key) => key === "name" || key === "status" || key === "sheet"),
 				) &&
 				Array.isArray(value.clocks) &&
 				value.clocks.every(
