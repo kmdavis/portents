@@ -10,8 +10,8 @@
  * pulling a validation library into a bundle that ships to a browser.
  */
 
-import { executeCommand, PROTOCOL_VERSION } from "@portents/web";
-import type { Command, CommandResult, WebSession } from "@portents/web";
+import type { Command, CommandResult } from "@portents/web";
+import type { CampaignCommandSession } from "./server-session.ts";
 import { jsonSchema, type Tool, tool } from "ai";
 
 import type { Likelihood, OracleKind } from "@portents/core";
@@ -26,8 +26,8 @@ import {
 	type SheetParams,
 } from "./actions.ts";
 
-async function dispatch(session: WebSession, command: Command): Promise<CommandResult> {
-	return executeCommand(session, { version: PROTOCOL_VERSION, command });
+async function dispatch(session: CampaignCommandSession, command: Command): Promise<CommandResult> {
+	return session.execute(command);
 }
 
 function commandText(result: CommandResult): string {
@@ -81,7 +81,7 @@ const num = (description: string) => ({ type: "number" as const, description });
  * string. Both matter: the model needs the result, the player needs to see that a real
  * die was rolled.
  */
-export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) => void): Record<string, Tool> {
+export function portentsTools(session: CampaignCommandSession, onTrace: (trace: ToolTrace) => void): Record<string, Tool> {
 	const trace = (name: string, summary: string, secret = false, detail?: string) => onTrace({ name, summary, secret, ...(detail ? { detail } : {}) });
 
 	return {
@@ -105,7 +105,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					expression,
 					...(reason === undefined ? {} : { reason }),
 					...(dc === undefined ? {} : { dc }),
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					...(session.campaign ? { campaignId: session.campaign.id } : {}),
 				});
 				if (result.type !== "roll") throw new Error("Roll command returned an unexpected result");
 				trace("roll", `${expression} → ${result.totals.join(", ")}`, false, result.lines.join("\n"));
@@ -176,7 +176,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 						kind,
 						...(question === undefined ? {} : { question }),
 						...(likelihood === undefined ? {} : { likelihood }),
-						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+						...(session.campaign ? { campaignId: session.campaign.id } : {}),
 					}),
 				);
 				trace("oracle", `${kind}${question ? `: ${question}` : ""}`, true, answer);
@@ -203,7 +203,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					await dispatch(session, {
 						type: "table.roll",
 						tableId: table,
-						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+						...(session.campaign ? { campaignId: session.campaign.id } : {}),
 					}),
 				);
 				trace("table", table, true, result);
@@ -230,7 +230,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					type: "deck.draw",
 					deckId: deck,
 					count: count ?? 1,
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					...(session.campaign ? { campaignId: session.campaign.id } : {}),
 				});
 				if (drawn.type !== "deck-state" || !drawn.cards) {
 					throw new Error("Deck draw returned an unexpected result");
@@ -434,8 +434,10 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				properties: { id: str('Ledger id, e.g. "r-12"') },
 				required: ["id"],
 			}),
-			execute: async ({ id }) =>
-				session.campaign ? commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.slug, id })) : session.verify(id),
+			execute: async ({ id }) => {
+				if (!session.campaign) throw new Error("No server campaign is open");
+				return commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.id, id }));
+			},
 		}),
 	};
 }

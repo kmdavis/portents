@@ -4,10 +4,10 @@
  * Pure and DOM-free so the branching is testable. The routing rule is small but has
  * one genuine trap in it, called out on {@link detectProvider}.
  *
- * **The key never leaves the browser except to the provider.** There is no server in
- * this demo: the page talks to the API directly with the key the visitor pasted. That
- * is why the demo is safe to host on GitHub Pages, and also why the key lives in
- * `localStorage` rather than anywhere we control.
+ * The model key stays in local browser settings and is sent only to the selected
+ * provider. The authenticated server bearer is runtime-only and never persisted.
+ * Campaign state belongs to the selected server; this module stores connection
+ * preferences, not campaign state.
  */
 
 /** A provider the demo can talk to. */
@@ -141,6 +141,8 @@ export interface Settings {
 	readonly apiKey: string;
 	readonly baseUrl?: string;
 	readonly model: string;
+	/** Optional Portents server endpoint; bearer credentials are never part of settings. */
+	readonly endpoint?: string;
 }
 
 const STORAGE_KEY = "portents.demo.settings";
@@ -158,18 +160,40 @@ export function loadSettings(storage: Pick<Storage, "getItem"> = localStorage): 
 		const parsed = JSON.parse(raw) as Partial<Settings>;
 		if (typeof parsed?.apiKey !== "string" || !parsed.apiKey) return undefined;
 		if (typeof parsed.model !== "string" || !parsed.model) return undefined;
+		const endpoint = typeof parsed.endpoint === "string" && isSafeEndpoint(parsed.endpoint) ? parsed.endpoint : undefined;
 		return {
 			apiKey: parsed.apiKey,
 			model: parsed.model,
 			...(typeof parsed.baseUrl === "string" && parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}),
+			...(endpoint ? { endpoint } : {}),
 		};
 	} catch {
 		return undefined;
 	}
 }
 
+function isSafeEndpoint(value: string): boolean {
+	try {
+		const url = new URL(value);
+		if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || url.search || url.hash) return false;
+		return url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+	} catch {
+		return false;
+	}
+}
+
 export function saveSettings(settings: Settings, storage: Pick<Storage, "setItem"> = localStorage): void {
-	storage.setItem(STORAGE_KEY, JSON.stringify(settings));
+	// Construct the persisted shape explicitly so runtime-only credentials never leak.
+	const endpoint = settings.endpoint?.trim();
+	storage.setItem(
+		STORAGE_KEY,
+		JSON.stringify({
+			apiKey: settings.apiKey,
+			model: settings.model,
+			...(settings.baseUrl ? { baseUrl: settings.baseUrl } : {}),
+			...(endpoint && isSafeEndpoint(endpoint) ? { endpoint } : {}),
+		}),
+	);
 }
 
 export function clearSettings(storage: Pick<Storage, "removeItem"> = localStorage): void {
@@ -199,6 +223,10 @@ export function settingsProblems(settings: Partial<Settings>): string[] {
 		}
 	}
 
+	const endpoint = settings.endpoint?.trim();
+	if (endpoint && !isSafeEndpoint(endpoint)) {
+		problems.push("Server endpoint must be an absolute HTTPS URL without credentials, query, or fragment; HTTP is allowed only for loopback.");
+	}
 	if (!settings.model?.trim()) problems.push("Choose a model.");
 
 	// Advisory rather than fatal: an unrecognised prefix is fine with a base URL, and a

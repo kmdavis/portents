@@ -67,15 +67,16 @@ You are at 9 of 26.</code></pre>
 <section>
   <h2>Try it without installing anything</h2>
   <p>
-    The <a href="demo.html">demo</a> runs the whole engine in your browser and plays a game
-    with a model of your choosing. You bring an API key; it stays in your browser and goes
-    only to the provider you pointed it at. There is no server in the middle, because there
-    is no server at all — this is a static page.
+    The <a href="demo.html">demo</a> connects to an authenticated Portents server for
+    campaign play. Your provider API key stays in this browser and goes directly to the
+    selected provider. The server bearer grants owner access, is never saved, and must be
+    entered again after a reload. Configure the server to allow the exact origin serving
+    this page.
   </p>
   <p>
-    Campaign state persists in IndexedDB, so a game survives a reload. Dice the player's
-    character rolls come up as a dialog: the human rolls their own, and the result is cited
-    with a ledger id you can look up.
+    The demo also has an offline mechanics playground available before connecting. Dice,
+    odds, oracles, tables, fresh deck draws, and map previews run locally without a model
+    or server; those results are not recorded and deck draws start fresh.
   </p>
 </section>
 

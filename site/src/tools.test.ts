@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { commonContent } from "@portents/content";
+import { createRegistry } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
-import { WebSession } from "@portents/web";
+import { executeCommand, PROTOCOL_VERSION, WebSession } from "@portents/web";
+import type { Command, CommandResult } from "@portents/web";
 
 import { portentsTools } from "./tools.ts";
+import type { CampaignCommandSession } from "./server-session.ts";
+
+function memorySession(seed?: string): CampaignCommandSession {
+	const local = new WebSession({ storage: new MemoryStorage(), ...(seed === undefined ? {} : { seed }) });
+	return {
+		registry: createRegistry(commonContent),
+		campaign: undefined,
+		execute(command: Command): Promise<CommandResult> {
+			return executeCommand(local, { version: PROTOCOL_VERSION, command });
+		},
+	};
+}
 
 function actionValues(toolName: "portents_campaign" | "portents_sheet"): string[] {
-	const tools = portentsTools(new WebSession({ storage: new MemoryStorage() }), () => {});
+	const tools = portentsTools(memorySession(), () => {});
 	const schema = tools[toolName].inputSchema as unknown as {
 		jsonSchema: { properties: { action: { enum: string[] } } };
 	};
@@ -16,7 +31,7 @@ function actionValues(toolName: "portents_campaign" | "portents_sheet"): string[
 
 describe("deck tool", () => {
 	it("renders a deck-state draw response with the cards and remaining count", async () => {
-		const tools = portentsTools(new WebSession({ storage: new MemoryStorage() }), () => {});
+		const tools = portentsTools(memorySession(), () => {});
 		const deckTool = tools.portents_deck as unknown as {
 			execute: (input: { readonly deck: string; readonly count: number }) => Promise<unknown>;
 		};
@@ -29,7 +44,7 @@ describe("deck tool", () => {
 describe("roll tool", () => {
 	it("renders every repeated result from the shared command response", async () => {
 		const traces: { name: string; summary: string; secret: boolean; detail?: string }[] = [];
-		const tools = portentsTools(new WebSession({ storage: new MemoryStorage(), seed: "site-repeated-roll" }), (entry) => traces.push(entry));
+		const tools = portentsTools(memorySession("site-repeated-roll"), (entry) => traces.push(entry));
 		const rollTool = tools.portents_roll as unknown as {
 			execute: (input: { readonly expression: string }) => Promise<unknown>;
 		};
@@ -49,7 +64,7 @@ describe("tool action parity", () => {
 	});
 
 	it("registers the two resource tools", () => {
-		const tools = portentsTools(new WebSession({ storage: new MemoryStorage() }), () => {});
+		const tools = portentsTools(memorySession(), () => {});
 		assert.ok(tools.portents_recall);
 		assert.ok(tools.portents_remember);
 	});

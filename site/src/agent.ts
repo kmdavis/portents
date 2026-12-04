@@ -2,24 +2,23 @@
  * The model side of the demo: build a client from settings, then run a GM turn.
  *
  * DOM-free, so the interesting parts are testable and the UI stays a thin layer over
- * it -- the same split `WebSession` uses, and for the same reason.
+ * it -- the same split `ServerSession` uses, and for the same reason.
  */
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
-import { statusDigest, type ContentRegistry } from "@portents/core";
+import { type ContentRegistry } from "@portents/core";
 import { CORE_GUIDANCE } from "@portents/guidance";
-import type { WebSession } from "@portents/web";
 import { type LanguageModel, type ModelMessage, stepCountIs, streamText, type Tool } from "ai";
-
+import type { ServerSession } from "./server-session.ts";
 import { detectProvider, MODELS, type Settings } from "./setup.ts";
 
 /**
  * Build a language model from the visitor's settings.
  *
- * Both SDKs are told the key belongs in the browser. That is the point of the demo --
- * there is no server to hold it -- but it does mean the key travels from this page
- * straight to the provider, which is why the form says so.
+ * Inference stays in the browser; the campaign server never receives this key.
+ * Provider SDKs are explicitly configured for browser use, so the key travels
+ * directly from this page to the selected provider.
  */
 /**
  * Provider options, keyed by provider name.
@@ -90,14 +89,14 @@ export function buildModel(settings: Settings): LanguageModel {
  * documented at length on the pi extension's `standingBriefing`: anything changing in
  * the system prompt invalidates the cached prefix on every single turn.
  */
-export function systemPrompt(registry: ContentRegistry, session: WebSession): string {
+export function systemPrompt(registry: ContentRegistry, session: ServerSession): string {
 	const campaign = session.campaign;
 	const parts: string[] = [
 		"You are the game master of a solo tabletop RPG, played through a chat window.",
 		"",
-		"This harness is a web page. Campaign state lives in the player's browser and you are the only",
-		"one who can read or write it. Keep replies short -- two or three paragraphs at most -- and end",
-		"by handing control back.",
+		"The authenticated server owns campaign state. Player-visible views use the server's player-safe",
+		"projection. This browser hosts the model, and its local transcript is in memory only, not durable.",
+		"Keep replies short -- two or three paragraphs at most -- and end by handing control back.",
 		"",
 		// Repeated here, at the top and in four lines, because it is the rule that
 		// actually broke in play. The same instruction exists in the guidance below, but
@@ -150,41 +149,50 @@ export function systemPrompt(registry: ContentRegistry, session: WebSession): st
  *
  * Sent as a message rather than in the system prompt, so the prefix stays cacheable.
  */
-export async function stateDigest(session: WebSession): Promise<string | undefined> {
+export async function stateDigest(session: ServerSession): Promise<string | undefined> {
 	const campaign = session.campaign;
 	if (!campaign) return undefined;
+
+	const context = await session.refreshContext("gm");
+	if (!context) return undefined;
 
 	const lines = [`## Session state — ${campaign.name} (${campaign.systemLine})`];
 	if (campaign.settingId) lines.push(`Setting: ${campaign.settingId}. Recall named setting facts before describing them.`);
 
-	const character = campaign.activeCharacter;
-	if (character) {
-		const sheet = await campaign.readCharacter(character);
-		lines.push(sheet ? `Character: ${character} — ${statusDigest(sheet) || "no status recorded"}` : `Character: ${character} — **sheet missing**`);
+	if (context.characters.length > 0) {
+		const details = context.characters
+			.map((entry) => {
+				const status = Object.entries(entry.status)
+					.map(([key, value]) => `${key} ${value}`)
+					.join(", ");
+				return `${entry.name}${entry.name === campaign.activeCharacter ? " (active)" : ""} — ${status || "no status recorded"}`;
+			})
+			.join(" · ");
+		lines.push(`Characters: ${details}`);
+	} else if (campaign.activeCharacter) {
+		lines.push(`Character: ${campaign.activeCharacter} — **sheet missing**`);
 	} else {
 		lines.push("Character: **none yet — build one before play starts**");
 	}
 
-	const scene = campaign.scene;
-	if (scene) lines.push(`Scene: ${[scene.summary, scene.location, scene.time, scene.tension].filter(Boolean).join(" · ")}`);
-
-	const clocks = campaign.clocks;
-	if (clocks.length > 0) {
-		lines.push(`Clocks: ${clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ")}`);
+	if (context.scene) lines.push(`Scene: ${Object.values(context.scene).filter(Boolean).join(" · ")}`);
+	if (context.clocks.length > 0) {
+		lines.push(`Clocks: ${context.clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ")}`);
 	}
-
-	const pending = campaign.pendingRoll;
+	const pending = context.pendingRoll;
 	if (pending) {
 		lines.push(
 			`Waiting on the player for ${pending.expression} (${pending.reason})${pending.dc === undefined ? "" : `, DC ${pending.dc}`}. Do not assume a result.`,
 		);
 	}
-
-	const recent = campaign.ledger.recent(5);
-	if (recent.length > 0) {
-		lines.push(`Recent results: ${recent.map((entry) => `${entry.id} ${entry.result}`).join(" · ")}`);
+	if (context.rollAction?.status === "pending") {
+		lines.push(
+			`Pending roll action: ${context.rollAction.requestId} — ${context.rollAction.expression} (${context.rollAction.reason}). Do not create a replacement roll.`,
+		);
 	}
-
+	if (context.recentLedger.length > 0) {
+		lines.push(`Recent results: ${context.recentLedger.map((entry) => `${entry.id} ${entry.result ?? ""}`.trim()).join(" · ")}`);
+	}
 	return lines.join("\n");
 }
 

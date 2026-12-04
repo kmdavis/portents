@@ -7,9 +7,8 @@
  * screen, whereas a bug in the routing is not.
  */
 
-import { BrowserStorage } from "@portents/core/browser";
 import { guidanceTitle } from "@portents/core";
-import { executeCommand, PROTOCOL_VERSION, WebSession } from "@portents/web";
+import type { Likelihood } from "@portents/core";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 
@@ -20,9 +19,11 @@ import { checkCitations, COMMAND_HELP, describeCitations, parseCommand } from ".
 import { renderMarkdown } from "./markdown.ts";
 import { ALWAYS_SHOWN, isHurt, PARTY_STAT_KEYS, statusOf } from "./party.ts";
 import { createThinkingBlock, type ThinkingBlock } from "./thinking.ts";
-import { Transcript } from "./transcript.ts";
-import { clearSettings, defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
 import { portentsTools, type ToolTrace } from "./tools.ts";
+import { Transcript } from "./transcript.ts";
+import { defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
+import { OfflinePlayground, type OfflineRequest } from "./offline.ts";
+import { ServerSession, type CampaignContext } from "./server-session.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
 	const found = document.getElementById(id);
@@ -30,14 +31,29 @@ const $ = <T extends HTMLElement>(id: string): T => {
 	return found as T;
 };
 
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T | PromiseLike<T>) => void } {
+	let resolve!: (value: T | PromiseLike<T>) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 const setupSection = $("setup");
 const gameSection = $("game");
 const form = $<HTMLFormElement>("setup-form");
 const keyInput = $<HTMLInputElement>("api-key");
 const baseInput = $<HTMLInputElement>("base-url");
 const modelSelect = $<HTMLSelectElement>("model");
+const serverUrlInput = $<HTMLInputElement>("server-url");
+const serverTokenInput = $<HTMLInputElement>("server-token");
 const providerHint = $("provider-hint");
 const problemList = $("setup-problems");
+const campaignPicker = $("campaign-picker");
+const campaignSelect = $<HTMLSelectElement>("campaign-select");
+const campaignProblems = $("campaign-problems");
+const connectionStatus = $("connection-status");
+const createCampaignForm = $<HTMLFormElement>("create-campaign-form");
 const transcript = $("transcript");
 const sayForm = $<HTMLFormElement>("say-form");
 const sayBox = $<HTMLTextAreaElement>("say");
@@ -48,22 +64,22 @@ const mapHolder = $("map-holder");
 const toggleMapButton = $<HTMLButtonElement>("toggle-map");
 const rollDialog = $<HTMLDialogElement>("roll-dialog");
 const ledgerDialog = $<HTMLDialogElement>("ledger-dialog");
+const gmWarning = $<HTMLDialogElement>("gm-warning");
 const gmHeader = $("gm-header");
 const toggleGmButton = $<HTMLButtonElement>("toggle-gm");
+const offlinePanel = $("offline-playground");
+const offlineForm = $<HTMLFormElement>("offline-form");
 
-const GM_PANE_KEY = "portents.demo.gmPane";
-
-const session = new WebSession({ storage: new BrowserStorage({ database: "portents-demo" }) });
+let session: ServerSession | undefined;
+const offlinePlayground = new OfflinePlayground();
 async function rollCommand(expression: string, options: { reason?: string; dc?: number } = {}) {
-	const result = await executeCommand(session, {
-		version: PROTOCOL_VERSION,
-		command: {
-			type: "dice.roll",
-			expression,
-			...(options.reason === undefined ? {} : { reason: options.reason }),
-			...(options.dc === undefined ? {} : { dc: options.dc }),
-			...(session.campaign ? { campaignId: session.campaign.slug } : {}),
-		},
+	if (!session) throw new Error("Connect to an authenticated server first");
+	const result = await session.execute({
+		type: "dice.roll",
+		expression,
+		...(options.reason === undefined ? {} : { reason: options.reason }),
+		...(options.dc === undefined ? {} : { dc: options.dc }),
+		...(session.campaign ? { campaignId: session.campaign.id } : {}),
 	});
 	if (result.type !== "roll") throw new Error("Roll command returned an unexpected result");
 	return result;
@@ -71,6 +87,12 @@ async function rollCommand(expression: string, options: { reason?: string; dc?: 
 let history: ModelMessage[] = [];
 let settings: Settings | undefined;
 let busy = false;
+let gmInspectorOpen = false;
+let pendingGmTraces: ToolTrace[] = [];
+let pendingThinking = "";
+const acknowledgements = new Set<string>();
+let playerContext: CampaignContext | undefined;
+let pendingMapSvg: string | undefined;
 
 // ── Setup ────────────────────────────────────────────────────────────────────
 
@@ -96,15 +118,51 @@ function refreshModels(): void {
 keyInput.addEventListener("input", refreshModels);
 baseInput.addEventListener("input", refreshModels);
 
+async function refreshCampaigns(): Promise<void> {
+	if (!session) return;
+	try {
+		const listed = await session.execute({ type: "campaign.list" });
+		if (listed.type !== "campaigns") throw new Error("Campaign list returned an unexpected result");
+		campaignSelect.replaceChildren(
+			...listed.campaigns.map((campaign) => {
+				const option = document.createElement("option");
+				option.value = campaign.id;
+				option.textContent = `${campaign.name} · ${campaign.system ?? ""}`;
+				return option;
+			}),
+		);
+		$<HTMLButtonElement>("open-campaign").disabled = listed.campaigns.length === 0;
+		connectionStatus.textContent = `${listed.campaigns.length} server campaign${listed.campaigns.length === 1 ? "" : "s"} available.`;
+		campaignProblems.replaceChildren();
+		campaignProblems.hidden = true;
+	} catch (error) {
+		campaignProblems.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+		campaignProblems.hidden = false;
+		updatePendingRetryButton();
+	}
+}
+function updatePendingRetryButton(): void {
+	const button = $<HTMLButtonElement>("retry-pending");
+	try {
+		button.hidden = !session?.hasPendingCommand;
+	} catch {
+		button.hidden = true;
+	}
+}
+
 form.addEventListener("submit", (event) => {
 	event.preventDefault();
+	const credential = serverTokenInput.value.trim();
+	serverTokenInput.value = "";
 	const candidate: Settings = {
 		apiKey: keyInput.value.trim(),
 		model: modelSelect.value,
+		endpoint: serverUrlInput.value.trim(),
 		...(baseInput.value.trim() ? { baseUrl: baseInput.value.trim() } : {}),
 	};
-
 	const problems = settingsProblems(candidate);
+	if (!candidate.endpoint) problems.push("A Portents server endpoint is required.");
+	if (!credential) problems.push("A Portents bearer credential is required for this connection.");
 	problemList.replaceChildren(
 		...problems.map((problem) => {
 			const item = document.createElement("li");
@@ -115,16 +173,59 @@ form.addEventListener("submit", (event) => {
 	problemList.hidden = problems.length === 0;
 	if (problems.length > 0) return;
 
-	saveSettings(candidate);
-	settings = candidate;
-	showGame();
+	try {
+		saveSettings(candidate);
+		settings = candidate;
+		session = new ServerSession(candidate.endpoint!, credential);
+		campaignPicker.hidden = false;
+		form.hidden = true;
+		updatePendingRetryButton();
+		if (!session.hasPendingCommand) void refreshCampaigns();
+	} catch (error) {
+		problemList.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+		problemList.hidden = false;
+		updatePendingRetryButton();
+	}
+});
+
+$<HTMLButtonElement>("refresh-campaigns").addEventListener("click", () => void refreshCampaigns());
+$<HTMLButtonElement>("retry-pending").addEventListener("click", () => void retryPendingCommand());
+$<HTMLButtonElement>("open-campaign").addEventListener("click", () => {
+	const id = campaignSelect.value;
+	if (!session || !id) return;
+	void session
+		.execute({ type: "campaign.open", campaignId: id })
+		.then(() => startSelectedCampaign())
+		.catch((error) => {
+			campaignProblems.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+			campaignProblems.hidden = false;
+			updatePendingRetryButton();
+		});
+});
+createCampaignForm.addEventListener("submit", (event) => {
+	event.preventDefault();
+	if (!session) return;
+	void session
+		.execute({
+			type: "campaign.create",
+			name: $<HTMLInputElement>("new-campaign-name").value.trim(),
+			system: $<HTMLInputElement>("new-campaign-system").value.trim(),
+		})
+		.then(() => startSelectedCampaign())
+		.catch((error) => {
+			campaignProblems.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+			campaignProblems.hidden = false;
+			updatePendingRetryButton();
+		});
 });
 
 $<HTMLButtonElement>("reset").addEventListener("click", () => {
-	clearSettings();
-	settings = undefined;
+	session = undefined;
 	gameSection.hidden = true;
+	campaignPicker.hidden = true;
+	form.hidden = false;
 	setupSection.hidden = false;
+	serverTokenInput.value = "";
 });
 
 // ── Transcript ───────────────────────────────────────────────────────────────
@@ -137,6 +238,20 @@ const view = new Transcript({
 
 function scrollDown(): void {
 	transcript.scrollTop = transcript.scrollHeight;
+}
+function safeSvg(svgText: string): SVGSVGElement | undefined {
+	const clean = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true, svgFilters: true } });
+	const parsed = new DOMParser().parseFromString(clean, "image/svg+xml");
+	if (parsed.documentElement.nodeName !== "svg" || parsed.querySelector("parsererror")) return undefined;
+	return document.importNode(parsed.documentElement, true) as unknown as SVGSVGElement;
+}
+
+function renderMapPreview(svgText: string): void {
+	const svg = safeSvg(svgText);
+	if (!svg) return;
+	mapHolder.replaceChildren(svg);
+	mapPane.hidden = false;
+	toggleMapButton.hidden = false;
 }
 
 /**
@@ -171,6 +286,10 @@ function renderProse(target: HTMLElement, text: string): void {
  * decide which they want, one session at a time.
  */
 function logGmEvent(trace: ToolTrace): void {
+	if (!gmInspectorOpen) {
+		pendingGmTraces.push(trace);
+		return;
+	}
 	const event = document.createElement("div");
 	event.className = trace.secret ? "gm-event secret" : "gm-event";
 
@@ -212,6 +331,10 @@ function logGmEvent(trace: ToolTrace): void {
 let openThinking: ThinkingBlock | undefined;
 
 function logThinking(delta: string): void {
+	if (!gmInspectorOpen) {
+		pendingThinking += delta;
+		return;
+	}
 	if (!openThinking) {
 		openThinking = createThinkingBlock(renderProse);
 		view.aside(openThinking.details);
@@ -254,10 +377,53 @@ function showWarning(message: string): void {
 function showError(message: string): void {
 	const box = document.createElement("div");
 	box.className = "error";
-	// Verbatim. A wrong model id or a CORS refusal is only diagnosable if the
-	// provider's own words survive.
-	box.textContent = message;
+	box.append(document.createTextNode(message));
+	let hasPending = false;
+	try {
+		hasPending = Boolean(session?.hasPendingCommand);
+	} catch {}
+	if (hasPending) {
+		const retry = document.createElement("button");
+		retry.className = "chip";
+		retry.textContent = "Retry the exact pending server command";
+		retry.addEventListener("click", () => void retryPendingCommand());
+		box.append(document.createElement("br"), retry);
+		$<HTMLButtonElement>("retry-pending").hidden = false;
+	}
 	view.addElement(box);
+}
+
+async function retryPendingCommand(): Promise<void> {
+	const active = session;
+	if (!active) return;
+	try {
+		const result = await active.retryPending();
+		if (!result) {
+			updatePendingRetryButton();
+			return;
+		}
+		if (active.campaign) {
+			if (campaignPicker.hidden) {
+				const recovered = await recoverRollAction();
+				await refreshCard();
+				if (recovered) {
+					displayRecoveredMessage(recovered);
+					showWarning("The roll result was recovered. The interrupted model turn was not restored; continue with a new message.");
+				} else {
+					showWarning("The exact saved request received a server response and state was refreshed. No model turn was replayed.");
+				}
+			} else {
+				await startSelectedCampaign();
+			}
+		} else {
+			await refreshCampaigns();
+			showWarning("The exact saved request received a server response. No model turn was replayed; review server state before continuing.");
+		}
+		updatePendingRetryButton();
+	} catch (error) {
+		showError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+		updatePendingRetryButton();
+	}
 }
 
 // ── The player's own rolls ───────────────────────────────────────────────────
@@ -268,21 +434,34 @@ function showError(message: string): void {
  * A cancel is a real answer, not an error: they have chosen to do something else, and
  * the GM is told so rather than being left to assume a failed attempt.
  */
-async function askRoll(expression: string, reason: string, dc?: number): Promise<string> {
+async function askRoll(expression: string, reason: string, dc?: number, resolved?: (requestId: string) => void): Promise<string> {
+	if (!session?.campaign) throw new Error("A durable player roll needs an open server campaign");
+	const campaignId = session.campaign.id;
+	const requestId = crypto.randomUUID();
+	await session.execute({
+		type: "campaign.roll.request",
+		campaignId,
+		requestId,
+		expression,
+		reason,
+		...(dc === undefined ? {} : { dc }),
+		audience: "player",
+	});
 	$("roll-reason").textContent = dc === undefined ? reason : `${reason} (DC ${dc})`;
 	$("roll-expression").textContent = expression;
-
-	const choice = await new Promise<string>((resolve) => {
-		rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
-		rollDialog.showModal();
-	});
-
+	const { promise, resolve } = deferred<string>();
+	rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
+	rollDialog.showModal();
+	const choice = await promise;
 	if (choice !== "roll") {
+		await session.execute({ type: "campaign.roll.decline", campaignId, requestId });
 		return "The player declined this roll — they are doing something else instead. Ask them what, and do not narrate the original action as attempted.";
 	}
-
-	const outcome = await rollCommand(expression, { reason, ...(dc === undefined ? {} : { dc }) });
-	view.add("turn roll", `**Rolled ${expression}** — ${reason}\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`);
+	const outcome = await session.execute({ type: "campaign.roll.resolve", campaignId, requestId });
+	if (outcome.type !== "roll") throw new Error("Roll resolution returned an unexpected result");
+	const formatted = `**Rolled ${expression}** — ${reason}\n\n${outcome.lines.map((line) => `- ${line}`).join("\n")}`;
+	view.add("turn roll", formatted);
+	resolved?.(requestId);
 	void refreshCard();
 	return outcome.lines.join("\n");
 }
@@ -298,42 +477,32 @@ async function askRoll(expression: string, reason: string, dc?: number): Promise
  * "5e (2014)" while the GM said "D&D 5E (2014 printing)" was the UI disagreeing with
  * the game.
  */
-function systemTitle(): string {
-	const campaign = session.campaign;
-	if (!campaign) return "";
+function systemTitle(campaign: { readonly systemLine: string; readonly system: string }): string {
+	if (!session) return campaign.systemLine;
 	const found = session.registry.guidanceFor(campaign.systemLine) ?? session.registry.guidanceFor(campaign.system);
 	return found ? guidanceTitle(found) : campaign.systemLine;
 }
 
 function updateChrome(): void {
-	const campaign = session.campaign;
-	campaignLabel.textContent = campaign ? `${campaign.name} · ${systemTitle()}` : "No campaign";
+	const campaign = playerContext?.campaign;
+	campaignLabel.textContent = campaign && session ? `${campaign.name} · ${systemTitle(campaign)}` : "No campaign";
 }
 
-/**
- * The side card: what this session is, and the state the player would otherwise have
- * to scroll for.
- *
- * Read straight from the campaign each time rather than tracked separately. The
- * campaign is already the single source of truth -- it writes through on every change
- * -- and a second copy here would be one more thing to get out of step with the sheet
- * on disk.
- */
+/** Render only the server's player-audience projection into the ordinary UI. */
 async function refreshCard(): Promise<void> {
-	const campaign = session.campaign;
+	const active = session;
+	if (!active) return;
+	const context = await active.refreshContext("player");
+	playerContext = context;
+	const campaign = context?.campaign;
 	$("card-campaign").textContent = campaign?.name ?? "No campaign";
-	$("card-system").textContent = campaign ? systemTitle() : "Nothing open yet";
+	$("card-system").textContent = campaign ? systemTitle(campaign) : "Nothing open yet";
 
 	const rows: Array<[string, string]> = [];
-	if (campaign) {
-		if (campaign.settingId) {
-			rows.push(["Setting", session.registry.setting(campaign.settingId)?.name ?? campaign.settingId]);
-		}
-		const scene = campaign.scene;
-		if (scene?.location) rows.push(["Location", scene.location]);
-		if (scene?.summary) rows.push(["Scene", scene.summary]);
-		rows.push(["Rolls", String(campaign.ledger.recent(9999).length)]);
-	}
+	if (campaign?.settingId) rows.push(["Setting", active.registry.setting(campaign.settingId)?.name ?? campaign.settingId]);
+	if (context?.scene?.location) rows.push(["Location", context.scene.location]);
+	if (context?.scene?.summary) rows.push(["Scene", context.scene.summary]);
+	if (context) rows.push(["Rolls", String(context.recentLedger.length || context.rollAction?.result?.ledger.length || 0)]);
 
 	const list = $("card-state");
 	list.replaceChildren();
@@ -345,133 +514,109 @@ async function refreshCard(): Promise<void> {
 		list.append(dt, dd);
 	}
 
-	const clocks = campaign?.clocks ?? [];
+	const clocks = context?.clocks ?? [];
 	const clockLine = $("card-clocks");
 	clockLine.hidden = clocks.length === 0;
 	clockLine.textContent = clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ");
-
+	const journal = $("player-journal");
+	journal.hidden = !context?.recentJournal;
+	journal.textContent = context?.recentJournal ?? "";
+	const resources = $("player-resources");
+	resources.replaceChildren();
+	const visibleResources = context?.resources ?? [];
+	if (visibleResources.length > 0) {
+		const title = document.createElement("h2");
+		title.textContent = "Player-visible resources";
+		resources.append(title);
+	}
+	for (const resource of visibleResources) {
+		const heading = document.createElement("h3");
+		heading.textContent = `${resource.kind}: ${resource.name}`;
+		const body = document.createElement("pre");
+		body.textContent = resource.body;
+		resources.append(heading, body);
+	}
+	resources.hidden = visibleResources.length === 0;
 	await refreshParty();
+	updateChrome();
 }
 
-/**
- * One block per character, main and sidekicks alike.
- *
- * The guidance now recommends a main character plus one or two sidekicks, because a
- * lone character is outnumbered every round whatever its hit points. That advice is
- * only honest if the player can see what they are responsible for: a sidekick whose
- * hit points exist solely in the GM's context is one the player forgets, and then
- * loses.
- *
- * Read from the sheets on disk rather than tracked here. The sheet is canonical, and a
- * second copy in the UI would be one more thing to disagree with it.
- */
+/** Render party status only from context.characters in the player projection. */
 async function refreshParty(): Promise<void> {
 	const party = $("party");
-	const campaign = session.campaign;
-	if (!campaign) {
+	const context = playerContext;
+	if (!context) {
 		party.replaceChildren();
 		return;
 	}
-
-	const slugs = await campaign.listCharacters();
-	const active = campaign.activeCharacter;
-
-	// Read every sheet first, so the party can be ordered before it is rendered.
-	const members = await Promise.all(
-		slugs.map(async (slug) => {
-			const sheet = await campaign.readCharacter(slug);
-			const name = String(sheet?.data["name"] ?? slug);
-			return { slug, sheet, name, isActive: active !== undefined && (active === name || active === slug) };
-		}),
-	);
-
-	// The main character first. Storage lists files alphabetically, so "Alric" sorted
-	// above "Ossiran" and the sidekick led the party -- which reads as the wrong
-	// character being the protagonist.
-	members.sort((left, right) => {
-		if (left.isActive !== right.isActive) return left.isActive ? -1 : 1;
+	const active = context.campaign.activeCharacter;
+	const members = [...context.characters].sort((left, right) => {
+		const leftActive = active !== undefined && active === left.name;
+		const rightActive = active !== undefined && active === right.name;
+		if (leftActive !== rightActive) return leftActive ? -1 : 1;
 		return left.name.localeCompare(right.name);
 	});
-
 	const blocks: HTMLElement[] = [];
-
-	for (const { slug, sheet, name, isActive } of members) {
+	for (const member of members) {
+		const isActive = active === member.name;
 		const block = document.createElement("section");
 		block.className = isActive ? "pc active" : "pc";
-
 		const heading = document.createElement("h3");
-		heading.textContent = name;
+		heading.textContent = member.name;
 		block.append(heading);
-
-		// Only claim a role when the campaign actually records one. A campaign whose
-		// active character was never set gets no label rather than a wrong one, and a
-		// lone character is the main one whatever the field says.
 		const role = document.createElement("span");
 		role.className = "role";
 		role.textContent = isActive || members.length === 1 ? "main" : active === undefined ? "" : "sidekick";
 		if (role.textContent) block.append(role);
-
-		const concept = sheet?.data["concept"] ?? sheet?.data["Concept"];
-		if (concept) {
-			const line = document.createElement("p");
-			line.className = "concept";
-			line.textContent = String(concept);
-			block.append(line);
-		}
-
-		const status = statusOf(sheet?.data);
+		const status = statusOf(member.status);
 		const stats = document.createElement("dl");
 		for (const key of PARTY_STAT_KEYS) {
 			const value = status[key];
 			const missing = value === undefined || value === null || !String(value).trim();
-			// HP and AC are always shown, even when absent. A blank row is a visible
-			// prompt that the GM never recorded them; omitting the row hides the problem,
-			// which is how a character ends up "lightly wounded" with no hit points on
-			// the sheet at all.
 			if (missing && !ALWAYS_SHOWN.includes(key)) continue;
 			const dt = document.createElement("dt");
 			dt.textContent = key;
 			const dd = document.createElement("dd");
 			dd.textContent = missing ? "not recorded" : String(value);
 			if (missing) dd.classList.add("unset");
-			// Colour a character at or below half, so a sidekick about to drop is visible
-			// without the player doing arithmetic.
 			if (!missing && key === "HP" && isHurt(String(value))) dd.classList.add("hurt");
 			stats.append(dt, dd);
 		}
 		if (stats.childElementCount > 0) block.append(stats);
-
-		if (!sheet) {
-			const missing = document.createElement("p");
-			missing.className = "concept";
-			missing.textContent = "sheet missing on disk";
-			block.append(missing);
+		if (member.sheet) {
+			const details = document.createElement("details");
+			const summary = document.createElement("summary");
+			summary.textContent = "Player-visible character sheet";
+			const contents = document.createElement("pre");
+			contents.textContent = member.sheet;
+			details.append(summary, contents);
+			block.append(details);
 		}
-
 		blocks.push(block);
 	}
-
 	party.replaceChildren(...blocks);
 }
 
-/**
- * Show the ledger.
- *
- * Secret entries are listed but not described: the id, the kind and the fact that
- * something was rolled, without the answer. The player can see that the machinery ran
- * without being told what the oracle said, which is the same line the transcript
- * draws. Once the campaign is over, the file is theirs to read.
- */
-function openLedger(): void {
-	const campaign = session.campaign;
+/** Show only records the authenticated server includes in its player projection. */
+async function openLedger(): Promise<void> {
+	if (!session) return;
+	playerContext = await session.refreshContext("player");
 	const body = $("ledger-body");
 	body.replaceChildren();
-
-	const entries = campaign?.ledger.recent(9999) ?? [];
+	const playerRoll = playerContext?.rollAction;
+	const entries = playerContext?.recentLedger.length
+		? playerContext.recentLedger
+		: playerRoll?.result
+			? playerRoll.result.ledger.map((entry, index) => ({
+					...entry,
+					reason: playerRoll.reason,
+					result: playerRoll.result?.lines[index],
+				}))
+			: [];
 	if (entries.length === 0) {
 		const empty = document.createElement("p");
 		empty.id = "ledger-empty";
-		empty.textContent = campaign ? "Nothing rolled yet." : "No campaign is open, so nothing has been recorded.";
+		empty.textContent = "No player-visible roll history has been recorded.";
 		body.append(empty);
 	} else {
 		const table = document.createElement("table");
@@ -484,76 +629,36 @@ function openLedger(): void {
 		}
 		head.append(headRow);
 		table.append(head);
-
 		const tbody = document.createElement("tbody");
 		for (const entry of [...entries].reverse()) {
 			const row = document.createElement("tr");
-			const secret = SECRET_LEDGER_KINDS.has(entry.kind);
-			if (secret) row.className = "secret";
-
 			const id = document.createElement("td");
 			id.textContent = entry.id;
 			const what = document.createElement("td");
-			what.textContent = entry.request ?? entry.kind;
-
+			what.textContent = entry.reason ?? entry.kind;
 			const result = document.createElement("td");
-			if (secret) {
-				// Hidden by default, revealed on click. A permanently unreadable audit
-				// trail cannot be audited, which would make the accountability claim
-				// unfalsifiable -- and this is a demo whose whole argument is that the
-				// dice are checkable.
-				result.textContent = "behind the screen";
-				result.title = "Click to reveal";
-				result.addEventListener("click", () => revealRow(row, result, entry.result), { once: true });
-			} else {
-				renderProse(result, entry.result);
-			}
-
+			if (entry.result) renderProse(result, entry.result);
+			else result.textContent = "Recorded; result not included in the player view.";
 			row.append(id, what, result);
 			tbody.append(row);
 		}
 		table.append(tbody);
 		body.append(table);
 	}
-
 	ledgerDialog.showModal();
 }
 
-/** Show one hidden result, and stop pretending the row is still secret. */
-function revealRow(row: HTMLElement, cell: HTMLElement, result: string): void {
-	row.classList.add("shown");
-	cell.removeAttribute("title");
-	renderProse(cell, result);
-}
-
-/** Reveal every hidden row at once, for someone auditing rather than playing. */
-function revealAll(): void {
-	for (const cell of ledgerDialog.querySelectorAll<HTMLElement>("tr.secret:not(.shown) td:last-child")) {
-		cell.click();
-	}
-}
-
-/** Ledger kinds whose results are the GM's, not the player's. */
-const SECRET_LEDGER_KINDS = new Set(["oracle", "table", "card", "move"]);
-
 async function send(text: string, options: { show?: boolean } = {}): Promise<void> {
-	if (busy || !settings) return;
+	const active = session;
+	const modelSettings = settings;
+	if (busy || !modelSettings || !active) return;
 	busy = true;
 	sendButton.disabled = true;
 	sayBox.disabled = true;
-
-	// One row per exchange. Let Transcript add the player's message while creating that
-	// row, so it cannot be attached to the preceding reply by call order.
 	view.startTurn(text && options.show !== false ? text : undefined);
 	openThinking = undefined;
-
+	const previousHistory = [...history];
 	if (text) history.push({ role: "user", content: text });
-
-	// The digest is passed for this call only, never pushed into history. Persisting it
-	// would leave a growing pile of stale snapshots -- last turn's HP, the turn before
-	// that's -- and the model has no way to know which is current.
-	const digest = await stateDigest(session);
-	const messages = digest ? [...history, { role: "user" as const, content: digest }] : history;
 
 	let prose = "";
 	const waiting = document.createElement("div");
@@ -561,55 +666,42 @@ async function send(text: string, options: { show?: boolean } = {}): Promise<voi
 	waiting.setAttribute("aria-label", "The GM is thinking");
 	waiting.append(...[0, 1, 2].map(() => document.createElement("span")));
 	view.pending(waiting);
-	// Ledger ids that existed before this turn, so a citation can be told apart from a
-	// result actually produced now.
-	const idsBefore = new Set((session.campaign?.ledger.recent(9999) ?? []).map((entry) => entry.id));
-	const traces: ToolTrace[] = [];
-	const tools = portentsTools(session, (trace) => traces.push(trace));
 
-	// ask_roll has no server-side execute: it has to wait for a human.
-	tools.portents_ask_roll = {
-		...tools.portents_ask_roll,
-		execute: async ({ expression, reason, dc }: { expression: string; reason: string; dc?: number }) => askRoll(expression, reason, dc),
-	} as typeof tools.portents_ask_roll;
-
-	// Draw the map beside the chat whenever one is generated.
-	const originalMap = tools.portents_map.execute;
-	tools.portents_map = {
-		...tools.portents_map,
-		execute: async (args: { rooms?: number; seed?: string }, opts: unknown) => {
-			const mapResult = await executeCommand(session, {
-				version: PROTOCOL_VERSION,
-				command: { type: "map.generate", rooms: args.rooms ?? 9, ...(args.seed ? { seed: args.seed } : {}) },
-			});
-			if (mapResult.type !== "map") throw new Error("Map command returned an unexpected result");
-			const result = mapResult;
-			// DOMParser rather than innerHTML: the SVG comes from our own renderer, but
-			// parsing it as a document keeps it out of the HTML injection path entirely.
-			const parsed = new DOMParser().parseFromString(result.svg, "image/svg+xml");
-			const svg = parsed.documentElement;
-			if (svg.nodeName === "svg") {
-				mapHolder.replaceChildren(svg);
-				mapPane.hidden = false;
-				toggleMapButton.hidden = false;
-			}
-			void originalMap;
-			void opts;
-			return result.ascii;
-		},
-	} as typeof tools.portents_map;
-
+	let turnCompleted = false;
 	try {
+		const digest = await stateDigest(active);
+		const messages = digest ? [...history, { role: "user" as const, content: digest }] : history;
+		const beforeContext = await active.refreshContext("gm");
+		const idsBefore = new Set((beforeContext?.recentLedger ?? []).map((entry) => entry.id));
+		const traces: ToolTrace[] = [];
+		const tools = portentsTools(active, (trace) => traces.push(trace));
+		tools.portents_ask_roll = {
+			...tools.portents_ask_roll,
+			execute: async ({ expression, reason, dc }: { expression: string; reason: string; dc?: number }) =>
+				askRoll(expression, reason, dc, (requestId) => acknowledgements.add(requestId)),
+		} as typeof tools.portents_ask_roll;
+
+		// Generated maps are previews only. Persisting a campaign map is a separate server command.
+		tools.portents_map = {
+			...tools.portents_map,
+			execute: async (args: { rooms?: number; seed?: string }) => {
+				const result = await active.execute({ type: "map.generate", rooms: args.rooms ?? 9, ...(args.seed ? { seed: args.seed } : {}) });
+				if (result.type !== "map") throw new Error("Map command returned an unexpected result");
+				pendingMapSvg = result.svg;
+				if (gmInspectorOpen) renderMapPreview(pendingMapSvg);
+				return result.ascii;
+			},
+		} as typeof tools.portents_map;
+
 		const produced = await runTurn({
-			model: buildModel(settings),
-			...(reasoningOptions(settings) ? { providerOptions: reasoningOptions(settings) } : {}),
-			system: systemPrompt(session.registry, session),
+			model: buildModel(modelSettings),
+			...(reasoningOptions(modelSettings) ? { providerOptions: reasoningOptions(modelSettings) } : {}),
+			system: systemPrompt(active.registry, active),
 			messages,
 			tools,
 			handlers: {
 				onText: (delta) => {
 					waiting.remove();
-					// Prose ends a thinking block: anything after this belongs to the next one.
 					openThinking = undefined;
 					prose += delta;
 					view.stream(delta);
@@ -618,24 +710,33 @@ async function send(text: string, options: { show?: boolean } = {}): Promise<voi
 				onStep: () => {
 					renderTraces(traces.splice(0));
 					updateChrome();
-					refreshCard();
+					void refreshCard();
 					scrollDown();
 				},
 			},
 		});
 		history = [...history, ...produced];
+		turnCompleted = true;
 		renderTraces(traces.splice(0));
 
-		// The ids the GM cites are claims about the ledger, and the ledger can settle
-		// them. A model once reported a fresh result citing a genuine id from an earlier
-		// session; nothing checked, so nothing caught it.
-		const all = (session.campaign?.ledger.recent(9999) ?? []).map((entry) => entry.id);
+		// The result is now in the visible transcript and the completed model turn.
+		for (const requestId of acknowledgements) {
+			await active.execute({ type: "campaign.roll.acknowledge", campaignId: active.campaign!.id, requestId });
+			acknowledgements.delete(requestId);
+		}
+
+		const afterContext = await active.refreshContext("gm");
+		const all = (afterContext?.recentLedger ?? []).map((entry) => entry.id);
 		const problems = checkCitations(prose, {
 			thisTurn: all.filter((id) => !idsBefore.has(id)),
 			known: all,
 		});
 		if (problems.length > 0) showWarning(describeCitations(problems));
 	} catch (error) {
+		if (!turnCompleted) {
+			history = previousHistory;
+			showWarning("This model turn did not finish. Server commands that committed remain; the browser will not replay the prompt automatically.");
+		}
 		showError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
 	} finally {
 		waiting.remove();
@@ -717,19 +818,175 @@ toggleMapButton.addEventListener("click", () => {
 	mapPane.hidden = !mapPane.hidden;
 });
 
-$<HTMLButtonElement>("open-ledger").addEventListener("click", openLedger);
-$<HTMLButtonElement>("reveal-all").addEventListener("click", revealAll);
+$<HTMLButtonElement>("open-ledger").addEventListener("click", () => void openLedger());
+$<HTMLButtonElement>("ledger-close").addEventListener("click", () => ledgerDialog.close());
 
-/** Show or hide the GM pane, remembering the choice. */
-function setGmPane(open: boolean): void {
+toggleGmButton.addEventListener("click", () => {
+	if (gmInspectorOpen) {
+		void setGmPane(false);
+	} else {
+		gmWarning.showModal();
+	}
+});
+gmWarning.addEventListener("close", () => {
+	if (gmWarning.returnValue === "open") {
+		void setGmPane(true).catch((error) => {
+			void setGmPane(false);
+			showError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+		});
+	}
+});
+
+async function setGmPane(open: boolean): Promise<void> {
+	gmInspectorOpen = open;
 	transcript.classList.toggle("with-gm", open);
 	gmHeader.hidden = !open;
 	toggleGmButton.setAttribute("aria-pressed", String(open));
-	localStorage.setItem(GM_PANE_KEY, open ? "1" : "0");
+	const contextDetails = $<HTMLDetailsElement>("gm-context-details");
+	const contextText = $<HTMLPreElement>("gm-context");
+	if (!open) {
+		contextDetails.hidden = true;
+		contextText.textContent = "";
+		mapPane.hidden = true;
+		toggleMapButton.hidden = true;
+		return;
+	}
+	const context = await session?.refreshContext("gm");
+	contextDetails.hidden = false;
+	contextText.textContent = context ? JSON.stringify(context, null, 2) : "No campaign context.";
+	for (const trace of pendingGmTraces.splice(0)) logGmEvent(trace);
+	if (pendingThinking) {
+		const waiting = pendingThinking;
+		pendingThinking = "";
+		logThinking(waiting);
+	}
+	if (pendingMapSvg) renderMapPreview(pendingMapSvg);
+}
+async function refreshOfflineCatalog(): Promise<void> {
+	const operation = $<HTMLSelectElement>("offline-operation").value;
+	const list = $("offline-catalog");
+	list.replaceChildren();
+	if (operation !== "table.roll" && operation !== "deck.draw") return;
+	try {
+		const catalogs = await offlinePlayground.catalogs();
+		const ids = operation === "table.roll" ? catalogs.tables : catalogs.decks;
+		list.replaceChildren(
+			...ids.map((id) => {
+				const option = document.createElement("option");
+				option.value = id;
+				return option;
+			}),
+		);
+	} catch (error) {
+		$("offline-result").textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+	}
 }
 
-toggleGmButton.addEventListener("click", () => setGmPane(!transcript.classList.contains("with-gm")));
-$<HTMLButtonElement>("ledger-close").addEventListener("click", () => ledgerDialog.close());
+function toggleOffline(): void {
+	offlinePanel.hidden = !offlinePanel.hidden;
+	if (!offlinePanel.hidden) void refreshOfflineCatalog();
+}
+$<HTMLButtonElement>("toggle-offline").addEventListener("click", toggleOffline);
+$<HTMLButtonElement>("toggle-offline-setup").addEventListener("click", toggleOffline);
+
+offlineForm.addEventListener("submit", (event) => {
+	event.preventDefault();
+	const operation = $<HTMLSelectElement>("offline-operation").value;
+	const input = $<HTMLInputElement>("offline-input").value.trim();
+	let request: OfflineRequest;
+	switch (operation) {
+		case "dice.roll":
+		case "dice.odds":
+			request = { operation, expression: input };
+			break;
+		case "oracle.answer":
+			request = {
+				operation,
+				question: input,
+				likelihood: $<HTMLSelectElement>("offline-likelihood").value as Likelihood,
+			};
+			break;
+		case "table.roll":
+			request = { operation, tableId: input };
+			break;
+		case "deck.draw":
+			request = { operation, deckId: input };
+			break;
+		case "map.generate":
+			request = { operation };
+			break;
+		default:
+			return;
+	}
+	const output = $("offline-result");
+	const map = $("offline-map");
+	output.textContent = "Working offline…";
+	map.replaceChildren();
+	void offlinePlayground
+		.run(request)
+		.then((result) => {
+			if (result.type === "map") {
+				output.textContent = result.ascii;
+				const svg = safeSvg(result.svg);
+				if (svg) map.replaceChildren(svg);
+			} else if (result.type === "roll") {
+				output.textContent = result.lines.join("\n");
+			} else if (result.type === "deck-state") {
+				output.textContent = result.cards?.join("\n") ?? "No cards drawn.";
+			} else if (result.type === "text") {
+				output.textContent = result.text;
+			} else {
+				output.textContent = JSON.stringify(result, null, 2);
+			}
+		})
+		.catch((error) => {
+			output.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+		});
+});
+
+function displayRecoveredMessage(message: string): void {
+	history.push({ role: "user", content: message });
+	view.startTurn("Recovered a server-side roll action.");
+	view.add("turn roll", message);
+	view.end();
+}
+async function recoverRollAction(): Promise<string | undefined> {
+	const active = session;
+	const campaignId = active?.campaign?.id;
+	if (!active || !campaignId) return undefined;
+	const context = await active.refreshContext("gm");
+	const action = context?.rollAction;
+	if (!action || action.status === "acknowledged") return undefined;
+	if (action.status === "pending") {
+		$("roll-reason").textContent = action.dc === undefined ? action.reason : `${action.reason} (DC ${action.dc})`;
+		$("roll-expression").textContent = action.expression;
+		const { promise, resolve } = deferred<string>();
+		rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
+		rollDialog.showModal();
+		if ((await promise) !== "roll") {
+			await active.execute({ type: "campaign.roll.decline", campaignId, requestId: action.requestId });
+			return "I chose to do something else instead of making the pending roll.";
+		}
+	}
+	const result = await active.execute({ type: "campaign.roll.resolve", campaignId, requestId: action.requestId });
+	if (result.type !== "roll") throw new Error("Recovered roll returned an unexpected result");
+	acknowledgements.add(action.requestId);
+	return `I rolled ${action.expression} myself: ${result.lines.join("; ")}`;
+}
+
+async function startSelectedCampaign(): Promise<void> {
+	if (!session?.campaign) throw new Error("No server campaign was selected");
+	setupSection.hidden = true;
+	campaignPicker.hidden = true;
+	showGame();
+	const recovered = await recoverRollAction();
+	if (recovered) {
+		displayRecoveredMessage(recovered);
+		showWarning("The server roll was recovered. The previous model turn was not restored; continue with a new message.");
+	} else {
+		void send("Begin. Check the selected server campaign and greet me, then continue play.", { show: false });
+	}
+}
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
@@ -739,27 +996,16 @@ function showGame(): void {
 	updateChrome();
 	void refreshCard();
 	sayBox.focus();
-
-	if (view.isEmpty) {
-		// The GM opens, but it needs something to open in reply to: a turn with no
-		// messages at all is rejected by the API before it reaches a model, which is
-		// exactly what "messages must not be empty" was. Sent but not shown, so the
-		// transcript starts with the GM rather than with an instruction nobody typed.
-		void send("Begin. Check for saved campaigns first, then greet me and either resume one or run session zero.", { show: false });
-	}
 }
-
-// Default off. Seeing the oracle's answer before the fiction spoils the fiction, so
-// this has to be something the player switches on deliberately.
-setGmPane(localStorage.getItem(GM_PANE_KEY) === "1");
 
 settings = loadSettings();
 if (settings) {
 	keyInput.value = settings.apiKey;
 	baseInput.value = settings.baseUrl ?? "";
+	serverUrlInput.value = settings.endpoint ?? "";
 	refreshModels();
 	modelSelect.value = settings.model;
-	showGame();
+	setupSection.hidden = false;
 } else {
 	refreshModels();
 	setupSection.hidden = false;

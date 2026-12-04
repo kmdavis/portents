@@ -150,6 +150,24 @@ describe("settings persistence", () => {
 		saveSettings({ apiKey: "sk-abc", model: "m" }, storage);
 		assert.ok(!("baseUrl" in (loadSettings(storage) as object)), "an absent base URL should not be stored as a key");
 	});
+	it("persists an optional endpoint and omits it when absent", () => {
+		const storage = fakeStorage();
+		saveSettings({ apiKey: "sk-abc", model: "m", endpoint: "https://api.example/v1" }, storage);
+		assert.equal(loadSettings(storage)?.endpoint, "https://api.example/v1");
+
+		saveSettings({ apiKey: "sk-abc", model: "m" }, storage);
+		assert.ok(!("endpoint" in (loadSettings(storage) as object)));
+
+		saveSettings({ apiKey: "sk-abc", model: "m", endpoint: "https://api.example", bearerToken: "secret" } as never, storage);
+		const loaded = loadSettings(storage);
+		assert.ok(!("bearerToken" in (loaded as object)));
+		assert.ok(!storage.getItem("portents.demo.settings")?.includes("secret"));
+	});
+
+	it("loads old model settings without an endpoint", () => {
+		const storage = fakeStorage({ "portents.demo.settings": '{"apiKey":"sk-abc","model":"m","baseUrl":"https://x.example"}' });
+		assert.deepEqual(loadSettings(storage), { apiKey: "sk-abc", model: "m", baseUrl: "https://x.example" });
+	});
 
 	it("returns undefined rather than throwing on corrupt storage", () => {
 		// A half-written entry must show the form again, not a blank page.
@@ -182,6 +200,25 @@ describe("validation", () => {
 	it("requires https, except on localhost", () => {
 		assert.ok(settingsProblems({ apiKey: "sk-a", model: "m", baseUrl: "http://evil.example" }).some((p) => p.includes("https")));
 		assert.deepEqual(settingsProblems({ apiKey: "sk-a", model: "m", baseUrl: "http://localhost:8080/v1" }), []);
+	});
+	it("validates server endpoint URL security", () => {
+		const valid = (endpoint: string) => settingsProblems({ apiKey: "sk-a", model: "m", endpoint });
+		for (const endpoint of ["https://api.example/v1", "http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"]) {
+			assert.deepEqual(valid(endpoint), [], endpoint);
+		}
+		for (const endpoint of [
+			"api.example",
+			"ftp://api.example",
+			"http://evil.example",
+			"https://user:pass@api.example",
+			"https://api.example?token=secret",
+			"https://api.example/#fragment",
+		]) {
+			assert.ok(
+				valid(endpoint).some((problem) => problem.includes("Server endpoint")),
+				endpoint,
+			);
+		}
 	});
 
 	it("asks for a base URL when the key shape is unfamiliar", () => {
