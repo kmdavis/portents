@@ -10,12 +10,13 @@ import type { Command, CommandResult } from "@portents/web";
 import { portentsTools } from "./tools.ts";
 import type { CampaignCommandSession } from "./server-session.ts";
 
-function memorySession(seed?: string): CampaignCommandSession {
+function memorySession(seed?: string, onExecute?: () => void): CampaignCommandSession {
 	const local = new WebSession({ storage: new MemoryStorage(), ...(seed === undefined ? {} : { seed }) });
 	return {
 		registry: createRegistry(commonContent),
 		campaign: undefined,
 		execute(command: Command): Promise<CommandResult> {
+			onExecute?.();
 			return executeCommand(local, { version: PROTOCOL_VERSION, command });
 		},
 	};
@@ -53,6 +54,22 @@ describe("roll tool", () => {
 
 		assert.equal(result.split("\n").length, 2);
 		assert.equal(traces[0]?.detail, result);
+	});
+});
+describe("turn-scoped tool execution", () => {
+	it("does not execute a tool after its campaign turn is stale", async () => {
+		let commandCount = 0;
+		const tools = portentsTools(
+			memorySession(undefined, () => commandCount++),
+			() => {},
+			() => false,
+		);
+		const rollTool = tools.portents_roll as unknown as {
+			execute: (input: { readonly expression: string }) => Promise<unknown>;
+		};
+
+		await assert.rejects(rollTool.execute({ expression: "1d6" }), /campaign changed before this tool could run/i);
+		assert.equal(commandCount, 0);
 	});
 });
 

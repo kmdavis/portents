@@ -119,6 +119,24 @@ describe("empty turns", () => {
 	});
 });
 
+describe("clearing", () => {
+	it("clears old rows and starts later turns in a fresh row", () => {
+		const { transcript } = fresh();
+		transcript.startTurn("Old campaign");
+		transcript.stream("Old narration");
+
+		transcript.clear();
+		assert.equal(transcript.isEmpty, true);
+		assert.equal(transcript.rowCount, 0);
+
+		transcript.startTurn("New campaign");
+		transcript.stream("New narration");
+		transcript.end();
+		assert.deepEqual(transcript.order, ["turn player", "turn gm"]);
+		assert.equal(transcript.contentBlocks[0]?.textContent, "New campaign");
+	});
+});
+
 describe("change notification", () => {
 	it("fires on every mutation, so the caller can scroll", () => {
 		const root = document.createElement("div");

@@ -240,6 +240,7 @@ export async function runTurn(options: {
 	// fullStream rather than textStream, so reasoning parts are visible. Providers that
 	// emit none simply never produce those parts.
 	for await (const part of result.fullStream) {
+		if (part.type === "abort") continue;
 		if (part.type === "text-delta") options.handlers.onText(part.text);
 		else if (part.type === "reasoning-delta") options.handlers.onReasoning?.(part.text);
 	}

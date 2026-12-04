@@ -81,10 +81,14 @@ const num = (description: string) => ({ type: "number" as const, description });
  * string. Both matter: the model needs the result, the player needs to see that a real
  * die was rolled.
  */
-export function portentsTools(session: CampaignCommandSession, onTrace: (trace: ToolTrace) => void): Record<string, Tool> {
+export function portentsTools(
+	session: CampaignCommandSession,
+	onTrace: (trace: ToolTrace) => void,
+	isCurrent: () => boolean = () => true,
+): Record<string, Tool> {
 	const trace = (name: string, summary: string, secret = false, detail?: string) => onTrace({ name, summary, secret, ...(detail ? { detail } : {}) });
 
-	return {
+	const tools: Record<string, Tool> = {
 		portents_roll: tool({
 			description:
 				"Roll dice for anything the GM rolls: monster attacks, damage, NPC saves, hidden checks. " +
@@ -440,6 +444,20 @@ export function portentsTools(session: CampaignCommandSession, onTrace: (trace: 
 			},
 		}),
 	};
+	for (const definition of Object.values(tools)) {
+		const execute = definition.execute;
+		if (!execute) continue;
+		definition.execute = new Proxy(execute, {
+			apply(target, thisArg, argumentsList) {
+				if (!isCurrent()) return Promise.reject(new Error("The campaign changed before this tool could run."));
+				return Promise.resolve(Reflect.apply(target, thisArg, argumentsList)).then((result) => {
+					if (!isCurrent()) throw new Error("The campaign changed while this tool was running.");
+					return result;
+				});
+			},
+		});
+	}
+	return tools;
 }
 
 /** Tool names whose results the player may see. Everything else is GM-facing. */

@@ -21,6 +21,66 @@ class MemoryStore {
 }
 
 describe("server session command recovery", () => {
+	it("isolates pending creates by credential and replays the exact request after reconnect", async () => {
+		const requests: { body: string; authorization: string | null }[] = [];
+		const store = new MemoryStore();
+		let createRequests = 0;
+		const fetchFor =
+			(credential: string): typeof fetch =>
+			async (_input, init) => {
+				const body = String(init?.body ?? "");
+				requests.push({ body, authorization: new Headers(init?.headers).get("authorization") });
+				const request = JSON.parse(body) as { command: { type: string; audience?: string } };
+				if (request.command.type === "campaign.context") {
+					return new Response(
+						JSON.stringify({
+							version: PROTOCOL_VERSION,
+							result: {
+								type: "context",
+								audience: request.command.audience,
+								campaign: { name: "Test", system: "generic", systemLine: "generic" },
+								characters: [],
+								clocks: [],
+								recentLedger: [],
+								resources: [],
+							},
+						}),
+						{ status: 200, headers: { "content-type": "application/json" } },
+					);
+				}
+				assert.equal(request.command.type, "campaign.create");
+				createRequests += 1;
+				if (createRequests === 1) throw new TypeError("simulated lost response");
+				return new Response(
+					JSON.stringify({
+						version: PROTOCOL_VERSION,
+						result: { type: "campaigns", campaigns: [{ id: `${credential}-campaign`, name: "Test", system: "generic" }] },
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				);
+			};
+		const endpoint = "https://portents.example";
+		const credentialA = "owner-a-secret";
+		const credentialB = "owner-b-secret";
+		const sessionA = await ServerSession.connect(endpoint, credentialA, store, fetchFor(credentialA));
+		const create = { type: "campaign.create", name: "Lost campaign", system: "generic" } as const;
+		await assert.rejects(sessionA.execute(create), /simulated lost response/);
+		assert.equal(sessionA.hasPendingCommand, true);
+		assert.doesNotMatch(store.serialize(), /owner-[ab]-secret/);
+
+		const sessionB = await ServerSession.connect(endpoint, credentialB, store, fetchFor(credentialB));
+		assert.equal(sessionB.hasPendingCommand, false);
+		await sessionB.execute(create);
+		assert.equal(requests[1]?.authorization, `Bearer ${credentialB}`);
+		const sessionAReconnected = await ServerSession.connect(endpoint, credentialA, store, fetchFor(credentialA));
+		assert.equal(sessionAReconnected.hasPendingCommand, true);
+		await sessionAReconnected.retryPending();
+		assert.equal(requests[3]?.body, requests[0]?.body);
+		assert.equal(requests[3]?.authorization, `Bearer ${credentialA}`);
+		assert.equal(sessionAReconnected.hasPendingCommand, false);
+		assert.doesNotMatch(store.serialize(), /owner-[ab]-secret/);
+	});
+
 	it("replays the exact mutation after a lost response without persisting credentials", async () => {
 		const requests: { body: string; authorization: string | null }[] = [];
 		const store = new MemoryStore();
@@ -60,7 +120,7 @@ describe("server session command recovery", () => {
 			}
 			throw new Error(`Unexpected command ${request.command.type}`);
 		};
-		const session = new ServerSession("https://portents.example", credential, store, fetchImpl);
+		const session = await ServerSession.connect("https://portents.example", credential, store, fetchImpl);
 		await session.select("opaque-campaign-id");
 
 		const mutation = { type: "campaign.scene", campaignId: "opaque-campaign-id", summary: "At the bridge." } as const;

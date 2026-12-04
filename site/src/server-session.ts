@@ -96,16 +96,28 @@ export class ServerSession implements CampaignCommandSession {
 	private readonly pendingKey: string;
 	private readonly pendingStore: Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-	constructor(
+	static async connect(
 		endpoint: string,
 		credential: string,
 		pendingStore: Pick<Storage, "getItem" | "setItem" | "removeItem"> = sessionStorage,
 		fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+	): Promise<ServerSession> {
+		const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(credential));
+		const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+		return new ServerSession(endpoint, credential, fingerprint, pendingStore, fetchImpl);
+	}
+
+	private constructor(
+		endpoint: string,
+		credential: string,
+		credentialFingerprint: string,
+		pendingStore: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+		fetchImpl: typeof globalThis.fetch,
 	) {
 		this.pendingStore = pendingStore;
 		this.client = createHttpCommandClient({ endpoint, credential, fetch: fetchImpl });
 		const url = new URL(endpoint);
-		this.pendingKey = `${PENDING_KEY}:${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+		this.pendingKey = `${PENDING_KEY}:${url.origin}${url.pathname.replace(/\/+$/, "")}:${credentialFingerprint}`;
 	}
 
 	get hasPendingCommand(): boolean {
