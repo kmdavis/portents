@@ -65,6 +65,83 @@ it("starts on an OS-assigned ephemeral port when explicitly requested", async ()
 	}
 });
 
+it("allows only configured browser origins to preflight and call commands", async () => {
+	const dataDir = temp();
+	const install = await installLocalServer({ dataDir });
+	const server = await startServer({ dataDir, host: "127.0.0.1", port: 0, webOrigins: ["https://play.example"] });
+	const endpoint = `http://${server.host}:${server.port}/api/commands`;
+	try {
+		const preflight = await fetch(endpoint, {
+			method: "OPTIONS",
+			headers: {
+				origin: "https://play.example",
+				"access-control-request-method": "POST",
+				"access-control-request-headers": "authorization, content-type",
+			},
+		});
+		assert.equal(preflight.status, 204);
+		assert.equal(preflight.headers.get("access-control-allow-origin"), "https://play.example");
+		assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
+		assert.equal(preflight.headers.get("access-control-allow-headers"), "Authorization, Content-Type");
+
+		const denied = await fetch(endpoint, {
+			method: "OPTIONS",
+			headers: { origin: "https://evil.example", "access-control-request-method": "POST" },
+		});
+		assert.equal(denied.status, 403);
+		assert.equal(denied.headers.get("access-control-allow-origin"), null);
+
+		const missingCredential = await fetch(endpoint, {
+			method: "POST",
+			headers: { origin: "https://play.example", "content-type": "application/json" },
+			body: "{}",
+		});
+		assert.equal(missingCredential.status, 401);
+		assert.equal(missingCredential.headers.get("access-control-allow-origin"), "https://play.example");
+
+		const deniedOrigin = await fetch(endpoint, {
+			method: "POST",
+			headers: { origin: "https://evil.example", authorization: `Bearer ${install.credential}`, "content-type": "application/json" },
+			body: JSON.stringify({ version: PROTOCOL_VERSION, command: { type: "campaign.list" } }),
+		});
+		assert.equal(deniedOrigin.headers.get("access-control-allow-origin"), null);
+		const extraHeader = await fetch(endpoint, {
+			method: "OPTIONS",
+			headers: { origin: "https://play.example", "access-control-request-method": "POST", "access-control-request-headers": "x-custom" },
+		});
+		assert.equal(extraHeader.status, 403);
+	} finally {
+		await server.close();
+	}
+});
+
+it("rejects wildcard and malformed configured browser origins", async () => {
+	await assert.rejects(() => startServer({ dataDir: temp(), webOrigins: ["*"] }), /Invalid web origin/);
+	await assert.rejects(() => startServer({ dataDir: temp(), webOrigins: ["https://example.com/path"] }), /Invalid web origin/);
+});
+it("reads the browser-origin allowlist from the environment", async () => {
+	const previous = process.env.PORTENTS_WEB_ORIGINS;
+	const dataDir = temp();
+	await installLocalServer({ dataDir });
+	process.env.PORTENTS_WEB_ORIGINS = "https://env.example";
+	try {
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const response = await fetch(`http://${server.host}:${server.port}/api/commands`, {
+				method: "OPTIONS",
+				headers: { origin: "https://env.example", "access-control-request-method": "POST" },
+			});
+			assert.equal(response.status, 204);
+			assert.equal(response.headers.get("access-control-allow-origin"), "https://env.example");
+		} finally {
+			await server.close();
+		}
+	} finally {
+		if (previous === undefined) delete process.env.PORTENTS_WEB_ORIGINS;
+		else process.env.PORTENTS_WEB_ORIGINS = previous;
+	}
+});
+
 describe("server lifecycle", () => {
 	it("restores authentication, ownership, revision, receipts, and ledger; rotates credentials locally", async () => {
 		const sourceDir = temp();

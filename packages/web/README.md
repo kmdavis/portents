@@ -91,9 +91,10 @@ do not guarantee exactly-once delivery across an HTTP or transcript boundary.
 
 `campaign.context` rehydrates structured campaign state. Its `audience` is
 explicit: GM context includes private campaign material, while player context
-omits unclassified scene/clock/journal/ledger data, includes only sheets whose
-frontmatter has `audience: all`, resources whose audience includes `"all"`,
-and pending rolls explicitly requested with `audience: "player"`. The command
+omits unclassified scene/clock/journal/ledger data, includes characters whose
+frontmatter has `audience: all` with their markdown sheet bodies, resources
+whose audience includes `"all"`, and pending rolls explicitly requested with
+`audience: "player"`. The command
 protocol does not currently offer a sheet audience field on `sheet.create`;
 new sheets are unclassified and stay out of player context unless their
 frontmatter audience is explicitly set to `all`. The UI is not an authorization

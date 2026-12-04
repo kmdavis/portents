@@ -682,6 +682,29 @@ describe("shared gameplay commands", () => {
 		if (player.type === "context") assert.equal(player.rollAction, undefined);
 		if (gm.type === "context") assert.equal(gm.rollAction?.status, "acknowledged");
 	});
+	it("projects full sheets only for characters explicitly visible to players", async () => {
+		const session = new WebSession({ storage: new MemoryStorage(), seed: "player-sheet-projection" });
+		const campaign = await session.createCampaign("Player Sheets", "generic");
+		await campaign.createCharacter({
+			name: "Alda",
+			meta: { audience: ["all"] },
+			sections: [{ heading: "Equipment", body: "A silver key." }],
+		});
+		await campaign.createCharacter({
+			name: "Hidden",
+			meta: { audience: ["gm"] },
+			sections: [{ heading: "Secret", body: "A hidden oath." }],
+		});
+		const context = await executeCommand(session, request({ type: "campaign.context", campaignId: campaign.slug, audience: "player" }));
+		assert.equal(context.type, "context");
+		if (context.type !== "context") return;
+		assert.deepEqual(
+			context.characters.map(({ name }) => name),
+			["Alda"],
+		);
+		assert.match(context.characters[0]?.sheet ?? "", /A silver key/);
+		assert.doesNotMatch(JSON.stringify(context.characters), /hidden oath/i);
+	});
 	it("binds an id-less legacy pending roll only to its original details", async () => {
 		const storage = new MemoryStorage();
 		const session = new WebSession({ storage, seed: "legacy-roll" });
