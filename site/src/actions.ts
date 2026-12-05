@@ -7,11 +7,12 @@
  */
 
 import { guidanceTitle, WORLD_SECTIONS, type RememberResourceInput, type WorldSection } from "@portents/core";
-import { executeCommand, PROTOCOL_VERSION, ProtocolValidationError } from "@portents/web";
-import type { Command, CommandResult, WebSession } from "@portents/web";
+import { ProtocolValidationError } from "@portents/web";
+import type { Command, CommandResult } from "@portents/web";
+import type { CampaignCommandSession } from "./server-session.ts";
 
-async function dispatch(session: WebSession, command: Command): Promise<CommandResult> {
-	return executeCommand(session, { version: PROTOCOL_VERSION, command });
+async function dispatch(session: CampaignCommandSession, command: Command): Promise<CommandResult> {
+	return session.execute(command);
 }
 
 function commandText(result: CommandResult): string {
@@ -45,11 +46,11 @@ export interface CampaignParams {
 	segments?: number;
 }
 
-export async function campaignAction(session: WebSession, params: CampaignParams): Promise<string> {
+export async function campaignAction(session: CampaignCommandSession, params: CampaignParams): Promise<string> {
 	switch (params.action) {
 		case "list": {
 			const listed = await dispatch(session, { type: "campaign.list" });
-			const saved = listed.type === "campaigns" ? listed.campaigns.map((entry) => ({ slug: entry.id, name: entry.name, systemLine: entry.system })) : [];
+			const saved = listed.type === "campaigns" ? listed.campaigns.map((entry) => ({ id: entry.id, name: entry.name, systemLine: entry.system })) : [];
 			// Title first, then the exact system line to pass to "create". Offering only
 			// the alias made a model announce the game as "5e" and tell the player that
 			// was what this installation called it.
@@ -62,8 +63,8 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 				})
 				.sort();
 			const lines = saved.length
-				? ["Campaigns:", ...saved.map((entry) => `- \`${entry.slug}\` — ${entry.name} (${entry.systemLine ?? ""})`)]
-				: ["No campaigns saved in this browser yet."];
+				? ["Campaigns:", ...saved.map((entry) => `- \`${entry.id}\` — ${entry.name} (${entry.systemLine ?? ""})`)]
+				: ["No campaigns saved on this server."];
 			const settings = session.registry.settingIds().map((id) => session.registry.requireSetting(id));
 			return [
 				...lines,
@@ -92,25 +93,25 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 				...(params.setting === undefined ? {} : { settingId: params.setting }),
 			});
 			if (result.type !== "campaigns" || !session.campaign) throw new Error("Campaign creation returned no campaign");
-			return `Created **${session.campaign.name}** (\`${session.campaign.slug}\`), ${session.campaign.systemLine}. Build a character with portents_sheet before play starts.`;
+			return `Created **${session.campaign.name}** (\`${session.campaign.id}\`), ${session.campaign.systemLine}. Build a character with portents_sheet before play starts.`;
 		}
 		case "open":
 		case "load": {
-			await dispatch(session, { type: "campaign.open", campaignId: need(params.name, "Opening a campaign needs its slug") });
-			return commandText(await dispatch(session, { type: "campaign.brief", campaignId: need(session.campaign?.slug, "No campaign is open") }));
+			await dispatch(session, { type: "campaign.open", campaignId: need(params.name, "Opening a campaign needs its server campaign id") });
+			return commandText(await dispatch(session, { type: "campaign.brief", campaignId: need(session.campaign?.id, "No campaign is open") }));
 		}
 		case "brief":
-			return commandText(await dispatch(session, { type: "campaign.brief", campaignId: requireCampaign(session).slug }));
+			return commandText(await dispatch(session, { type: "campaign.brief", campaignId: requireCampaign(session).id }));
 		case "journal": {
 			const heading = need(params.heading, "A journal entry needs a heading");
-			await dispatch(session, { type: "campaign.journal", campaignId: requireCampaign(session).slug, heading, body: params.body ?? "" });
+			await dispatch(session, { type: "campaign.journal", campaignId: requireCampaign(session).id, heading, body: params.body ?? "" });
 			return `Journalled **${heading}**.`;
 		}
 		case "scene": {
 			const summary = need(params.summary, "A scene needs a summary");
 			await dispatch(session, {
 				type: "campaign.scene",
-				campaignId: requireCampaign(session).slug,
+				campaignId: requireCampaign(session).id,
 				summary,
 				...(params.location ? { location: params.location } : {}),
 				...(params.time ? { time: params.time } : {}),
@@ -119,7 +120,7 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 			return `Scene recorded: ${[summary, params.location].filter(Boolean).join(" · ")}`;
 		}
 		case "world": {
-			const campaignId = requireCampaign(session).slug;
+			const campaignId = requireCampaign(session).id;
 			const section = params.section;
 			if (section !== undefined && !WORLD_SECTIONS.includes(section as WorldSection)) {
 				throw new Error(`A world section must be one of: ${WORLD_SECTIONS.join(", ")}`);
@@ -141,22 +142,22 @@ export async function campaignAction(session: WebSession, params: CampaignParams
 		case "setting":
 			await dispatch(session, {
 				type: "campaign.setting",
-				campaignId: requireCampaign(session).slug,
+				campaignId: requireCampaign(session).id,
 				...(params.setting === undefined ? {} : { setting: params.setting }),
 			});
 			return params.setting ? `Setting recorded: ${params.setting}` : "Predefined setting cleared.";
 		case "system": {
 			await dispatch(session, {
 				type: "campaign.system",
-				campaignId: requireCampaign(session).slug,
+				campaignId: requireCampaign(session).id,
 				system: need(params.system, 'Recording the system needs a value, e.g. "5e (2024)"'),
 			});
-			return `System recorded: ${session.campaign!.systemLine}`;
+			return `System recorded: ${need(params.system, "Recording the system needs a value")}`;
 		}
 		case "clock": {
 			const result = await dispatch(session, {
 				type: "campaign.clock",
-				campaignId: requireCampaign(session).slug,
+				campaignId: requireCampaign(session).id,
 				name: need(params.clock_name, "A clock needs a name"),
 				filled: params.filled ?? 0,
 				...(params.segments === undefined ? {} : { segments: params.segments }),
@@ -182,9 +183,9 @@ export interface SheetParams {
 	abilities?: Record<string, string>;
 }
 
-export async function sheetAction(session: WebSession, params: SheetParams): Promise<string> {
+export async function sheetAction(session: CampaignCommandSession, params: SheetParams): Promise<string> {
 	const campaign = requireCampaign(session);
-	const campaignId = campaign.slug;
+	const campaignId = campaign.id;
 
 	switch (params.action) {
 		case "list":
@@ -249,13 +250,13 @@ export interface RecallParams {
 	readonly limit?: number;
 }
 
-export async function recallAction(session: WebSession, params: RecallParams): Promise<string> {
+export async function recallAction(session: CampaignCommandSession, params: RecallParams): Promise<string> {
 	const campaign = requireCampaign(session);
 	try {
 		return commandText(
 			await dispatch(session, {
 				type: "recall",
-				campaignId: campaign.slug,
+				campaignId: campaign.id,
 				...(params.id === undefined ? {} : { id: params.id }),
 				...(params.query === undefined ? {} : { query: params.query }),
 				...(params.kind === undefined ? {} : { kind: params.kind }),
@@ -278,13 +279,13 @@ export async function recallAction(session: WebSession, params: RecallParams): P
 
 export type RememberParams = RememberResourceInput;
 
-export async function rememberAction(session: WebSession, params: RememberParams): Promise<string> {
-	const result = await dispatch(session, { type: "remember", campaignId: requireCampaign(session).slug, resource: params });
+export async function rememberAction(session: CampaignCommandSession, params: RememberParams): Promise<string> {
+	const result = await dispatch(session, { type: "remember", campaignId: requireCampaign(session).id, resource: params });
 	if (result.type !== "remembered") throw new Error("Remember command returned an unexpected result");
 	return `Remembered **${result.name}** as \`${result.id}\` in \`${result.path}\`.`;
 }
 
-function requireCampaign(session: WebSession) {
+function requireCampaign(session: CampaignCommandSession) {
 	const campaign = session.campaign;
 	if (!campaign) {
 		throw new Error('No campaign is open. Use portents_campaign { action: "list" } to see saved games, then "open" or "create" one.');

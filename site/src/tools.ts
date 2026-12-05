@@ -10,8 +10,8 @@
  * pulling a validation library into a bundle that ships to a browser.
  */
 
-import { executeCommand, PROTOCOL_VERSION } from "@portents/web";
-import type { Command, CommandResult, WebSession } from "@portents/web";
+import type { Command, CommandResult } from "@portents/web";
+import type { CampaignCommandSession } from "./server-session.ts";
 import { jsonSchema, type Tool, tool } from "ai";
 
 import type { Likelihood, OracleKind } from "@portents/core";
@@ -26,8 +26,8 @@ import {
 	type SheetParams,
 } from "./actions.ts";
 
-async function dispatch(session: WebSession, command: Command): Promise<CommandResult> {
-	return executeCommand(session, { version: PROTOCOL_VERSION, command });
+async function dispatch(session: CampaignCommandSession, command: Command): Promise<CommandResult> {
+	return session.execute(command);
 }
 
 function commandText(result: CommandResult): string {
@@ -81,10 +81,14 @@ const num = (description: string) => ({ type: "number" as const, description });
  * string. Both matter: the model needs the result, the player needs to see that a real
  * die was rolled.
  */
-export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) => void): Record<string, Tool> {
+export function portentsTools(
+	session: CampaignCommandSession,
+	onTrace: (trace: ToolTrace) => void,
+	isCurrent: () => boolean = () => true,
+): Record<string, Tool> {
 	const trace = (name: string, summary: string, secret = false, detail?: string) => onTrace({ name, summary, secret, ...(detail ? { detail } : {}) });
 
-	return {
+	const tools: Record<string, Tool> = {
 		portents_roll: tool({
 			description:
 				"Roll dice for anything the GM rolls: monster attacks, damage, NPC saves, hidden checks. " +
@@ -105,7 +109,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					expression,
 					...(reason === undefined ? {} : { reason }),
 					...(dc === undefined ? {} : { dc }),
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					...(session.campaign ? { campaignId: session.campaign.id } : {}),
 				});
 				if (result.type !== "roll") throw new Error("Roll command returned an unexpected result");
 				trace("roll", `${expression} → ${result.totals.join(", ")}`, false, result.lines.join("\n"));
@@ -176,7 +180,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 						kind,
 						...(question === undefined ? {} : { question }),
 						...(likelihood === undefined ? {} : { likelihood }),
-						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+						...(session.campaign ? { campaignId: session.campaign.id } : {}),
 					}),
 				);
 				trace("oracle", `${kind}${question ? `: ${question}` : ""}`, true, answer);
@@ -203,7 +207,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					await dispatch(session, {
 						type: "table.roll",
 						tableId: table,
-						...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+						...(session.campaign ? { campaignId: session.campaign.id } : {}),
 					}),
 				);
 				trace("table", table, true, result);
@@ -230,7 +234,7 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 					type: "deck.draw",
 					deckId: deck,
 					count: count ?? 1,
-					...(session.campaign ? { campaignId: session.campaign.slug } : {}),
+					...(session.campaign ? { campaignId: session.campaign.id } : {}),
 				});
 				if (drawn.type !== "deck-state" || !drawn.cards) {
 					throw new Error("Deck draw returned an unexpected result");
@@ -264,8 +268,8 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 
 		portents_campaign: tool({
 			description:
-				"Create, open and update the campaign. Actions: list, create, open/load, brief, journal, scene, clock, world, setting, system. " +
-				"State persists in this browser. Write to the journal at the end of every scene; read or append legacy world.md with world.",
+				"Read or update the active campaign. Actions: list, brief, journal, scene, clock, world, setting, system. " +
+				"Create and switch campaigns through the browser campaign picker.",
 			inputSchema: jsonSchema<{
 				action: string;
 				name?: string;
@@ -289,10 +293,9 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				properties: {
 					action: {
 						type: "string",
-						enum: ["list", "create", "open", "load", "brief", "journal", "scene", "clock", "world", "setting", "system"],
+						enum: ["list", "brief", "journal", "scene", "clock", "world", "setting", "system"],
 						description: "What to do",
 					},
-					name: str("Campaign name (create) or slug (open)"),
 					system: str('System line, e.g. "5e (2024)"'),
 					premise: str("Campaign premise"),
 					tone: str("Desired tone"),
@@ -311,7 +314,12 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				},
 				required: ["action"],
 			}),
-			execute: async (params: CampaignParams) => campaignAction(session, params),
+			execute: async (params: CampaignParams) => {
+				if (params.action === "create" || params.action === "open" || params.action === "load") {
+					throw new Error("Campaign creation and selection must use the browser campaign picker.");
+				}
+				return campaignAction(session, params);
+			},
 		}),
 
 		portents_sheet: tool({
@@ -434,10 +442,26 @@ export function portentsTools(session: WebSession, onTrace: (trace: ToolTrace) =
 				properties: { id: str('Ledger id, e.g. "r-12"') },
 				required: ["id"],
 			}),
-			execute: async ({ id }) =>
-				session.campaign ? commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.slug, id })) : session.verify(id),
+			execute: async ({ id }) => {
+				if (!session.campaign) throw new Error("No server campaign is open");
+				return commandText(await dispatch(session, { type: "ledger.verify", campaignId: session.campaign.id, id }));
+			},
 		}),
 	};
+	for (const definition of Object.values(tools)) {
+		const execute = definition.execute;
+		if (!execute) continue;
+		definition.execute = new Proxy(execute, {
+			apply(target, thisArg, argumentsList) {
+				if (!isCurrent()) return Promise.reject(new Error("The campaign changed before this tool could run."));
+				return Promise.resolve(Reflect.apply(target, thisArg, argumentsList)).then((result) => {
+					if (!isCurrent()) throw new Error("The campaign changed while this tool was running.");
+					return result;
+				});
+			},
+		});
+	}
+	return tools;
 }
 
 /** Tool names whose results the player may see. Everything else is GM-facing. */

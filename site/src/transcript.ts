@@ -204,6 +204,15 @@ export class Transcript {
 		this.#onChange();
 	}
 
+	/** Remove campaign history and reset the active row before another campaign starts. */
+	clear(): void {
+		this.#root.replaceChildren();
+		this.#open = undefined;
+		this.#prose = "";
+		this.#row = undefined;
+		this.#onChange();
+	}
+
 	#place(block: HTMLElement): void {
 		this.#open = undefined;
 		this.#prose = "";

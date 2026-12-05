@@ -326,3 +326,13 @@ dialog menu { display: flex; gap: 0.6rem; justify-content: flex-end; padding: 0;
 }
 .caution p { margin: 0.2rem 0; }
 @media (prefers-color-scheme: dark) { .caution { border-left-color: #e0b341; } }
+
+#campaign-picker, #offline-playground { max-width: 48rem; margin: 1rem auto; padding: 1rem; }
+#campaign-picker h2, #offline-playground h2 { margin-top: 0; font-size: 1.1rem; }
+#campaign-picker form { margin-top: 1rem; border-top: 1px solid var(--rule); }
+#gm-context-details { margin: 0 0 0.75rem; border-bottom: 1px solid var(--rule); padding-bottom: 0.5rem; }
+#gm-context-details summary { cursor: pointer; color: var(--accent); }
+#gm-context { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.72rem; }
+#offline-playground form { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 1rem; }
+#offline-result { overflow: auto; white-space: pre-wrap; }
+#offline-map svg { display: block; width: 100%; height: auto; }

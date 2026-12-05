@@ -15,12 +15,25 @@
   <p class="lede">Play a solo tabletop RPG with a model of your choosing. Bring your own key.</p>
 
   <div class="notice">
-    <strong>Your key stays in this browser.</strong> It is saved in
-    <code>localStorage</code> and sent directly to the provider you point it at. This page
-    is static — there is no server here to send it to.
+    <strong>Your model key stays in this browser.</strong> It is saved locally and sent directly to the model provider.
+    Your Portents bearer is never stored; it grants owner access, so connect only to a server you trust.
+    Campaign state is stored on that authenticated server.
   </div>
 
   <form id="setup-form">
+    <label>
+      Portents server endpoint
+      <input type="url" id="server-url" autocomplete="url" spellcheck="false" required
+             placeholder="https://portents.example">
+      <small>For local development, use http://127.0.0.1:7331. Remote servers require HTTPS and exact-origin CORS configuration.</small>
+    </label>
+
+    <label>
+      Portents bearer credential
+      <input type="password" id="server-token" autocomplete="off" spellcheck="false" required>
+      <small>Owner access. Held only in memory for this page load; re-enter after reload.</small>
+    </label>
+
     <label>
       API key
       <input type="password" id="api-key" autocomplete="off" spellcheck="false"
@@ -41,17 +54,39 @@
     </label>
 
     <ul id="setup-problems" class="problems" hidden></ul>
-    <button type="submit" class="button">Start playing</button>
+    <button type="submit" class="button">Connect to server</button>
   </form>
+  <div id="campaign-picker" hidden>
+    <h2>Choose a server campaign</h2>
+    <p id="connection-status" class="card-sub"></p>
+    <button type="button" id="retry-pending" class="chip" hidden>Retry the exact pending command</button>
+    <label>
+      Saved campaigns
+      <select id="campaign-select"></select>
+    </label>
+    <div class="card-actions">
+      <button type="button" id="refresh-campaigns" class="chip">Refresh list</button>
+      <button type="button" id="open-campaign" class="button">Open campaign</button>
+    </div>
+    <form id="create-campaign-form">
+      <h3>Create a campaign</h3>
+      <label>Name <input id="new-campaign-name" required></label>
+      <label>System <input id="new-campaign-system" required placeholder="5e (2024)"></label>
+      <button type="submit" class="button">Create campaign</button>
+    </form>
+    <ul id="campaign-problems" class="problems" hidden></ul>
+  </div>
+  <button type="button" id="toggle-offline-setup" class="chip">Offline mechanics without connecting</button>
 </section>
 
 <!-- The game. -->
 <section id="game" hidden>
   <header class="bar">
-    <button id="toggle-gm" class="chip" aria-pressed="false">Behind the screen</button>
+    <button id="toggle-gm" class="chip" aria-pressed="false">Owner/GM inspector</button>
     <span id="campaign-label">No campaign</span>
     <span class="grow"></span>
-    <button id="reset" class="chip">Change key</button>
+    <button id="toggle-offline" class="chip">Offline mechanics</button>
+    <button id="reset" class="chip">Change server</button>
   </header>
 
   <div class="panes">
@@ -59,7 +94,11 @@
          before the fiction spoils the fiction. -->
 
     <div class="chat-pane">
-      <p id="gm-header" class="card-sub">Behind the screen: every tool call and the GM's thinking, level with the exchange it belonged to. Knowing which parts of the world the dice chose is knowledge you cannot un-learn.</p>
+      <p id="gm-header" class="card-sub">Owner/GM inspector: private server context, all tool results, and model reasoning. Spoilers appear only after the explicit warning.</p>
+      <details id="gm-context-details" hidden>
+        <summary>Server owner/GM context</summary>
+        <pre id="gm-context"></pre>
+      </details>
       <div id="transcript" role="log" aria-live="polite"></div>
     </div>
 
@@ -69,11 +108,14 @@
         <p id="card-system" class="card-sub"></p>
         <dl id="card-state"></dl>
         <p id="card-clocks" class="card-clocks" hidden></p>
+        <p id="player-journal" class="card-sub" hidden></p>
         <div class="card-actions">
           <button id="open-ledger" class="chip">Roll ledger</button>
           <button id="toggle-map" class="chip" hidden>Map</button>
         </div>
       </section>
+
+      <section id="player-resources" class="card" hidden></section>
 
       <!-- One block per character, main and sidekicks alike. -->
       <div id="party"></div>
@@ -83,8 +125,7 @@
     </aside>
   </div>
 
-  <!-- A game-level control, not a chat-column control. It spans beneath the private
-       pane, public transcript, and sidebar whether Behind the screen is open or not. -->
+  <!-- A game-level control below the player transcript and sidebar. -->
   <form id="say-form">
     <div class="composer-fields">
       <textarea id="say" rows="2" placeholder="What do you do?" autocomplete="off"></textarea>
@@ -92,16 +133,52 @@
     </div>
   </form>
 </section>
+<section id="offline-playground" class="card" hidden>
+  <h2>Offline mechanics playground</h2>
+  <p class="card-sub">No model, server, campaign, or saved draw pile. Results are not recorded; each deck draw starts fresh.</p>
+  <form id="offline-form">
+    <label>Operation
+      <select id="offline-operation">
+        <option value="dice.roll">Dice roll</option>
+        <option value="dice.odds">Dice odds</option>
+        <option value="oracle.answer">Oracle</option>
+        <option value="table.roll">Random table</option>
+        <option value="deck.draw">Fresh deck draw</option>
+        <option value="map.generate">Generate map</option>
+      </select>
+    </label>
+    <label>Expression / question / catalog id
+      <input id="offline-input" list="offline-catalog" placeholder="2d20kh1+5">
+      <datalist id="offline-catalog"></datalist>
+    </label>
+    <label>Likelihood <select id="offline-likelihood">
+      <option>even</option><option>likely</option><option>very likely</option><option>unlikely</option><option>very unlikely</option><option>certain</option><option>impossible</option>
+    </select></label>
+    <button type="submit" class="button">Run unrecorded</button>
+  </form>
+  <pre id="offline-result"></pre>
+  <div id="offline-map"></div>
+</section>
 
-<!-- Player rolls. A dialog, because the point is that the human rolls their own dice. -->
+<!-- Only player-projected ledger entries are shown here. -->
 <dialog id="ledger-dialog">
-  <h2>Roll ledger</h2>
-  <p class="card-sub">Every roll, card and oracle answer, in order. This is the audit trail — the GM cannot write to it except by rolling.</p>
+  <h2>Roll history</h2>
+  <p class="card-sub">Only entries included in the server's player-safe projection appear here.</p>
   <div id="ledger-body"></div>
   <menu>
-    <button id="reveal-all" class="chip">Reveal everything</button>
     <button id="ledger-close" class="button secondary">Close</button>
   </menu>
+</dialog>
+
+<dialog id="gm-warning">
+  <form method="dialog">
+    <h2>Owner/GM spoilers</h2>
+    <p>This inspector can reveal private scene details, hidden rolls, and GM reasoning. These details cannot be un-seen. Open it only if you accept the spoilers.</p>
+    <menu>
+      <button value="cancel" class="button secondary">Cancel</button>
+      <button value="open" class="button">Open inspector</button>
+    </menu>
+  </form>
 </dialog>
 
 <dialog id="roll-dialog">
