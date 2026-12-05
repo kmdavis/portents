@@ -268,8 +268,8 @@ export function portentsTools(
 
 		portents_campaign: tool({
 			description:
-				"Create, open and update the campaign. Actions: list, create, open/load, brief, journal, scene, clock, world, setting, system. " +
-				"State persists in this browser. Write to the journal at the end of every scene; read or append legacy world.md with world.",
+				"Read or update the active campaign. Actions: list, brief, journal, scene, clock, world, setting, system. " +
+				"Create and switch campaigns through the browser campaign picker.",
 			inputSchema: jsonSchema<{
 				action: string;
 				name?: string;
@@ -293,10 +293,9 @@ export function portentsTools(
 				properties: {
 					action: {
 						type: "string",
-						enum: ["list", "create", "open", "load", "brief", "journal", "scene", "clock", "world", "setting", "system"],
+						enum: ["list", "brief", "journal", "scene", "clock", "world", "setting", "system"],
 						description: "What to do",
 					},
-					name: str("Campaign name (create) or slug (open)"),
 					system: str('System line, e.g. "5e (2024)"'),
 					premise: str("Campaign premise"),
 					tone: str("Desired tone"),
@@ -315,7 +314,12 @@ export function portentsTools(
 				},
 				required: ["action"],
 			}),
-			execute: async (params: CampaignParams) => campaignAction(session, params),
+			execute: async (params: CampaignParams) => {
+				if (params.action === "create" || params.action === "open" || params.action === "load") {
+					throw new Error("Campaign creation and selection must use the browser campaign picker.");
+				}
+				return campaignAction(session, params);
+			},
 		}),
 
 		portents_sheet: tool({

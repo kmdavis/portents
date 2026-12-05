@@ -74,10 +74,22 @@ describe("turn-scoped tool execution", () => {
 });
 
 describe("tool action parity", () => {
-	it("exposes every campaign action the shared guidance names", () => {
+	it("keeps campaign selection in the browser picker", async () => {
 		const actions = actionValues("portents_campaign");
-		for (const action of ["load", "world", "setting", "system"]) assert.ok(actions.includes(action), action);
-		assert.ok(actions.includes("open"), "the site's existing name disappeared during the alias transition");
+		assert.deepEqual(actions, ["list", "brief", "journal", "scene", "clock", "world", "setting", "system"]);
+
+		let commandCount = 0;
+		const tools = portentsTools(
+			memorySession(undefined, () => commandCount++),
+			() => {},
+		);
+		const campaignTool = tools.portents_campaign as unknown as {
+			execute: (input: { readonly action: string; readonly name?: string }) => Promise<unknown>;
+		};
+		for (const action of ["create", "open", "load"]) {
+			await assert.rejects(campaignTool.execute({ action, name: "opaque-campaign-id" }), /browser campaign picker/i);
+		}
+		assert.equal(commandCount, 0);
 	});
 
 	it("registers the two resource tools", () => {
