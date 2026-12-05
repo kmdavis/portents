@@ -15,7 +15,7 @@ import { marked } from "marked";
 import type { ModelMessage } from "ai";
 
 import { buildModel, reasoningOptions, runTurn, stateDigest, systemPrompt } from "./agent.ts";
-import { isCurrentCampaignScope } from "./campaign-scope.ts";
+import { CampaignSelectionLock, isCurrentCampaignScope } from "./campaign-scope.ts";
 import { checkCitations, COMMAND_HELP, describeCitations, parseCommand } from "./commands.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { ALWAYS_SHOWN, isHurt, PARTY_STAT_KEYS, statusOf } from "./party.ts";
@@ -95,7 +95,7 @@ const acknowledgements = new Set<string>();
 let playerContext: CampaignContext | undefined;
 let pendingMapSvg: string | undefined;
 let campaignGeneration = 0;
-let campaignPickerBusy = false;
+const campaignPickerLock = new CampaignSelectionLock();
 
 function isCurrentSession(active: ServerSession | undefined, generation: number): boolean {
 	return active !== undefined && session === active && campaignGeneration === generation;
@@ -106,19 +106,24 @@ function isCurrentCampaign(active: ServerSession | undefined, generation: number
 }
 
 function setCampaignPickerBusy(pending: boolean): void {
-	campaignPickerBusy = pending;
-	$<HTMLButtonElement>("refresh-campaigns").disabled = pending;
-	$<HTMLButtonElement>("retry-pending").disabled = pending;
-	campaignSelect.disabled = pending;
-	$<HTMLButtonElement>("open-campaign").disabled = pending || campaignSelect.options.length === 0;
+	if (pending) {
+		if (!campaignPickerLock.acquire()) return;
+	} else {
+		campaignPickerLock.release();
+	}
+	const locked = campaignPickerLock.locked;
+	$<HTMLButtonElement>("refresh-campaigns").disabled = locked;
+	$<HTMLButtonElement>("retry-pending").disabled = locked;
+	campaignSelect.disabled = locked;
+	$<HTMLButtonElement>("open-campaign").disabled = locked || campaignSelect.options.length === 0;
 	for (const control of createCampaignForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) {
-		control.disabled = pending;
+		control.disabled = locked;
 	}
 	updatePendingRetryButton();
 }
 
 function beginCampaignTransition(active: ServerSession): number | undefined {
-	if (session !== active || !campaignPickerBusy) return undefined;
+	if (session !== active || !campaignPickerLock.locked) return undefined;
 	campaignGeneration += 1;
 	clearCampaignView();
 	return campaignGeneration;
@@ -194,7 +199,7 @@ keyInput.addEventListener("input", refreshModels);
 baseInput.addEventListener("input", refreshModels);
 
 async function refreshCampaigns(active = session, generation = campaignGeneration, lockHeld = false): Promise<void> {
-	if (!active || !isCurrentSession(active, generation) || campaignPickerBusy !== lockHeld) return;
+	if (!active || !isCurrentSession(active, generation) || campaignPickerLock.locked !== lockHeld) return;
 	if (!lockHeld) setCampaignPickerBusy(true);
 	campaignSelect.replaceChildren();
 	$<HTMLButtonElement>("open-campaign").disabled = true;
@@ -229,7 +234,7 @@ function updatePendingRetryButton(): void {
 	} catch {
 		button.hidden = true;
 	}
-	button.disabled = campaignPickerBusy;
+	button.disabled = campaignPickerLock.locked;
 }
 
 form.addEventListener("submit", (event) => {
@@ -290,7 +295,7 @@ $<HTMLButtonElement>("retry-pending").addEventListener("click", () => void retry
 $<HTMLButtonElement>("open-campaign").addEventListener("click", () => {
 	const id = campaignSelect.value;
 	const active = session;
-	if (!active || !id || campaignPickerBusy) return;
+	if (!active || !id || campaignPickerLock.locked) return;
 	setCampaignPickerBusy(true);
 	const generation = beginCampaignTransition(active);
 	if (generation === undefined) {
@@ -317,7 +322,7 @@ $<HTMLButtonElement>("open-campaign").addEventListener("click", () => {
 createCampaignForm.addEventListener("submit", (event) => {
 	event.preventDefault();
 	const active = session;
-	if (!active || campaignPickerBusy) return;
+	if (!active || campaignPickerLock.locked) return;
 	const name = $<HTMLInputElement>("new-campaign-name").value.trim();
 	const system = $<HTMLInputElement>("new-campaign-system").value.trim();
 	setCampaignPickerBusy(true);
@@ -527,7 +532,7 @@ function showError(message: string): void {
 async function retryPendingCommand(): Promise<void> {
 	const active = session;
 	let generation = campaignGeneration;
-	if (!active || campaignPickerBusy) return;
+	if (!active || campaignPickerLock.locked) return;
 	const previousCampaignId = active.campaign?.id;
 	setCampaignPickerBusy(true);
 	try {
