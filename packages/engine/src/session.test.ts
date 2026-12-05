@@ -1,15 +1,7 @@
 /**
- * Tests for the browser session, and for `BrowserStorage` itself.
- *
- * The library's README admitted a gap: `BrowserStorage` had no automated
- * coverage, because Node has no IndexedDB. It typechecked and it bundled, and
- * nothing proved it worked. `fake-indexeddb` supplies a real implementation of
- * the spec, so the published storage conformance suite runs against it here --
- * the same 22 cases every other adapter passes.
- *
- * That is why this file lives in the web package rather than in core: core must
- * not carry a test-only dependency on an IndexedDB polyfill, and the browser
- * adapter has no other consumer to be tested through.
+ * Engine session behavior and BrowserStorage adapter conformance tests.
+ * fake-indexeddb supplies a real IndexedDB implementation in Node so the
+ * published core storage conformance cases can exercise the browser adapter.
  */
 
 import "fake-indexeddb/auto";
@@ -19,7 +11,8 @@ import { before, describe, it } from "node:test";
 import { BrowserStorage } from "@portents/core/browser";
 import { storageConformanceCases } from "@portents/core/testing";
 import { createRegistry, type ContentPack, type Storage } from "@portents/core";
-import { WebSession } from "./session.ts";
+import { MemoryStorage } from "@portents/core/memory";
+import { GameSession } from "./session.ts";
 
 let counter = 0;
 /** A fresh database per case, so cases cannot interfere. */
@@ -61,25 +54,25 @@ describe("content injection", () => {
 	};
 
 	it("appends extra packs after the batteries-included content", () => {
-		const session = new WebSession({ storage: freshStorage(), extraPacks: [settingPack] });
+		const session = new GameSession({ storage: freshStorage(), extraPacks: [settingPack] });
 		assert.equal(session.registry.requireSetting("portents/test-setting").name, "Test Setting");
 		assert.ok(session.registry.deckIds().length > 0, "the default content disappeared");
 	});
 
 	it("accepts an exact prebuilt registry", () => {
 		const registry = createRegistry([settingPack]);
-		const session = new WebSession({ storage: freshStorage(), registry });
+		const session = new GameSession({ storage: freshStorage(), registry });
 		assert.equal(session.registry, registry);
 		assert.deepEqual(session.registry.deckIds(), [], "an exact registry was silently given defaults");
 	});
 
 	it("rejects two conflicting configuration sources", () => {
-		assert.throws(() => new WebSession({ storage: freshStorage(), registry: createRegistry([]), extraPacks: [settingPack] }), /either registry or extraPacks/);
+		assert.throws(() => new GameSession({ storage: freshStorage(), registry: createRegistry([]), extraPacks: [settingPack] }), /either registry or extraPacks/);
 	});
 });
 
 describe("the session without a campaign", () => {
-	const session = new WebSession({ storage: freshStorage(), seed: "web" });
+	const session = new GameSession({ storage: freshStorage(), seed: "web" });
 
 	it("rolls dice with no campaign and no ledger id", async () => {
 		// Someone who just wants a number should not have to create a campaign.
@@ -126,10 +119,10 @@ describe("the session without a campaign", () => {
 });
 
 describe("the session with a campaign", () => {
-	let session: WebSession;
+	let session: GameSession;
 
 	before(async () => {
-		session = new WebSession({ storage: freshStorage(), seed: "web2" });
+		session = new GameSession({ storage: freshStorage(), seed: "web2" });
 		await session.createCampaign("Browser Test", "5e (2024)");
 	});
 
@@ -163,7 +156,7 @@ describe("the session with a campaign", () => {
 	});
 
 	it("persists campaign premise, tone and safety supplied by a harness", async () => {
-		const isolated = new WebSession({ storage: freshStorage() });
+		const isolated = new GameSession({ storage: freshStorage() });
 		const campaign = await isolated.createCampaign("Agreements", "generic", {
 			premise: "A missing bell.",
 			tone: "Gothic mystery.",
@@ -230,7 +223,7 @@ describe("storage is the caller's choice", () => {
 
 	it("runs a whole campaign through an adapter that is not IndexedDB", async () => {
 		// The requirement: nothing in this package may assume IndexedDB.
-		const session = new WebSession({ storage: new FakeKeyValueService(), seed: "kv" });
+		const session = new GameSession({ storage: new FakeKeyValueService(), seed: "kv" });
 		const campaign = await session.createCampaign("Hosted Test", "pf2e");
 		const rolled = await session.roll("1d20");
 
@@ -243,39 +236,46 @@ describe("storage is the caller's choice", () => {
 	it("gives identical results across adapters for the same seed", async () => {
 		// If a result depended on the adapter, something is reaching past the port.
 		const run = async (storage: Storage) => {
-			const session = new WebSession({ storage, seed: "same" });
+			const session = new GameSession({ storage, seed: "same" });
 			await session.createCampaign("Parity", "generic");
 			return (await session.roll("4#1d20")).totals;
 		};
 		assert.deepEqual(await run(new FakeKeyValueService()), await run(freshStorage()));
 	});
 
-	it("defaults to IndexedDB with no arguments at all", async () => {
-		// The common case, and the reason the package exists. fake-indexeddb has
-		// installed the globals, so this is the real default path.
-		const session = new WebSession();
-		const campaign = await session.createCampaign("Default Storage", "generic");
-		assert.equal(campaign.slug, "default-storage");
-		assert.ok((await session.listCampaigns()).some((entry) => entry.slug === "default-storage"));
+	it("rejects missing explicit storage before accessing an adapter", () => {
+		assert.throws(
+			// @ts-expect-error the runtime contract also rejects untyped callers
+			() => new GameSession(),
+			{ name: "TypeError", message: "GameSession requires an explicit Storage adapter" },
+		);
+		assert.throws(
+			// @ts-expect-error the runtime contract also rejects untyped callers
+			() => new GameSession({}),
+			{ name: "TypeError", message: "GameSession requires an explicit Storage adapter" },
+		);
 	});
 
-	it("takes a database name for the default adapter", async () => {
-		const a = new WebSession({ database: `named-a-${counter++}` });
-		const b = new WebSession({ database: `named-b-${counter++}` });
+	it("uses separately injected BrowserStorage databases", async () => {
+		const a = new GameSession({ storage: new BrowserStorage({ database: `named-a-${counter++}` }) });
+		const b = new GameSession({ storage: new BrowserStorage({ database: `named-b-${counter++}` }) });
 		await a.createCampaign("Only In A", "generic");
 		assert.deepEqual(await b.listCampaigns(), [], "two databases shared state");
 	});
+	it("persists a campaign across explicitly injected BrowserStorage handles", async () => {
+		const database = `session-persist-${counter++}`;
+		const first = new GameSession({ storage: new BrowserStorage({ database }) });
+		await first.createCampaign("Persistent Session", "generic");
+		const second = new GameSession({ storage: new BrowserStorage({ database }) });
+		assert.ok((await second.listCampaigns()).some((campaign) => campaign.slug === "persistent-session"));
+	});
 
-	it("works with no IndexedDB at all when storage is supplied", async () => {
-		// Named for what it checks. It does not prove the default is constructed
-		// lazily -- BrowserStorage's constructor is inert, so that is unobservable --
-		// it proves a supplied adapter is genuinely used and nothing reaches for a
-		// browser global on the way.
+	it("works with no IndexedDB when MemoryStorage is supplied", async () => {
 		const original = globalThis.indexedDB;
 		// @ts-expect-error removing a global for the duration of this assertion
 		delete globalThis.indexedDB;
 		try {
-			const session = new WebSession({ storage: new FakeKeyValueService(), seed: "no-idb" });
+			const session = new GameSession({ storage: new MemoryStorage(), seed: "no-idb" });
 			const campaign = await session.createCampaign("No IndexedDB", "generic");
 			assert.equal(campaign.slug, "no-indexeddb");
 		} finally {
@@ -289,8 +289,8 @@ describe("oracle likelihood", () => {
 		// Regression: the parameter was accepted and silently ignored, so every question
 		// got even odds however the GM framed it. An oracle that ignores likelihood is
 		// worse than no oracle, because the GM believes they set it.
-		const certain = new WebSession({ storage: freshStorage(), seed: "s" });
-		const impossible = new WebSession({ storage: freshStorage(), seed: "s" });
+		const certain = new GameSession({ storage: freshStorage(), seed: "s" });
+		const impossible = new GameSession({ storage: freshStorage(), seed: "s" });
 
 		const yes = await certain.oracle("yes_no", "is the gate guarded?", "certain");
 		const no = await impossible.oracle("yes_no", "is the gate guarded?", "impossible");
@@ -301,13 +301,13 @@ describe("oracle likelihood", () => {
 	});
 
 	it("defaults to even when none is given", async () => {
-		const session = new WebSession({ storage: freshStorage(), seed: "s" });
+		const session = new GameSession({ storage: freshStorage(), seed: "s" });
 		assert.ok((await session.oracle("yes_no", "q")).length > 0);
 	});
 });
 
 describe("maps", () => {
-	const session = new WebSession({ storage: freshStorage() });
+	const session = new GameSession({ storage: freshStorage() });
 
 	it("renders the same dungeon as text and as vector", () => {
 		const map = session.map({ rooms: 4, seed: "fixed" });

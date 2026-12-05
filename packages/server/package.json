@@ -42,7 +42,8 @@
     "@portents/core": "workspace:*",
     "@portents/guidance": "workspace:*",
     "@portents/identity": "workspace:*",
-    "@portents/web": "workspace:*",
+    "@portents/client": "workspace:*",
+    "@portents/engine": "workspace:*",
     "better-sqlite3": "^12.2.0",
     "hono": "^4.7.0"
   },

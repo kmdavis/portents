@@ -1,20 +1,8 @@
 /**
- * A session facade over the engine, with no DOM in it.
+ * A local game session over caller-supplied storage, with no DOM in it.
  *
- * This is what a UI sits on, and deliberately not a UI itself. Everything here
- * returns values, so it can be driven by a browser, a hosted page, a worker, or
- * a test, and the tests assert on results rather than on pixels.
- *
- * **Storage defaults to IndexedDB and can be replaced.** This package is for
- * browsers, and IndexedDB is what a browser has, so requiring it explicitly was
- * friction for the common case. Pass `storage` to override -- a hosted UI backed
- * by a key-value service supplies an adapter for that and the session cannot tell
- * the difference. The only requirement is the `Storage` contract, which the
- * published conformance suite lets any adapter prove it satisfies.
- *
- * It also gives the IndexedDB adapter a consumer to be tested through, closing a
- * gap the library's README admitted: Node has no IndexedDB, so `BrowserStorage`
- * typechecked and bundled with nothing proving it worked.
+ * The session is a browser-safe execution facade; hosts choose and provide a
+ * Storage adapter explicitly.
  */
 
 import {
@@ -52,22 +40,13 @@ import {
 	type Likelihood,
 	type Table,
 } from "@portents/core";
-import { BrowserStorage } from "@portents/core/browser";
 import { commonContent, dungeonTiles } from "@portents/content";
 import { GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
-import type { LedgerReference } from "./protocol.ts";
+import type { LedgerReference } from "@portents/client/protocol";
 
 export interface SessionOptions {
-	/**
-	 * Where state goes. Any adapter satisfying the `Storage` contract.
-	 *
-	 * Defaults to IndexedDB via {@link BrowserStorage}, which is the right answer
-	 * in a browser and the reason this package exists. Override it for anywhere
-	 * else: a hosted page backed by a key-value service, a worker, a test.
-	 */
-	readonly storage?: Storage;
-	/** IndexedDB database name for the default adapter. Ignored if `storage` is given. */
-	readonly database?: string;
+	/** Caller-supplied adapter satisfying the Storage contract. */
+	readonly storage: Storage;
 	/** Fixed seed for reproducible output. Omit for real randomness. */
 	readonly seed?: string;
 	/** Explicit source of entropy. Mutually exclusive with `seed`. */
@@ -110,26 +89,24 @@ export interface MapOutcome {
  * just wants to roll dice should not have to create a campaign first, and someone
  * running a game should get their state persisted.
  */
-export class WebSession {
+export class GameSession {
 	readonly registry: ContentRegistry;
 	readonly #deps: CampaignDeps;
 	#campaign: Campaign | undefined;
 
-	constructor(options: SessionOptions = {}) {
+	constructor(options: SessionOptions) {
+		if (!options || !options.storage) {
+			throw new TypeError("GameSession requires an explicit Storage adapter");
+		}
 		if (options.seed !== undefined && options.random !== undefined) {
-			throw new Error("WebSession accepts either seed or random, not both");
+			throw new Error("GameSession accepts either seed or random, not both");
 		}
 		if (options.registry && options.extraPacks) {
-			throw new Error("WebSession accepts either registry or extraPacks, not both");
+			throw new Error("GameSession accepts either registry or extraPacks, not both");
 		}
 		this.registry = options.registry ?? createRegistry([...commonContent, ...(options.extraPacks ?? [])]);
 		this.#deps = {
-			// `??` avoids building an adapter nobody will use. It is not what makes
-			// this work off a browser: BrowserStorage's constructor is inert and only
-			// throws when read from, so eager construction would be harmless too. An
-			// earlier comment here claimed the laziness was load-bearing, and a
-			// mutation test showed it was not.
-			storage: options.storage ?? new BrowserStorage({ database: options.database ?? "portents" }),
+			storage: options.storage,
 			clock: systemClock,
 			random: options.random ?? (options.seed === undefined ? undefined : seededRandomSource(options.seed)),
 			registry: this.registry,

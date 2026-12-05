@@ -40,6 +40,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@portents/client':
+        specifier: workspace:*
+        version: link:../client
       '@portents/content':
         specifier: workspace:*
         version: link:../content
@@ -49,13 +52,16 @@ importers:
       '@portents/server':
         specifier: workspace:*
         version: link:../server
-      '@portents/web':
-        specifier: workspace:*
-        version: link:../web
     optionalDependencies:
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
+
+  packages/client:
+    devDependencies:
+      '@portents/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/content:
     dependencies:
@@ -112,21 +118,39 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/engine:
+    devDependencies:
+      '@portents/client':
+        specifier: workspace:*
+        version: link:../client
+      '@portents/content':
+        specifier: workspace:*
+        version: link:../content
+      '@portents/core':
+        specifier: workspace:*
+        version: link:../core
+      '@portents/guidance':
+        specifier: workspace:*
+        version: link:../guidance
+      fake-indexeddb:
+        specifier: ^6.2.8
+        version: 6.2.8
+
   packages/guidance: {}
 
   packages/identity: {}
 
   packages/pi:
     dependencies:
+      '@portents/client':
+        specifier: workspace:*
+        version: link:../client
       '@portents/guidance':
         specifier: workspace:*
         version: link:../guidance
       '@portents/server':
         specifier: workspace:*
         version: link:../server
-      '@portents/web':
-        specifier: workspace:*
-        version: link:../web
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: ^1.7.0
@@ -158,21 +182,24 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@portents/client':
+        specifier: workspace:*
+        version: link:../client
       '@portents/content':
         specifier: workspace:*
         version: link:../content
       '@portents/core':
         specifier: workspace:*
         version: link:../core
+      '@portents/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@portents/guidance':
         specifier: workspace:*
         version: link:../guidance
       '@portents/identity':
         specifier: workspace:*
         version: link:../identity
-      '@portents/web':
-        specifier: workspace:*
-        version: link:../web
       better-sqlite3:
         specifier: ^12.2.0
         version: 12.11.1
@@ -190,21 +217,6 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/web:
-    devDependencies:
-      '@portents/content':
-        specifier: workspace:*
-        version: link:../content
-      '@portents/core':
-        specifier: workspace:*
-        version: link:../core
-      '@portents/guidance':
-        specifier: workspace:*
-        version: link:../guidance
-      fake-indexeddb:
-        specifier: ^6.2.8
-        version: 6.2.8
-
   site:
     dependencies:
       '@ai-sdk/anthropic':
@@ -213,18 +225,21 @@ importers:
       '@ai-sdk/openai':
         specifier: ^4.0.45
         version: 4.0.45(zod@4.6.7)
+      '@portents/client':
+        specifier: workspace:*
+        version: link:../packages/client
       '@portents/content':
         specifier: workspace:*
         version: link:../packages/content
       '@portents/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@portents/engine':
+        specifier: workspace:*
+        version: link:../packages/engine
       '@portents/guidance':
         specifier: workspace:*
         version: link:../packages/guidance
-      '@portents/web':
-        specifier: workspace:*
-        version: link:../packages/web
       ai:
         specifier: ^7.0.74
         version: 7.0.74(zod@4.6.7)

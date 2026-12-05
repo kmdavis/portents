@@ -11,10 +11,14 @@ A small original setting for Portents. It exists to prove that a package can pro
 It is intentionally small enough to audit in one sitting. All prose and metadata are original and dedicated to the public domain under CC0-1.0.
 
 ```ts
-import { WebSession } from "@portents/web";
+import { MemoryStorage } from "@portents/core/memory";
+import { GameSession } from "@portents/engine";
 import { greywaterSetting } from "@portents/setting-greywater";
 
-const session = new WebSession({ extraPacks: [greywaterSetting] });
+const session = new GameSession({
+  storage: new MemoryStorage(),
+  extraPacks: [greywaterSetting],
+});
 await session.createCampaign("The River's Due", "generic", {
   settingId: "portents/greywater",
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Public packages only; the root workspace and private packages/pi are not packed.
-const packageDirectories = ["packages/cli", "packages/core", "packages/identity", "packages/room", "packages/server", "packages/web"];
+const packageDirectories = ["packages/cli", "packages/client", "packages/core", "packages/engine", "packages/identity", "packages/room", "packages/server"];
 const artifacts = ["LICENSE", "NOTICE"];
 const mode = process.argv[2];
 if (mode !== "--write" && mode !== "--check") {

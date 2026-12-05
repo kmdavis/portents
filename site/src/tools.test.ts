@@ -4,14 +4,14 @@ import { describe, it } from "node:test";
 import { commonContent } from "@portents/content";
 import { createRegistry } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
-import { executeCommand, PROTOCOL_VERSION, WebSession } from "@portents/web";
-import type { Command, CommandResult } from "@portents/web";
+import { executeCommand, GameSession } from "@portents/engine";
+import { PROTOCOL_VERSION, type Command, type CommandResult } from "@portents/client/protocol";
 
 import { portentsTools } from "./tools.ts";
 import type { CampaignCommandSession } from "./server-session.ts";
 
 function memorySession(seed?: string, onExecute?: () => void): CampaignCommandSession {
-	const local = new WebSession({ storage: new MemoryStorage(), ...(seed === undefined ? {} : { seed }) });
+	const local = new GameSession({ storage: new MemoryStorage(), ...(seed === undefined ? {} : { seed }) });
 	return {
 		registry: createRegistry(commonContent),
 		campaign: undefined,

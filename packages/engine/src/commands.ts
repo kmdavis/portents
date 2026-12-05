@@ -22,8 +22,8 @@ import {
 	parseCommandRequest,
 	type CommandResult,
 	type LedgerReference,
-} from "./protocol.ts";
-import type { WebSession } from "./session.ts";
+} from "@portents/client/protocol";
+import type { GameSession } from "./session.ts";
 
 export interface CampaignIdentityMap {
 	/** Convert a public campaign ID to this local session's storage slug. */
@@ -43,7 +43,7 @@ function fail(error: unknown): never {
 }
 
 /** Validate and execute one versioned command against the local session facade. */
-export async function executeCommand(session: WebSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
+export async function executeCommand(session: GameSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
 	const request = parseCommandRequest(input);
 	if (request.version !== PROTOCOL_VERSION) {
 		throw new ProtocolValidationError("Unsupported protocol version", "UNSUPPORTED_VERSION");

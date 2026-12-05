@@ -17,7 +17,7 @@ Portents is a host-neutral tabletop RPG engine for AI-assisted play. The engine 
 - packages/core: mechanics, campaign contracts and ports. Keep it free of model SDKs and platform-specific APIs outside explicit adapters. Randomness, clocks and storage are injectable; persistence is asynchronous.
 - packages/content-generic, content-dnd, content-pf, setting-greywater: data-only packs, not executable plugins. packages/content assembles the default bundle. Maintain provenance, licensing and explicit registry override behavior.
 - packages/guidance: harness-neutral GM guidance and on-demand topics. System guidance belongs in the appropriate content pack and must not reference harness-specific tool names.
-- packages/pi and packages/cli: host adapters; keep mechanical decisions in core or shared actions. packages/web provides a UI-free session facade; site contains browser UI and model integration.
+- packages/client: browser-safe protocol and transport APIs; keep it independent of engine and host runtimes. packages/engine provides local game-session execution over explicit storage; site contains browser UI and model integration.
 - packages/room: experimental transport-neutral coordination, not a hosted multiplayer server.
 - manual: visual checks; site/public and site/src are website sources, docs is generated deployment output.
 

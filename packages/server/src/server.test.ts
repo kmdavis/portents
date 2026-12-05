@@ -27,7 +27,9 @@ import {
 } from "@portents/core";
 import { commonContent } from "@portents/content";
 import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
-import { createHttpCommandClient, PROTOCOL_VERSION, WebSession, type Command, type CommandResponse } from "@portents/web";
+import { createHttpCommandClient } from "@portents/client";
+import { PROTOCOL_VERSION, type Command, type CommandResponse } from "@portents/client/protocol";
+import { GameSession } from "@portents/engine";
 import { createServerApp } from "./app.ts";
 import { DATABASE_FILENAME, installLocalServer, startServer } from "./runtime.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
@@ -193,7 +195,7 @@ describe("local and self-hosted command server", () => {
 			assert.equal(replayedUpdate.body.revision, 1);
 			const journal = await storage.read(`campaigns/${campaignId}/campaigns/greywater/journal.md`);
 			assert.equal((journal?.match(/## Opening/g) ?? []).length, 1);
-			const deckId = new WebSession({ storage: new MemoryStorage(), seed: "server-deck-catalog" }).deckIds()[0];
+			const deckId = new GameSession({ storage: new MemoryStorage(), seed: "server-deck-catalog" }).deckIds()[0];
 			assert.ok(deckId);
 			const rejectedOldDraw = await app.request("/api/commands", {
 				method: "POST",
@@ -1136,7 +1138,7 @@ describe("local and self-hosted command server", () => {
 			await storage.write(`${root}/actions/completed_1.json`, `${JSON.stringify(historicalAction)}\n`);
 			const deckId = commonContent.flatMap((pack) => pack.decks ?? [])[0]?.id;
 			assert.ok(deckId);
-			const deck = new WebSession().registry.deck(deckId);
+			const deck = new GameSession({ storage: new MemoryStorage() }).registry.deck(deckId);
 			assert.ok(deck);
 			const pile = createPile(deck, {
 				rng: seededRandomSource("archive-pile"),

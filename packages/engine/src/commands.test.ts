@@ -3,16 +3,16 @@ import { describe, it } from "node:test";
 
 import { createSheet, EntityNotFoundError, formatRoll, InvalidKeyError, roll, seededRandomSource, StorageError, StorageUnavailableError } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
-import { WebSession } from "./session.ts";
-import { executeCommand } from "./commands.ts";
-import { PROTOCOL_VERSION, ProtocolValidationError } from "./protocol.ts";
+import { createCommandClient } from "@portents/client";
+import { PROTOCOL_VERSION, ProtocolValidationError, parseCommandRequest } from "@portents/client/protocol";
+import { GameSession, executeCommand } from "@portents/engine";
 
 const request = (command: Record<string, unknown>) => ({ version: PROTOCOL_VERSION, command });
 
 describe("shared gameplay commands", () => {
 	it("keeps ephemeral command rolls unrecorded even when a campaign is selected", async () => {
 		const seed = "shared-command-parity";
-		const session = new WebSession({ storage: new MemoryStorage(), seed });
+		const session = new GameSession({ storage: new MemoryStorage(), seed });
 		const campaign = await session.createCampaign("Parity", "generic");
 		const expected = formatRoll(roll("2d20kh1+5", { rng: seededRandomSource(seed) }));
 
@@ -27,7 +27,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("records an explicitly campaign-scoped command and returns its canonical ledger reference", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "recorded-command" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "recorded-command" });
 		const campaign = await session.createCampaign("Recorded", "generic");
 		const other = await session.createCampaign("Other", "generic");
 		const result = await executeCommand(
@@ -49,7 +49,7 @@ describe("shared gameplay commands", () => {
 		assert.equal(other.ledger.recent(10).length, 0);
 	});
 	it("records each repeated campaign roll with aligned results and ledger references", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "repeated-recorded-command" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "repeated-recorded-command" });
 		const campaign = await session.createCampaign("Repeated", "generic");
 		const result = await executeCommand(session, request({ type: "dice.roll", expression: "3#1d6", campaignId: campaign.slug, kind: "damage" }));
 
@@ -65,7 +65,7 @@ describe("shared gameplay commands", () => {
 		assert.ok(result.ledger.every((entry) => persistedIds.has(entry.id)));
 	});
 	it("returns ledger references for campaign deck, table, and oracle actions", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "content-command" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "content-command" });
 		const campaign = await session.createCampaign("Content", "generic");
 		const deckId = session.deckIds()[0];
 		const tableId = session.tableIds()[0];
@@ -94,9 +94,9 @@ describe("shared gameplay commands", () => {
 		assert.equal((await session.loadCampaign(campaign.slug)).ledger.recent(10).length, 3);
 	});
 	it("persists clock descriptions and forwards parameterized oracle requests", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
 		const campaign = await session.createCampaign("Parameters", "generic");
-		const expectedSession = new WebSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
+		const expectedSession = new GameSession({ storage: new MemoryStorage(), seed: "parameterized-oracles" });
 		await expectedSession.createCampaign("Parameters", "generic");
 		const expectedCount = await expectedSession.oracleOutcome("how_many", undefined, undefined, {
 			record: false,
@@ -157,7 +157,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("exposes campaign pile operations and records saved maps", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "pile-map-command" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "pile-map-command" });
 		const campaign = await session.createCampaign("Pile map", "generic");
 		const deckId = session.deckIds()[0]!;
 		const status = await executeCommand(
@@ -263,7 +263,7 @@ describe("shared gameplay commands", () => {
 		assert.ok(context.recentLedger.some(({ kind, result }) => kind === "map" && result === "seed seed-1"));
 	});
 	it("isolates overlapping commands scoped to different campaigns", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "overlapping-campaigns" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "overlapping-campaigns" });
 		const first = await session.createCampaign("First", "generic");
 		const second = await session.createCampaign("Second", "generic");
 
@@ -285,7 +285,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("round-trips externally mapped campaign IDs through list, create and commands", async () => {
-		const session = new WebSession({ storage: new MemoryStorage() });
+		const session = new GameSession({ storage: new MemoryStorage() });
 		const campaignIdentity = {
 			toSlug: (id: string) => (id.startsWith("public:") ? id.slice("public:".length) : ""),
 			toId: (slug: string) => `public:${slug}`,
@@ -313,7 +313,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("reports unexpected executor failures as internal errors", async () => {
-		const session = new WebSession({ storage: new MemoryStorage() });
+		const session = new GameSession({ storage: new MemoryStorage() });
 		session.map = () => {
 			throw new Error("private implementation details");
 		};
@@ -325,7 +325,7 @@ describe("shared gameplay commands", () => {
 
 	it("maps typed lookup and storage errors without inspecting their messages", async () => {
 		const storage = new MemoryStorage();
-		const session = new WebSession({ storage });
+		const session = new GameSession({ storage });
 		await assert.rejects(
 			() => executeCommand(session, request({ type: "campaign.open", campaignId: "absent" })),
 			(error: unknown) =>
@@ -336,7 +336,7 @@ describe("shared gameplay commands", () => {
 
 		const changedMessage = new EntityNotFoundError("campaign", "absent");
 		changedMessage.message = "unrelated revised human wording";
-		const messageSession = new WebSession({ storage: new MemoryStorage() });
+		const messageSession = new GameSession({ storage: new MemoryStorage() });
 		messageSession.loadCampaign = async () => {
 			throw changedMessage;
 		};
@@ -423,7 +423,7 @@ describe("shared gameplay commands", () => {
 		);
 	});
 	it("moves an actor through the shared map-view action and returns updated visibility", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "map-move-command" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "map-move-command" });
 		const tile = { id: "small-room", name: "Small room", art: ["#####", "#...#", "#...#", "#...#", "#####"] };
 		const actor = { id: "hero", name: "Hero", kind: "pc" as const, x: 1, y: 1 };
 		const result = await executeCommand(
@@ -464,7 +464,7 @@ describe("shared gameplay commands", () => {
 
 	it("rehydrates a durable roll request and resolves only its frozen request once", async () => {
 		const storage = new MemoryStorage();
-		const first = new WebSession({ storage, seed: "durable-roll" });
+		const first = new GameSession({ storage, seed: "durable-roll" });
 		const campaign = await first.createCampaign("Durable", "generic");
 		await executeCommand(
 			first,
@@ -482,7 +482,7 @@ describe("shared gameplay commands", () => {
 		);
 		assert.equal(campaign.pendingRoll?.id, "request_1");
 
-		const resumed = new WebSession({ storage, seed: "durable-roll" });
+		const resumed = new GameSession({ storage, seed: "durable-roll" });
 		const reopened = await resumed.loadCampaign(campaign.slug);
 		assert.equal(reopened.pendingRoll?.expression, "1d20+5");
 		const context = await executeCommand(
@@ -542,7 +542,7 @@ describe("shared gameplay commands", () => {
 			});
 			assert.equal(completedGm.rollAction?.status, "completed");
 		}
-		const restarted = new WebSession({ storage, seed: "durable-roll" });
+		const restarted = new GameSession({ storage, seed: "durable-roll" });
 		const recovered = await executeCommand(
 			restarted,
 			request({
@@ -610,7 +610,7 @@ describe("shared gameplay commands", () => {
 		assert.equal((await restarted.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
 	});
 	it("never projects GM-only roll requests or results to players", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "private-roll-projection" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "private-roll-projection" });
 		const campaign = await session.createCampaign("Private Roll", "generic");
 		const actionCommand = (type: "campaign.roll.resolve" | "campaign.roll.acknowledge") =>
 			request({
@@ -683,7 +683,7 @@ describe("shared gameplay commands", () => {
 		if (gm.type === "context") assert.equal(gm.rollAction?.status, "acknowledged");
 	});
 	it("projects full sheets only for characters explicitly visible to players", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "player-sheet-projection" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "player-sheet-projection" });
 		const campaign = await session.createCampaign("Player Sheets", "generic");
 		await campaign.createCharacter({
 			name: "Alda",
@@ -707,7 +707,7 @@ describe("shared gameplay commands", () => {
 	});
 	it("binds an id-less legacy pending roll only to its original details", async () => {
 		const storage = new MemoryStorage();
-		const session = new WebSession({ storage, seed: "legacy-roll" });
+		const session = new GameSession({ storage, seed: "legacy-roll" });
 		const campaign = await session.createCampaign("Legacy", "generic");
 		await campaign.setPendingRoll({
 			expression: "1d20+2",
@@ -757,7 +757,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("omits unclassified material from player context", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "player-context-projection" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "player-context-projection" });
 		const campaign = await session.createCampaign("Projection", "generic");
 		await campaign.writeCharacter(createSheet({ name: "Hidden", meta: { audience: "gm" } }));
 		await campaign.setActiveCharacter("Hidden");
@@ -809,7 +809,7 @@ describe("shared gameplay commands", () => {
 		assert.equal(result.campaign.sessions, undefined);
 	});
 	it("rejects invalid and over-budget durable roll expressions before writing an action", async () => {
-		const session = new WebSession({ storage: new MemoryStorage() });
+		const session = new GameSession({ storage: new MemoryStorage() });
 		const campaign = await session.createCampaign("Invalid roll", "generic");
 		for (const [expression, code, reason] of [
 			["not dice", "INVALID_INPUT", undefined],
@@ -847,7 +847,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("preserves scalar sheet status and display names in context", async () => {
-		const session = new WebSession({ storage: new MemoryStorage() });
+		const session = new GameSession({ storage: new MemoryStorage() });
 		const campaign = await session.createCampaign("Sheet context", "generic");
 		await campaign.createCharacter({ name: "Multi Word Hero", status: { HP: 12, poisoned: true, note: "ready" } });
 		const result = await executeCommand(
@@ -869,7 +869,7 @@ describe("shared gameplay commands", () => {
 	});
 
 	it("records a decline without rolling and rejects a stale widget", async () => {
-		const session = new WebSession({ storage: new MemoryStorage(), seed: "declined-roll" });
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "declined-roll" });
 		const campaign = await session.createCampaign("Declined", "generic");
 		await executeCommand(
 			session,
@@ -902,5 +902,52 @@ describe("shared gameplay commands", () => {
 			),
 		);
 		assert.equal(campaign.ledger.recent(10).length, 0);
+	});
+	it("integrates the client transport with repeated campaign rolls and persisted ledger events", async () => {
+		const storage = new MemoryStorage();
+		const session = new GameSession({ storage, seed: "client-engine-integration" });
+		const client = createCommandClient(async (body) => ({
+			version: PROTOCOL_VERSION,
+			result: await executeCommand(session, parseCommandRequest(JSON.parse(body))),
+		}));
+
+		const standalone = await client.execute({ type: "dice.roll", expression: "3#1d1" });
+		assert.equal(standalone.type, "roll");
+		assert.deepEqual(standalone.totals, [1, 1, 1]);
+		assert.equal(standalone.lines.length, 3);
+		assert.deepEqual(standalone.ledger, []);
+
+		const created = await client.execute({ type: "campaign.create", name: "Integration", system: "generic" });
+		assert.equal(created.type, "campaigns");
+		const campaignId = created.campaigns[0]!.id;
+		const recorded = await client.execute({
+			type: "dice.roll",
+			expression: "3#1d1",
+			campaignId,
+			kind: "damage",
+		});
+		assert.equal(recorded.type, "roll");
+		assert.deepEqual(recorded.totals, [1, 1, 1]);
+		assert.equal(recorded.ledger.length, 3);
+		assert.ok(recorded.ledger.every((reference) => reference.kind === "damage"));
+
+		const campaign = await session.openCampaign(campaignId);
+		const events = campaign.ledger.recent(10).filter((event) => event.kind === "damage");
+		assert.equal(events.length, 3);
+		assert.deepEqual(
+			events.map((event) => event.total),
+			[1, 1, 1],
+		);
+		const reopened = new GameSession({ storage, seed: "client-engine-integration" });
+		const reopenedCampaign = await reopened.openCampaign(campaignId);
+		assert.deepEqual(
+			new Set(
+				reopenedCampaign.ledger
+					.recent(10)
+					.filter((event) => event.kind === "damage")
+					.map((event) => event.id),
+			),
+			new Set(recorded.ledger.map((reference) => reference.id)),
+		);
 	});
 });

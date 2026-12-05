@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PROTOCOL_VERSION } from "@portents/web";
+import { PROTOCOL_VERSION } from "@portents/client/protocol";
 
 import { ServerSession } from "./server-session.ts";
 

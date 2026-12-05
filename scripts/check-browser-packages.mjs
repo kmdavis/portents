@@ -4,10 +4,12 @@
 import { build } from "esbuild";
 
 const entries = [
+	["@portents/client", "packages/client/src/index.ts"],
+	["@portents/client/protocol", "packages/client/src/protocol.ts"],
+	["@portents/engine", "packages/engine/src/index.ts"],
 	["@portents/room", "packages/room/src/index.ts"],
 	["@portents/setting-greywater", "packages/setting-greywater/src/index.ts"],
 ];
-
 let failed = false;
 for (const [name, path] of entries) {
 	try {

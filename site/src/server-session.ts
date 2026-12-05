@@ -1,7 +1,14 @@
 import { createRegistry, type ContentRegistry } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { createHttpCommandClient, ProtocolCommandError, ProtocolValidationError, type Command, type CommandResult, type CommandRequest } from "@portents/web";
-import { PROTOCOL_VERSION, parseCommandRequest } from "@portents/web";
+import { createHttpCommandClient, ProtocolCommandError } from "@portents/client";
+import {
+	ProtocolValidationError,
+	type Command,
+	type CommandResult,
+	type CommandRequest,
+	PROTOCOL_VERSION,
+	parseCommandRequest,
+} from "@portents/client/protocol";
 
 const PENDING_KEY = "portents.demo.pending-command";
 
