@@ -20,7 +20,7 @@
     "@ai-sdk/openai": "^4.0.45",
     "@ai-sdk/anthropic": "^4.0.40",
     "marked": "^18.0.10",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
