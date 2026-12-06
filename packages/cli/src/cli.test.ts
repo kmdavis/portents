@@ -558,16 +558,30 @@ describe("server-backed campaign commands", () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
 		const dataDir = join(scratch, "private-config");
+		const credential = `ptl1_${"x".repeat(43)}`;
+		const previousFetch = globalThis.fetch;
 		try {
 			process.env.PORTENTS_DATA_DIR = dataDir;
 			process.env.PORTENTS_ENDPOINT = "http://127.0.0.1:7331";
-			process.env.PORTENTS_CREDENTIAL = `ptl1_${"x".repeat(43)}`;
-			await cli("config", "save", "--json");
+			process.env.PORTENTS_CREDENTIAL = credential;
+			globalThis.fetch = async (input, init) => {
+				assert.equal(String(input), "http://127.0.0.1:7331/api/commands");
+				assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${credential}`);
+				return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result: { type: "campaigns", campaigns: [] } }), {
+					headers: { "content-type": "application/json" },
+				});
+			};
+			const saved = await cli("config", "save");
+			assert.equal(saved.code, 0, saved.stderr);
 			const configPath = join(dataDir, "cli-credentials.json");
 			chmodSync(configPath, 0o644);
-			await cli("campaign", "list");
+			delete process.env.PORTENTS_ENDPOINT;
+			delete process.env.PORTENTS_CREDENTIAL;
+			const listed = await cli("campaign", "list");
+			assert.equal(listed.code, 0, listed.stderr);
 			assert.equal(statSync(configPath).mode & 0o777, 0o600);
 		} finally {
+			globalThis.fetch = previousFetch;
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
 				else process.env[name] = value;
