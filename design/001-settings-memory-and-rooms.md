@@ -1,12 +1,12 @@
 # Settings, campaign resources, image maps, and rooms
 
-Status: accepted for implementation
+Status: accepted resource contracts; the room coordinator remains experimental. Current package boundaries and website/server behavior are recorded in [design 002](002-unified-server-and-client-architecture.md).
 
 ## Decision
 
 Portents will represent setting context and campaign memory as small Markdown resources with a versioned, structured envelope. Resources live at known paths and are loaded on demand. Portents will not own conversation compaction.
 
-Non-dungeon setting maps are raster images with normalized pins. Multiplayer uses an authoritative room coordinator. The first coordinator is in-process and experimental; networking, authentication, provider execution, and durable multiwriter storage are separate hosted-adapter work.
+Non-dungeon setting maps are raster images with normalized pins. The original multiplayer proposal used an authoritative room coordinator; current `@portents/room` is experimental and in-process only, not a multiplayer service. Networking, authentication, provider execution, and durable multiwriter storage remain deferred.
 
 ## Why
 
@@ -87,15 +87,15 @@ Two model-facing capabilities cover the resources:
 - `portents_recall`: list, exact read, and deterministic query across packaged setting resources and campaign resources
 - `portents_remember`: create or replace one campaign Markdown resource
 
-Writes are explicitly local single-writer operations until a room adapter owns them. Packaged resources cannot be written.
+Packaged resources cannot be written. Direct library sessions use caller-supplied single-writer `Storage`. The website and Pi send campaign mutations to the authenticated server, which applies each server command transactionally; Pi transcript delivery remains a separate host-side step. `@portents/room` is not a persistence or transaction adapter.
 
-The site and pi adapters share the same action implementation. Existing action-name mismatches are compatibility aliases during the transition: `load` and `open` both work.
+The original statement that the site and Pi share an action implementation records an earlier integration plan, not current behavior: the website uses the authenticated client/server for campaigns, Pi uses the client/server, and `@portents/engine` is shared by the server and the site's offline mechanics. Do not assume site/Pi action parity beyond the command protocol and tests.
 
 ## Compaction
 
 Portents does not implement conversation compaction, event-log compaction, token telemetry, message pruning, or summarization.
 
-Pi uses pi's compaction. The browser site is an in-memory demonstration. A future hosted application chooses compaction with its agent framework. Resource files make that safe because setting and campaign facts do not depend on retaining the whole conversation.
+Pi uses Pi's compaction. The website uses the authenticated server for durable campaign state and offers an in-memory, mechanics-only offline playground; former browser-local campaign persistence is retired. Migration of legacy browser-local campaigns was explicitly waived, with no silent deletion or upload. A future hosted application chooses compaction with its agent framework. Resource files make that safe because setting and campaign facts do not depend on retaining the whole conversation.
 
 ## Multiplayer rooms
 

@@ -9,8 +9,11 @@ retains its native prompt injection, transcript handling, UI and model/provider
 credentials; it does not mutate campaign storage directly.
 
 This extension does not automatically import or modify campaign files belonging
-to the older prototype. Back up and explicitly import legacy campaigns before
-using them here.
+to the older prototype. The server supports importing compatible Portents
+campaign archive files through its authenticated archive API; that is not a
+general-purpose prototype-file converter. No automatic or general legacy
+prototype migration is provided. Preserve a separate backup of prototype data;
+do not assume it can be imported unless it is already a compatible archive.
 
 ## Server connection
 
@@ -59,19 +62,22 @@ cannot do.
 
 ## Additional content and settings
 
-The default export uses the batteries-included bundle. A small wrapper extension can
-append data-only packs:
+The default export uses the batteries-included bundle. `createPortentsExtension`
+is source-exported for a wrapper in the Portents workspace; the Pi package is
+private and has no public package export. For a wrapper module placed in
+`packages/pi/`, import the source entrypoint directly. Configure matching
+data-only packs on the independently managed server as described above.
 
 ```ts
-import { createPortentsExtension } from "@portents/pi";
+import { createPortentsExtension } from "./src/index.ts";
 import { greywaterSetting } from "@my-table/portents-greywater";
 
 export default createPortentsExtension({ extraPacks: [greywaterSetting] });
 ```
 
-Pass `registry` instead when the wrapper wants to supply the exact registry. The two
-options are mutually exclusive. This is configuration, not a plugin loader: content
-packs contain data and cannot execute hooks.
+Pass `registry` instead when the wrapper supplies the exact registry. The options
+are mutually exclusive. This is configuration, not a plugin loader; packs are
+data and cannot execute hooks.
 
 ## OMP and Tern
 
