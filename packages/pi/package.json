@@ -28,6 +28,6 @@
   "dependencies": {
     "@portents/guidance": "workspace:*",
     "@portents/server": "workspace:*",
-    "@portents/web": "workspace:*"
+    "@portents/client": "workspace:*"
   }
 }

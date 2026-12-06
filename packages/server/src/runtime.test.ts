@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, mkdtempSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { PROTOCOL_VERSION, type CommandResponse } from "@portents/web";
+import { PROTOCOL_VERSION, type CommandResponse } from "@portents/client/protocol";
 import { createServerApp } from "./app.ts";
 import { backupServer, DATABASE_FILENAME, installLocalServer, restoreServer, rotateLocalCredential, startServer } from "./runtime.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";

@@ -1,0 +1,56 @@
+# @portents/client
+
+Browser-safe command protocol and transport clients for Portents. The package depends on browser-safe core validation but not on the local execution engine, server, content, guidance, identity, or native runtime.
+
+## Typed command client
+
+`createCommandClient(transport)` validates requests and versioned responses while leaving HTTP encoding and authentication to the transport binding. Unsupported versions, malformed results, and remote protocol errors fail explicitly.
+
+```ts
+import { createHttpCommandClient } from "@portents/client";
+
+const client = createHttpCommandClient({
+  endpoint: "http://127.0.0.1:7331",
+  credential: process.env.PORTENTS_CREDENTIAL!,
+});
+const result = await client.executeWithRevision(
+  { type: "campaign.create", name: "Greywater", system: "5e" },
+  { idempotencyKey: crypto.randomUUID() },
+);
+```
+
+Use HTTPS outside loopback. Credentials are sent in an Authorization header, never in the endpoint URL. For persistent mutations, retain the returned server revision and reuse the original idempotency key and exact request on retry.
+
+## Wire protocol
+
+Import wire types, version, validation helpers, and request parsing/serialization directly from `@portents/client/protocol`. Protocol version 2 is an explicit compatibility boundary: mismatched versions fail safely, and a client must not retry with a guessed schema. Client response validation checks result kind, cardinality, canonical ledger IDs, and roll correlation without depending on session execution types.
+
+The shared error sanitizer maps typed lookup failures to `NOT_FOUND`, `InvalidKeyError` to `INVALID_INPUT`, and storage failures to sanitized protocol errors. Dice parsing and resource validation use shared core budgets; over-budget requests retain the stable `details.reason: "DICE_BUDGET_EXCEEDED"` discriminator.
+
+## Protocol compatibility and errors
+
+Protocol version 2 is a compatibility boundary. Version 1 clients are rejected with `UNSUPPORTED_VERSION` before command execution, so an old client cannot mutate state and then reject a changed v2 result shape. Upgrade clients and servers together; treat a mismatched response version as unsupported and never retry with a guessed schema. Existing v1 idempotency receipts remain stored, but their versioned fingerprints do not match v2 requests; reusing such a key fails safely as an idempotency conflict rather than re-executing the operation. Campaign archives are independently versioned as v1.
+
+The client infers the result type from the command and rejects a well-formed response whose result belongs to a different command. The shared sanitizer maps typed lookup failures to `NOT_FOUND`, `InvalidKeyError` to `INVALID_INPUT`, and `StorageError` failures to `STORAGE_FAILURE`. A `StorageUnavailableError` exposes only its stable operation; storage keys, causes, and backend messages never cross the protocol. Unexpected errors become a sanitized `INTERNAL_ERROR`.
+
+## Durable roll requests and resumed context
+
+For a player-facing roll, commit `campaign.roll.request` with a caller-generated stable `requestId`, frozen expression/reason/DC, `audience: "player"`, expected revision, and idempotency key before displaying confirmation. Requests without an audience marker default to GM-only and are never returned by player context. `campaign.roll.resolve` and `campaign.roll.decline` accept only that request ID; resolution cannot replace the expression.
+
+The server commits terminal action state, roll ledger entry, and counter in one campaign transaction. A completed request retains its frozen result and ledger citation after acknowledgement; `campaign.roll.resolve` remains a request-ID lookup and returns that same result without rolling again. Hosts should write the campaign ID, request ID, and result to their session transcript before acknowledging, so delivery can be rehydrated after a restart even if acknowledgement committed before output was delivered. Disconnects leave requests pending; they are never resolved automatically. `campaign.context` exposes explicitly player-visible request status/results for pending, completed, and acknowledged actions, while GM-only actions remain absent from player context. These mechanisms recover the committed result; they do not guarantee exactly-once delivery across an HTTP or transcript boundary.
+
+`campaign.context` rehydrates structured campaign state. Its `audience` is explicit: GM context includes private campaign material, while player context omits unclassified scene/clock/journal/ledger data, includes characters whose frontmatter has `audience: all` with their markdown sheet bodies, resources whose audience includes `"all"`, and pending rolls explicitly requested with `audience: "player"`. The protocol does not currently offer a sheet audience field on `sheet.create`; new sheets are unclassified and stay out of player context unless their frontmatter audience is explicitly set to `all`. This projection is a disclosure policy, not an authorization boundary; server authentication and ownership checks still apply.
+
+Example public resource marker:
+
+```ts
+{ type: "remember", campaignId, resource: {
+  kind: "npc", name: "Guide", body: "A public guide.", audience: ["all"],
+} }
+```
+
+Durable action JSON files are part of campaign archives, preserving pending, completed, and declined requests and their canonical ledger references across export/import. Legacy campaigns with an id-less `pendingRoll` remain readable, but can be bound to a request ID only by re-requesting the exact stored expression, reason, and DC.
+
+## Stateless map movement
+
+Map movement is a stateless transition over a caller-supplied tile and actor snapshot. `map.moveActor` returns updated actor positions and visibility sets; the caller owns persistence and player/GM projection. The command does not grant access to a hidden map or make UI hiding a security boundary.

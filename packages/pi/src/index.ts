@@ -43,8 +43,9 @@ import {
 } from "@portents/core";
 import { commonContent } from "@portents/content";
 import { withCommandClient, type ConfiguredCommandClient } from "@portents/server";
-import { ProtocolCommandError, ProtocolValidationError } from "@portents/web";
-import type { Command, CommandResult, ResultFor } from "@portents/web";
+import { ProtocolCommandError } from "@portents/client";
+import { ProtocolValidationError } from "@portents/client/protocol";
+import type { Command, CommandResult, ResultFor } from "@portents/client/protocol";
 
 /**
  * Pi may expose a prospective session path before its first assistant turn creates

@@ -36,10 +36,11 @@ import {
 } from "@portents/identity";
 import { commonContent } from "@portents/content";
 import { Hono } from "hono";
-import { executeCommand, normalizeProtocolError, WebSession, type CampaignIdentityMap } from "@portents/web";
+import { executeCommand, GameSession, type CampaignIdentityMap } from "@portents/engine";
+import { parseCommandResponse } from "@portents/client";
 import {
+	normalizeProtocolError,
 	parseCommandRequest,
-	parseCommandResponse,
 	PROTOCOL_VERSION,
 	ProtocolValidationError,
 	type Command,
@@ -47,7 +48,7 @@ import {
 	type CommandResponse,
 	type CommandResult,
 	type ProtocolError,
-} from "@portents/web";
+} from "@portents/client/protocol";
 import {
 	CampaignArchiveError,
 	exportCampaignArchive,
@@ -59,8 +60,8 @@ import {
 } from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
-function serverSession(storage: Storage, registry?: ContentRegistry): WebSession {
-	return new WebSession({ storage, random: defaultRandomSource(), ...(registry ? { registry } : {}) });
+function serverSession(storage: Storage, registry?: ContentRegistry): GameSession {
+	return new GameSession({ storage, random: defaultRandomSource(), ...(registry ? { registry } : {}) });
 }
 
 const campaignMetadata = (id: string, field: "owner" | "slug") => assertValidKey(`server/campaigns/${id}/${field}`);
@@ -363,7 +364,7 @@ async function listCampaigns(storage: TransactionalStorage, principal: Principal
 			const campaignId = requireOpaqueSegment(id, "Campaign ID");
 			await requireOwnedCampaign(principal, campaignId, ownership);
 			const slug = await campaignSlug(transaction, campaignId);
-			const session = new WebSession({ storage: campaignStorage(transaction, campaignRoot(campaignId), true), ...(registry ? { registry } : {}) });
+			const session = new GameSession({ storage: campaignStorage(transaction, campaignRoot(campaignId), true), ...(registry ? { registry } : {}) });
 			const campaign = await session.loadCampaign(slug);
 			campaigns.push({ id: campaignId, name: campaign.name, system: campaign.systemLine });
 		}

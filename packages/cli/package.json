@@ -45,7 +45,7 @@
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
     "@portents/server": "workspace:*",
-    "@portents/web": "workspace:*"
+    "@portents/client": "workspace:*"
   },
   "optionalDependencies": {
     "@resvg/resvg-js": "^2.6.2"

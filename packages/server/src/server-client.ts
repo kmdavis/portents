@@ -2,7 +2,8 @@ import type { ContentRegistry } from "@portents/core";
 import { randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
+import { createHttpCommandClient, type CommandClientOptions } from "@portents/client";
+import type { Command, ResultFor } from "@portents/client/protocol";
 import { DEFAULT_DATA_DIRECTORY, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT, installLocalServer, startServer, type RunningServer } from "./runtime.ts";
 
 export interface ConfiguredCommandClient {

@@ -47,7 +47,7 @@ import {
 	revealAll,
 } from "@portents/core";
 import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
-import { ProtocolCommandError } from "@portents/web";
+import { ProtocolCommandError } from "@portents/client";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
 import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type ConfiguredCommandClient } from "@portents/server";

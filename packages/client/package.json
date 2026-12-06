@@ -1,7 +1,7 @@
 {
-  "name": "@portents/web",
+  "name": "@portents/client",
   "version": "0.0.0",
-  "description": "Browser and edge integration for Portents: a storage-agnostic session facade over the engine. No UI.",
+  "description": "Browser-safe Portents command protocol and transport clients.",
   "keywords": [
     "rpg",
     "ttrpg",
@@ -13,9 +13,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kmdavis/portents.git",
-    "directory": "packages/web"
+    "directory": "packages/client"
   },
-  "homepage": "https://github.com/kmdavis/portents/tree/main/packages/web#readme",
+  "homepage": "https://github.com/kmdavis/portents/tree/main/packages/client#readme",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -29,22 +29,22 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "development": "./src/protocol.ts",
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "node --conditions=development --test src/protocol.test.ts src/commands.test.ts src/session.test.ts",
+    "test": "node --conditions=development --test src/protocol.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
   },
   "peerDependencies": {
-    "@portents/content": "workspace:*",
-    "@portents/core": "workspace:*",
-    "@portents/guidance": "workspace:*"
+    "@portents/core": "workspace:*"
   },
   "devDependencies": {
-    "@portents/content": "workspace:*",
-    "@portents/core": "workspace:*",
-    "fake-indexeddb": "^6.2.8",
-    "@portents/guidance": "workspace:*"
+    "@portents/core": "workspace:*"
   }
 }

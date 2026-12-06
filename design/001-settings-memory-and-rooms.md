@@ -62,7 +62,7 @@ Resource query is deterministic local filtering, not semantic search. It searche
 
 `ContentPack` may contain setting manifests, resources, and image maps. Registry IDs remain globally unique. A collision is an error unless the later pack declares an override, using the existing override mechanism.
 
-Direct callers may inject a registry. `WebSession` gains an additive `registry` or `packs` option. The pi package exports a factory accepting extra packs while its default export keeps the batteries-included bundle.
+Direct callers may inject a registry. `GameSession` accepts `registry` or `extraPacks` options alongside an explicit storage adapter. The pi package exports a factory accepting extra packs while its default export keeps the batteries-included bundle.
 
 Packs stay data-only. They cannot run hooks or fetch assets.
 

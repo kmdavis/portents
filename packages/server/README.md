@@ -74,7 +74,7 @@ Idempotency fingerprints include the protocol version and validated command exac
 
 ```ts
 import { randomUUID } from "node:crypto";
-import { createHttpCommandClient } from "@portents/web";
+import { createHttpCommandClient } from "@portents/client";
 
 const client = createHttpCommandClient({
   endpoint: process.env.PORTENTS_ENDPOINT!, // e.g. http://127.0.0.1:7331

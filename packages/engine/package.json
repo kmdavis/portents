@@ -1,0 +1,52 @@
+{
+  "name": "@portents/engine",
+  "version": "0.0.0",
+  "description": "Browser-safe local execution and session facade for Portents.",
+  "keywords": [
+    "rpg",
+    "ttrpg",
+    "solo",
+    "browser"
+  ],
+  "license": "Apache-2.0",
+  "author": "Kevan Davis",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kmdavis/portents.git",
+    "directory": "packages/engine"
+  },
+  "homepage": "https://github.com/kmdavis/portents/tree/main/packages/engine#readme",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --conditions=development --test src/commands.test.ts src/session.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+  },
+  "peerDependencies": {
+    "@portents/client": "workspace:*",
+    "@portents/content": "workspace:*",
+    "@portents/core": "workspace:*",
+    "@portents/guidance": "workspace:*"
+  },
+  "devDependencies": {
+    "@portents/client": "workspace:*",
+    "@portents/content": "workspace:*",
+    "@portents/core": "workspace:*",
+    "fake-indexeddb": "^6.2.8",
+    "@portents/guidance": "workspace:*"
+  }
+}

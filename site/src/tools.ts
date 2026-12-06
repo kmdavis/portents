@@ -10,7 +10,7 @@
  * pulling a validation library into a bundle that ships to a browser.
  */
 
-import type { Command, CommandResult } from "@portents/web";
+import type { Command, CommandResult } from "@portents/client/protocol";
 import type { CampaignCommandSession } from "./server-session.ts";
 import { jsonSchema, type Tool, tool } from "ai";
 

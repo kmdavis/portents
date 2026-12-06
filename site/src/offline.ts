@@ -1,6 +1,6 @@
 import { MemoryStorage } from "@portents/core/memory";
-import { executeCommand, PROTOCOL_VERSION, WebSession } from "@portents/web";
-import type { Command, CommandResult } from "@portents/web";
+import { executeCommand, GameSession } from "@portents/engine";
+import { PROTOCOL_VERSION, type Command, type CommandResult } from "@portents/client/protocol";
 import type { Likelihood } from "@portents/core";
 
 export type OfflineRequest =
@@ -13,7 +13,7 @@ export type OfflineRequest =
 
 /** Mechanics-only session. It has no network transport and no persistent storage. */
 export class OfflinePlayground {
-	private readonly session = new WebSession({ storage: new MemoryStorage() });
+	private readonly session = new GameSession({ storage: new MemoryStorage() });
 	async catalogs(): Promise<{ readonly tables: readonly string[]; readonly decks: readonly string[] }> {
 		const [tables, decks] = await Promise.all([
 			executeCommand(this.session, { version: PROTOCOL_VERSION, command: { type: "table.list" } }),

@@ -17,7 +17,8 @@ import { commonContent } from "@portents/content";
 import { LIKELIHOODS, ORACLE_KINDS, parseDocument, stringifyDocument, type ContentRegistry, createRegistry } from "@portents/core";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
 import { SqliteStorage, type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
-import { createHttpCommandClient, type Command, type CommandClientOptions, type ResultFor } from "@portents/web";
+import { createHttpCommandClient, type CommandClientOptions } from "@portents/client";
+import type { Command, ResultFor } from "@portents/client/protocol";
 
 /** The same registry the extension builds, so these tests see the shipped prose. */
 const registry: ContentRegistry = createRegistry(commonContent);

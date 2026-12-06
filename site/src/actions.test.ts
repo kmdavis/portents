@@ -4,18 +4,18 @@ import { describe, it } from "node:test";
 import { commonContent } from "@portents/content";
 import { getSection, createRegistry } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
-import { executeCommand, PROTOCOL_VERSION, WebSession } from "@portents/web";
-import type { Command, CommandResult } from "@portents/web";
+import { executeCommand, GameSession } from "@portents/engine";
+import { PROTOCOL_VERSION, type Command, type CommandResult } from "@portents/client/protocol";
 
 import { campaignAction, recallAction, rememberAction, sheetAction } from "./actions.ts";
 import type { CampaignCommandSession, RemoteCampaign } from "./server-session.ts";
 
 const opaqueId = "opaque-test-id";
 
-function memorySession(): CampaignCommandSession & { readonly local: WebSession } {
-	const local = new WebSession({ storage: new MemoryStorage() });
+function memorySession(): CampaignCommandSession & { readonly local: GameSession } {
+	const local = new GameSession({ storage: new MemoryStorage() });
 	let campaign: RemoteCampaign | undefined;
-	const session: CampaignCommandSession & { readonly local: WebSession } = {
+	const session: CampaignCommandSession & { readonly local: GameSession } = {
 		local,
 		registry: createRegistry(commonContent),
 		get campaign() {

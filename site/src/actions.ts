@@ -7,8 +7,8 @@
  */
 
 import { guidanceTitle, WORLD_SECTIONS, type RememberResourceInput, type WorldSection } from "@portents/core";
-import { ProtocolValidationError } from "@portents/web";
-import type { Command, CommandResult } from "@portents/web";
+import { ProtocolValidationError } from "@portents/client/protocol";
+import type { Command, CommandResult } from "@portents/client/protocol";
 import type { CampaignCommandSession } from "./server-session.ts";
 
 async function dispatch(session: CampaignCommandSession, command: Command): Promise<CommandResult> {

@@ -4722,7 +4722,7 @@
       ],
       "uses": [
         {
-          "workspace": "@portents/web",
+          "workspace": "@portents/engine",
           "dependencyType": "dev",
           "direct": true,
           "optional": false,

@@ -25,7 +25,8 @@ can be spotted.
 | `@portents/content-dnd` | [`packages/content-dnd/`](packages/content-dnd) | Fifth edition, both printings. SRD material under CC-BY-4.0. |
 | `@portents/content-pf` | [`packages/content-pf/`](packages/content-pf) | Pathfinder-style systems, three printings. Original writing. |
 | `@portents/setting-greywater` | [`packages/setting-greywater/`](packages/setting-greywater) | Small original setting proving Markdown resources and raster maps with pins. |
-| `@portents/web` | [`packages/web/`](packages/web) | Browser/edge session facade. Storage injected. No UI. |
+| `@portents/client` | [`packages/client/`](packages/client) | Browser-safe command protocol and transport client. |
+| `@portents/engine` | [`packages/engine/`](packages/engine) | Local game-session execution over explicitly supplied storage. No UI. |
 | `@portents/room` | [`packages/room/`](packages/room) | Experimental in-process response coordination. Not a multiplayer server. |
 
 Content is a separate package from the engine because content is the part people
@@ -210,12 +211,12 @@ Three mechanisms keep that honest rather than aspirational:
 3. Both bundled Storage adapters run the same published conformance suite, so
    they cannot drift apart.
 
-**The IndexedDB adapter is now covered.** It used to be a known gap, because Node
-has no IndexedDB. `packages/web` supplies one with `fake-indexeddb` and runs the
-**same published conformance suite** against `BrowserStorage` that the Node and
-memory adapters pass -- all 22 cases, plus checks that a fresh handle to the same
-database sees the earlier writes. The polyfill is a dev dependency of `web`, not
-of `core`, so nothing ships to make a test possible.
+**The IndexedDB adapter is covered.** Node has no IndexedDB, so the engine's
+tests use `fake-indexeddb` to run the same published conformance suite against
+`BrowserStorage` that the Node and memory adapters pass -- all 22 cases, plus
+checks that a fresh handle to the same database sees earlier writes. The
+polyfill is test-only; callers construct and supply a `BrowserStorage` adapter
+explicitly.
 
 **One gap remains: the browser PNG rasteriser.** `svgToPngBlob` needs a canvas,
 which Node does not have, so it is exercised only by the manual page. Treat it as
