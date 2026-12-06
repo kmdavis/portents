@@ -17,6 +17,7 @@ const cleanEnv = {
 	PATH: process.env.PATH,
 	...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
 	...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+	...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}),
 	HOME: temp,
 	USERPROFILE: temp,
 	APPDATA: temp,
