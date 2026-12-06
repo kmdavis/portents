@@ -174,7 +174,7 @@
     "deep-extend@0.6.0",
     "detect-libc@2.1.2",
     "diff@8.0.4",
-    "dompurify@3.4.17",
+    "dompurify@3.5.0",
     "ecdsa-sig-formatter@1.0.11",
     "end-of-stream@1.4.5",
     "entities@8.0.0",
@@ -4486,7 +4486,7 @@
     },
     {
       "name": "dompurify",
-      "version": "3.4.17",
+      "version": "3.5.0",
       "license": "(MPL-2.0 OR Apache-2.0)",
       "licenseFiles": [
         {
