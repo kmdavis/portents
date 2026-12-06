@@ -22,11 +22,15 @@ Campaign commands require an independently managed Portents server. Set both
 `PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for a remote server; the HTTP
 client requires HTTPS except for loopback endpoints. Run `portents config save`
 to persist that remote profile. Environment variables override saved profiles,
-and both variables must be set together.
+and both variables must be set together. Unset both after saving if campaign
+commands should use the saved profile.
 
 For a separately installed local server, start it at the stable loopback
-endpoint `http://127.0.0.1:7331`. Supply `PORTENTS_CREDENTIAL` and run
-`portents config save --local` to authenticate and save its credential.
+endpoint `http://127.0.0.1:7331`. Clear any inherited `PORTENTS_ENDPOINT`, set
+`PORTENTS_CREDENTIAL`, and run `portents config save --local` to authenticate
+and save the credential. Unset `PORTENTS_CREDENTIAL` afterward so commands use
+the saved profile. Legacy local profiles without an endpoint require this
+explicit reconfiguration before their credential is sent.
 Campaign commands connect to the running server; the CLI does not install,
 start, or manage a server process. Set `PORTENTS_DATA_DIR` to select where the
 CLI stores its private credential file; this does not configure the server's

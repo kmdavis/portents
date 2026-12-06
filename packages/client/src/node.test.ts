@@ -97,25 +97,36 @@ test("local credential setup authenticates against stable loopback before saving
 	}
 });
 
-test("old local configs resolve to stable default endpoint and remote env overrides saved config", async () => {
+test("requires explicit endpoint confirmation for old local configs and honors remote env override", async () => {
 	await writeFile(join(directory, "cli-credentials.json"), JSON.stringify({ mode: "local", credential }));
 	const previousFetch = globalThis.fetch;
-	let localRequests = 0;
-	globalThis.fetch = async (input, init) => {
-		localRequests++;
-		assert.equal(String(input), "http://127.0.0.1:7331/api/commands");
-		assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${credential}`);
-		return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result: { type: "campaigns", campaigns: [] } }), {
-			headers: { "content-type": "application/json" },
-		});
-	};
+	const previousEndpoint = process.env.PORTENTS_ENDPOINT;
+	const previousCredential = process.env.PORTENTS_CREDENTIAL;
+	delete process.env.PORTENTS_ENDPOINT;
+	delete process.env.PORTENTS_CREDENTIAL;
+	let legacyRequests = 0;
+	const callsBefore = calls;
 	try {
+		globalThis.fetch = async () => {
+			legacyRequests++;
+			throw new Error("legacy credentials must not be sent");
+		};
+		await assert.rejects(
+			withCommandClient(async () => {}),
+			/Legacy local credentials have no saved endpoint/,
+		);
+		assert.equal(legacyRequests, 0);
+		assert.equal(calls, callsBefore);
+		globalThis.fetch = previousFetch;
+		process.env.PORTENTS_ENDPOINT = endpoint;
+		process.env.PORTENTS_CREDENTIAL = credential;
 		await withCommandClient(async (client) => assert.deepEqual(await client.execute({ type: "campaign.list" }), { type: "campaigns", campaigns: [] }));
-		assert.equal(localRequests, 2);
+		assert.equal(calls, callsBefore + 2);
 	} finally {
 		globalThis.fetch = previousFetch;
+		if (previousEndpoint === undefined) delete process.env.PORTENTS_ENDPOINT;
+		else process.env.PORTENTS_ENDPOINT = previousEndpoint;
+		if (previousCredential === undefined) delete process.env.PORTENTS_CREDENTIAL;
+		else process.env.PORTENTS_CREDENTIAL = previousCredential;
 	}
-	process.env.PORTENTS_ENDPOINT = endpoint;
-	process.env.PORTENTS_CREDENTIAL = credential;
-	await withCommandClient(async (client) => assert.deepEqual(await client.execute({ type: "campaign.list" }), { type: "campaigns", campaigns: [] }));
 });

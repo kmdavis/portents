@@ -452,27 +452,33 @@ describe("server-backed campaign commands", () => {
 		}
 	});
 
-	it("reads old local configuration using the stable default endpoint", async () => {
+	it("requires explicit endpoint confirmation for old local configuration", async () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
 		const dataDir = join(scratch, "legacy-local");
-		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port: 7331 });
-		const server = await startServer({ dataDir, host: "127.0.0.1", port: 7331 });
+		const credential = `ptl1_${"x".repeat(43)}`;
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential }));
+		const previousFetch = globalThis.fetch;
+		let requests = 0;
 		try {
-			writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential: installed.credential }));
 			process.env.PORTENTS_DATA_DIR = dataDir;
 			delete process.env.PORTENTS_ENDPOINT;
 			delete process.env.PORTENTS_CREDENTIAL;
+			globalThis.fetch = async () => {
+				requests++;
+				throw new Error("legacy credentials must not be sent");
+			};
 			const listed = await cli("campaign", "list", "--json");
-			assert.equal(listed.code, 0, listed.stderr);
-			assert.deepEqual(JSON.parse(listed.stdout), []);
-			assert.equal(installed.endpoint, "http://127.0.0.1:7331");
+			assert.equal(listed.code, 1);
+			assert.match(listed.stderr, /Legacy local credentials have no saved endpoint/);
+			assert.equal(requests, 0);
 		} finally {
+			globalThis.fetch = previousFetch;
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
 				else process.env[name] = value;
 			}
-			await server.close();
 		}
 	});
 
@@ -520,35 +526,47 @@ describe("server-backed campaign commands", () => {
 		}
 	});
 
-	it("saves local credentials for the fixed endpoint without starting a server", async () => {
+	it("explicitly saves local credentials for the fixed endpoint without starting a server", async () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
 		const dataDir = join(scratch, "saved-local");
-		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port: 7331 });
-		const server = await startServer({ dataDir, host: "127.0.0.1", port: 7331 });
+		const credential = `ptl1_${"x".repeat(43)}`;
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential: "legacy-credential" }));
+		const previousFetch = globalThis.fetch;
+		let requests = 0;
 		try {
 			process.env.PORTENTS_DATA_DIR = dataDir;
 			delete process.env.PORTENTS_ENDPOINT;
-			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			process.env.PORTENTS_CREDENTIAL = credential;
+			globalThis.fetch = async (input, init) => {
+				requests++;
+				assert.equal(String(input), "http://127.0.0.1:7331/api/commands");
+				assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${credential}`);
+				return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result: { type: "campaigns", campaigns: [] } }), {
+					headers: { "content-type": "application/json" },
+				});
+			};
 			const result = await cli("config", "save", "--local", "--json");
 			assert.equal(result.code, 0, result.stderr);
 			assert.deepEqual(JSON.parse(result.stdout), { saved: true, mode: "local" });
 			assert.deepEqual(JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")), {
 				mode: "local",
 				endpoint: "http://127.0.0.1:7331",
-				credential: installed.credential,
+				credential,
 			});
 			delete process.env.PORTENTS_CREDENTIAL;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
-			assert.doesNotMatch(result.stdout + result.stderr, new RegExp(installed.credential));
+			assert.equal(requests, 3);
+			assert.doesNotMatch(result.stdout + result.stderr, new RegExp(credential));
 		} finally {
+			globalThis.fetch = previousFetch;
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
 				else process.env[name] = value;
 			}
-			await server.close();
 		}
 	});
 

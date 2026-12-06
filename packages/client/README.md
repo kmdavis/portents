@@ -4,7 +4,7 @@ The root and `protocol` exports are browser-safe command protocol and transport 
 
 ## Node-only configuration
 
-Use `@portents/client/node` for native configuration helpers. They read and securely save the existing `cli-credentials.json` under `PORTENTS_DATA_DIR` (default `~/.portents`), support paired endpoint/credential environment variables and saved remote profiles, and map legacy local profiles to the stable loopback endpoint `http://127.0.0.1:7331`. Configuration is validated with an authenticated command. The helpers never install, start, stop, or manage `@portents/server`; install and start it independently.
+Use `@portents/client/node` for native configuration helpers. They read and securely save `cli-credentials.json` under `PORTENTS_DATA_DIR` (default `~/.portents`), support paired endpoint/credential environment variables and saved remote profiles, and validate configuration with an authenticated command. Legacy local profiles without an endpoint are not used until explicitly reconfigured, so their credentials are never sent automatically; verify the default loopback endpoint before `portents config save --local`, or set both variables and run `portents config save` for a custom endpoint. The helpers never install, start, stop, or manage `@portents/server`; install and start it independently.
 
 ## Typed command client
 

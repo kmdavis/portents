@@ -14,22 +14,26 @@ using them here.
 
 ## Server connection
 
-With no endpoint configured, the extension automatically installs and starts a
-local authenticated server in the Portents data directory (`PORTENTS_DATA_DIR`,
-or the server's default directory). For a remote server, set both
-`PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` in Pi's environment:
+The extension connects exclusively to an independently installed and started
+Portents server. The default local endpoint is `http://127.0.0.1:7331`. For a
+remote server, set both `PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` in Pi's
+environment:
 
 ```sh
 export PORTENTS_ENDPOINT=https://portents.example
 export PORTENTS_CREDENTIAL='server-issued-credential'
 ```
 
-Alternatively, save the configured environment through the CLI with
-`portents config save`; use `portents config save --local` to save an existing
-local credential. The extension uses the configured server exclusively: a
-remote connection or authentication failure is reported and never falls back
-to local campaign mutation. Each Pi session remembers its selected server
-campaign ID in its own transcript.
+Alternatively, save a configured environment with `portents config save`. For
+the default local endpoint, clear `PORTENTS_ENDPOINT`, set
+`PORTENTS_CREDENTIAL`, and run `portents config save --local`. Legacy local
+profiles without an endpoint require this explicit reconfiguration before
+their credential is sent; unset `PORTENTS_ENDPOINT` and
+`PORTENTS_CREDENTIAL` after saving if Pi should use the saved profile. The
+extension uses the configured server exclusively: a remote connection or
+authentication failure is reported and never falls back to local campaign
+mutation. Each Pi session remembers its selected server campaign ID in its own
+transcript.
 
 ## Player roll delivery
 
@@ -45,9 +49,9 @@ delivery is interrupted, retry the original tool call or `/roll` with the
 pending expression; the extension reconciles acknowledgement only after
 observing the persisted result.
 
-Data-only packs configured with the Pi extension are also supplied to its
-automatically started local server. A remote server must have matching packs
-installed/configured itself; pack contents are never sent as commands.
+Data-only packs configured for Pi are not installed on the server by the
+extension. Configure matching packs on the independently managed server;
+content is never sent as commands.
 
 Caves, wilderness hexes and settlements are not available: only the dungeon
 generator was ported, and `portents_map` says so rather than describing what it
