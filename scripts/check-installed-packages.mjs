@@ -12,7 +12,20 @@ import { builtinModules } from "node:module";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = await mkdtemp(join(tmpdir(), "portents-installed-packages-"));
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const pnpm = await findPnpmCommand();
+async function findPnpmCommand() {
+	if (process.platform !== "win32") return "pnpm";
+	if (process.env.PNPM_HOME) {
+		// Prefer the active pnpm/action-setup shim over stale PATH wrappers.
+		for (const executable of [join(process.env.PNPM_HOME, "bin", "pnpm.cmd"), join(process.env.PNPM_HOME, "pnpm.cmd")]) {
+			try {
+				await access(executable);
+				return executable;
+			} catch {}
+		}
+	}
+	return "pnpm.cmd";
+}
 const cleanEnv = {
 	PATH: process.env.PATH,
 	...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
@@ -36,11 +49,6 @@ function invoke(command, args, cwd, env, stdio) {
 	const commandText = /\s/.test(command) ? quote(command) : command;
 	const line = [commandText, ...args.map(quote)].join(" ");
 	return spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { ...options, windowsVerbatimArguments: true });
-}
-function run(command, args, cwd, env = cleanEnv) {
-	const result = invoke(command, args, cwd, env, "inherit");
-	if (result.error) throw result.error;
-	if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed with status ${result.status}`);
 }
 function capture(command, args, cwd, env = cleanEnv) {
 	const result = invoke(command, args, cwd, env, "pipe");
