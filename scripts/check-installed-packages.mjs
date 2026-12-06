@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { access, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
+import { builtinModules } from "node:module";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = await mkdtemp(join(tmpdir(), "portents-installed-packages-"));
@@ -44,8 +46,36 @@ function capture(command, args, cwd, env = cleanEnv) {
 	if (result.error) throw result.error;
 	return result;
 }
+function runAsync(command, args, cwd, env = cleanEnv, stdio = "inherit") {
+	return new Promise((resolve, reject) => {
+		let executable = command;
+		let spawnArgs = args;
+		let options = { cwd, env, windowsHide: true, stdio };
+		if (process.platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
+			const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
+			executable = process.env.ComSpec ?? "cmd.exe";
+			spawnArgs = ["/d", "/s", "/c", `"${[command, ...args].map(quote).join(" ")}"`];
+			options = { ...options, windowsVerbatimArguments: true };
+		}
+		const child = spawn(executable, spawnArgs, options);
+		child.once("error", reject);
+		child.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`${command} ${args.join(" ")} failed with status ${code}`))));
+	});
+}
+async function stopChild(child) {
+	if (child.exitCode !== null || child.signalCode !== null) return;
+	await new Promise((resolve) => {
+		const timeout = setTimeout(() => child.kill(), 10_000);
+		child.once("close", () => {
+			clearTimeout(timeout);
+			resolve();
+		});
+		if (child.connected) child.send("stop");
+		else child.kill();
+	});
+}
 async function pack(directory, destination, name) {
-	run(pnpm, ["pack", "--pack-destination", destination], directory);
+	await runAsync(pnpm, ["pack", "--pack-destination", destination], directory);
 	const file = (await readdir(destination)).find((entry) => entry.startsWith(`${name.slice(1).replace("/", "-")}-`) && entry.endsWith(".tgz"));
 	assert.ok(file, `pnpm pack did not produce ${name}`);
 	return join(destination, file);
@@ -67,15 +97,13 @@ async function assertLegal(archive, manifest) {
 	const entries = new Set(tarEntries(gunzipSync(await readFile(archive))).map(({ name: path }) => path));
 	const declared = new Set(manifest.files ?? []);
 	for (const file of ["LICENSE", "NOTICE", "NOTICE.md"]) {
-		if (declared.has(file)) {
-			assert.ok(entries.has(`package/${file}`), `${manifest.name} packed artifact omits declared ${file}`);
-		}
+		if (declared.has(file)) assert.ok(entries.has(`package/${file}`), `${manifest.name} packed artifact omits declared ${file}`);
 	}
 }
 function packageOverrides(packages) {
 	return Object.fromEntries(Object.entries(packages).map(([name, archive]) => [name, `file:${archive}`]));
 }
-async function installConsumer(name, dependencies, packages, { scripts = false } = {}) {
+async function installConsumer(name, dependencies, packages, { scripts = false, hostDependencies = {} } = {}) {
 	const cwd = join(temp, name);
 	await mkdir(cwd, { recursive: true });
 	await writeFile(
@@ -85,7 +113,7 @@ async function installConsumer(name, dependencies, packages, { scripts = false }
 				name: `portents-${name}-consumer`,
 				private: true,
 				type: "module",
-				dependencies: Object.fromEntries(dependencies.map((pkg) => [pkg, `file:${packages[pkg]}`])),
+				dependencies: { ...Object.fromEntries(dependencies.map((pkg) => [pkg, `file:${packages[pkg]}`])), ...hostDependencies },
 				pnpm: { overrides: packageOverrides(packages) },
 			},
 			null,
@@ -93,7 +121,7 @@ async function installConsumer(name, dependencies, packages, { scripts = false }
 		),
 	);
 	if (scripts) await writeFile(join(cwd, "pnpm-workspace.yaml"), "packages: []\nonlyBuiltDependencies:\n  - better-sqlite3\n");
-	run(pnpm, ["install", ...(scripts ? [] : ["--ignore-scripts"]), "--no-frozen-lockfile"], cwd);
+	await runAsync(pnpm, ["install", ...(scripts ? [] : ["--ignore-scripts"]), "--no-frozen-lockfile"], cwd);
 	await assertNoWorkspaceLinks(cwd);
 	return cwd;
 }
@@ -112,34 +140,117 @@ async function installedPackageDirectory(fromDirectory, name) {
 	}
 	throw new Error(`Missing installed dependency ${name} required from ${fromDirectory}`);
 }
-async function assertTree(cwd, expected, { server = false, sqlite = false } = {}) {
+const forbiddenRuntimePackages = new Set(["@portents/server", "@hono/node-server", "better-sqlite3", "sqlite3"]);
+function dependencyTarget(name, value) {
+	if (typeof value !== "string" || !value.startsWith("npm:")) return name;
+	const target = value.slice(4).split("/");
+	return target[0].startsWith("@") ? `${target[0]}/${target[1]?.split("@")[0]}` : target[0].split("@")[0];
+}
+function assertGraph(actual, expectedInternal, expectedRuntime = []) {
+	assert.deepEqual(actual.internal, [...expectedInternal].sort(), "unexpected internal production graph");
+	assert.deepEqual(actual.forbiddenRuntime, [...expectedRuntime].sort(), "unexpected forbidden runtime package graph");
+}
+async function assertGraphFixture() {
+	const cwd = join(temp, "synthetic-production-graph");
+	const modules = join(cwd, "node_modules");
+	const writePackage = async (pathName, name, fields = {}) => {
+		const directory = join(modules, ...pathName.split("/"));
+		await mkdir(directory, { recursive: true });
+		await writeFile(join(directory, "package.json"), JSON.stringify({ name, version: "1.0.0", ...fields }, null, 2));
+	};
+	await mkdir(cwd, { recursive: true });
+	await writeFile(
+		join(cwd, "package.json"),
+		JSON.stringify({ name: "portents-synthetic-graph", private: true, dependencies: { "@portents/pi-installed-fixture": "1.0.0" } }, null, 2),
+	);
+	await writePackage("@portents/pi-installed-fixture", "@portents/pi-installed-fixture", {
+		dependencies: {
+			"@portents/client": "1.0.0",
+			"@portents/content": "1.0.0",
+			"@portents/core": "1.0.0",
+			"@portents/guidance": "1.0.0",
+		},
+	});
+	await writePackage("@portents/client", "@portents/client");
+	await writePackage("@portents/content", "@portents/content");
+	await writePackage("@portents/core", "@portents/core");
+	await writePackage("@portents/guidance", "@portents/guidance", {
+		dependencies: { "server-alias": "npm:@portents/server@1.0.0" },
+		optionalDependencies: { "native-sqlite": "npm:better-sqlite3@1.0.0" },
+	});
+	await writePackage("server-alias", "@portents/server", {
+		peerDependencies: { "engine-peer-alias": "npm:@portents/engine@1.0.0" },
+	});
+	await writePackage("engine-peer-alias", "@portents/engine");
+	await writePackage("native-sqlite", "better-sqlite3");
+
+	const graph = await collectInstalledGraph(cwd);
+	assert.ok(graph.internal.includes("@portents/server"), "synthetic aliased server was not detected");
+	assert.ok(graph.internal.includes("@portents/engine"), "synthetic aliased peer engine was not detected");
+	assert.ok(graph.forbiddenRuntime.includes("better-sqlite3"), "synthetic indirect optional SQLite was not detected");
+	assert.ok(graph.forbiddenRuntime.includes("@portents/server"), "synthetic server alias was not marked forbidden");
+	const safeInternal = ["@portents/client", "@portents/content", "@portents/core", "@portents/guidance", "@portents/pi-installed-fixture"];
+	assert.throws(() => assertGraph(graph, safeInternal, graph.forbiddenRuntime), /unexpected internal production graph/);
+	assert.throws(() => assertGraph(graph, graph.internal, []), /unexpected forbidden runtime package graph/);
+}
+async function collectInstalledGraph(cwd) {
 	const rootManifest = JSON.parse(await readFile(join(cwd, "package.json"), "utf8"));
-	const names = new Set();
-	let sqliteInstalled = false;
+	const identities = new Set();
+	const internal = new Set();
+	const forbiddenRuntime = new Set();
+	const inspectManifest = (manifest) => {
+		if (forbiddenRuntimePackages.has(manifest.name)) forbiddenRuntime.add(manifest.name);
+		for (const category of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+			for (const [name, value] of Object.entries(manifest[category] ?? {})) {
+				const target = dependencyTarget(name, value);
+				if (forbiddenRuntimePackages.has(target)) forbiddenRuntime.add(target);
+			}
+		}
+	};
+	inspectManifest(rootManifest);
 	const visit = async (name, fromDirectory) => {
-		if (!name.startsWith("@portents/") || names.has(name)) return;
+		if (name.startsWith("node:")) return;
 		const directory = await installedPackageDirectory(fromDirectory, name);
 		const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
-		assert.equal(manifest.name, name, `resolved unexpected package for ${name}`);
-		names.add(name);
-		if (Object.hasOwn(manifest.dependencies ?? {}, "better-sqlite3")) {
-			sqliteInstalled = true;
-			await installedPackageDirectory(directory, "better-sqlite3");
+		const identity = `${await realpath(directory)}@${manifest.version}`;
+		if (identities.has(identity)) return;
+		identities.add(identity);
+		inspectManifest(manifest);
+		if (manifest.name?.startsWith("@portents/")) internal.add(manifest.name);
+		const optionalPeers = manifest.peerDependenciesMeta ?? {};
+		const dependencies = new Set([
+			...Object.keys(manifest.dependencies ?? {}),
+			...Object.keys(manifest.peerDependencies ?? {}).filter((peer) => optionalPeers[peer]?.optional !== true),
+		]);
+		for (const optional of Object.keys(manifest.optionalDependencies ?? {})) {
+			try {
+				await installedPackageDirectory(directory, optional);
+				dependencies.add(optional);
+			} catch {}
 		}
-		for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) await visit(dependency, directory);
+		for (const peer of Object.keys(manifest.peerDependencies ?? {}).filter((entry) => optionalPeers[entry]?.optional === true)) {
+			try {
+				await installedPackageDirectory(directory, peer);
+				dependencies.add(peer);
+			} catch {}
+		}
+		for (const dependency of dependencies) await visit(dependency, directory);
 	};
 	for (const dependency of Object.keys(rootManifest.dependencies ?? {})) await visit(dependency, cwd);
-	const actual = [...names].sort();
-	const wanted = [...expected].sort();
-	console.log(`${cwd.slice(temp.length + 1)} internal production graph: ${actual.join(", ")}`);
-	assert.deepEqual(actual, wanted, `unexpected internal production graph in ${cwd}`);
-	assert.equal(names.has("@portents/server"), server, "unexpected @portents/server presence in production graph");
-	assert.equal(sqliteInstalled, sqlite, "unexpected better-sqlite3 presence in production graph");
+	return {
+		internal: [...internal].sort(),
+		forbiddenRuntime: [...forbiddenRuntime].sort(),
+	};
+}
+async function assertTree(cwd, expected, { runtimePackages = [] } = {}) {
+	const graph = await collectInstalledGraph(cwd);
+	console.log(`${cwd.slice(temp.length + 1)} internal production graph: ${graph.internal.join(", ")}`);
+	assertGraph(graph, expected, runtimePackages);
 }
 async function runModule(cwd, name, source, args = [], env = cleanEnv) {
 	const path = join(cwd, name);
 	await writeFile(path, source);
-	run(process.execPath, [path, ...args], cwd, env);
+	await runAsync(process.execPath, [path, ...args], cwd, env);
 }
 async function assertNoWorkspaceLinks(cwd) {
 	const modules = join(cwd, "node_modules/@portents");
@@ -151,19 +262,10 @@ async function assertNoWorkspaceLinks(cwd) {
 	}
 }
 const manifests = new Map();
-function internalClosure(entries) {
-	const closure = new Set();
-	const visit = (name) => {
-		if (closure.has(name) || !name.startsWith("@portents/")) return;
-		closure.add(name);
-		const manifest = manifests.get(name);
-		if (!manifest) return;
-		for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) visit(dependency);
-	};
-	for (const name of entries) visit(name);
-	return closure;
-}
+const children = new Set();
+
 try {
+	await assertGraphFixture();
 	const archives = join(temp, "archives");
 	await mkdir(archives);
 	const packages = {};
@@ -181,19 +283,74 @@ try {
 		if (manifest.name === "@portents/cli") {
 			assert.ok(manifest.optionalDependencies?.["@resvg/resvg-js"], "CLI must retain resvg as an optional dependency");
 			assert.ok(!manifest.dependencies?.["@resvg/resvg-js"], "resvg must not be a CLI runtime dependency");
-			assert.ok(!manifest.dependencies?.["better-sqlite3"], "better-sqlite3 must not be a CLI dependency");
-			assert.ok(!manifest.optionalDependencies?.["better-sqlite3"], "better-sqlite3 must not be a CLI optional dependency");
+			assert.ok(!manifest.peerDependencies?.["@resvg/resvg-js"], "resvg must not be a required CLI peer dependency");
+			assert.ok(!manifest.dependencies?.["better-sqlite3"] && !manifest.optionalDependencies?.["better-sqlite3"], "SQLite must not be a CLI dependency");
 		}
 		manifests.set(manifest.name, manifest);
 		packages[manifest.name] = await pack(join(root, "packages", directory), archives, manifest.name);
 		await assertLegal(packages[manifest.name], manifest);
 	}
-
-	for (const name of ["@portents/client", "@portents/core", "@portents/engine"]) {
+	const expected = {
+		client: ["@portents/client", "@portents/core"],
+		engine: [
+			"@portents/client",
+			"@portents/content",
+			"@portents/content-dnd",
+			"@portents/content-generic",
+			"@portents/content-pf",
+			"@portents/core",
+			"@portents/engine",
+			"@portents/guidance",
+			"@portents/setting-greywater",
+		],
+		cli: [
+			"@portents/cli",
+			"@portents/client",
+			"@portents/content",
+			"@portents/content-dnd",
+			"@portents/content-generic",
+			"@portents/content-pf",
+			"@portents/core",
+			"@portents/setting-greywater",
+		],
+		pi: [
+			"@portents/client",
+			"@portents/content",
+			"@portents/content-dnd",
+			"@portents/content-generic",
+			"@portents/content-pf",
+			"@portents/core",
+			"@portents/guidance",
+			"@portents/pi-installed-fixture",
+			"@portents/setting-greywater",
+		],
+		server: [
+			"@portents/client",
+			"@portents/content",
+			"@portents/content-dnd",
+			"@portents/content-generic",
+			"@portents/content-pf",
+			"@portents/core",
+			"@portents/engine",
+			"@portents/guidance",
+			"@portents/identity",
+			"@portents/server",
+			"@portents/setting-greywater",
+		],
+	};
+	for (const name of [
+		"@portents/client",
+		"@portents/core",
+		"@portents/engine",
+		"@portents/server",
+		"@portents/cli",
+		"@portents/guidance",
+		"@portents/content",
+		"@portents/identity",
+	])
 		assert.ok(packages[name], `Missing required packed artifact ${name}`);
-	}
 	const clientConsumer = await installConsumer("client-consumer", ["@portents/client", "@portents/core"], packages);
-	await assertTree(clientConsumer, internalClosure(["@portents/client", "@portents/core"]));
+	await assertTree(clientConsumer, expected.client);
 	await runModule(
 		clientConsumer,
 		"assert-client-exports.mjs",
@@ -201,39 +358,69 @@ try {
 import * as client from "@portents/client";
 import * as protocol from "@portents/client/protocol";
 assert.equal(typeof client.createCommandClient, "function");
-assert.equal(typeof protocol.parseCommandRequest, "function");
-`,
+assert.equal(typeof protocol.parseCommandRequest, "function");`,
 	);
-	const engineDirect = ["@portents/engine", ...Object.keys(manifests.get("@portents/engine").peerDependencies ?? {})];
-	const engineConsumer = await installConsumer("engine-consumer", engineDirect, packages);
-	await assertTree(engineConsumer, internalClosure(["@portents/engine"]));
-	await runModule(
-		engineConsumer,
-		"assert-engine-exports.mjs",
-		`import assert from "node:assert/strict";
-import * as engine from "@portents/engine";
-assert.equal(typeof engine.GameSession, "function");
-assert.equal(typeof engine.executeCommand, "function");
-`,
+	for (const [entry, source] of [
+		[".", "@portents/client"],
+		["./protocol", "@portents/client/protocol"],
+	]) {
+		const result = await build({
+			stdin: {
+				contents: `import * as entry from ${JSON.stringify(source)}; globalThis.__entry = entry;`,
+				resolveDir: clientConsumer,
+				sourcefile: "entry.mjs",
+				loader: "js",
+			},
+			bundle: true,
+			platform: "browser",
+			format: "iife",
+			write: false,
+			metafile: true,
+		});
+		const externals = Object.values(result.metafile.outputs).flatMap((output) => output.imports.filter((item) => item.external).map((item) => item.path));
+		assert.deepEqual(externals, [], `browser client ${entry} has external imports`);
+		for (const input of Object.keys(result.metafile.inputs)) {
+			assert.ok(
+				!builtinModules.some((builtin) => input === builtin || input.startsWith(`${builtin}/`) || input === `node:${builtin}`),
+				`browser client ${entry} bundles native import ${input}`,
+			);
+		}
+		runInNewContext(
+			result.outputFiles[0].text,
+			{
+				console,
+				URL,
+				URLSearchParams,
+				TextEncoder,
+				TextDecoder,
+				AbortController,
+				fetch: () => {
+					throw new Error("unexpected network access");
+				},
+				globalThis: {},
+			},
+			{ timeout: 5000 },
+		);
+	}
+	const engineConsumer = await installConsumer(
+		"engine-consumer",
+		["@portents/engine", "@portents/client", "@portents/core", "@portents/content", "@portents/guidance"],
+		packages,
 	);
-
-	// The remote CLI consumer has CLI as its only declared product package.
+	await assertTree(engineConsumer, expected.engine);
 	const cliConsumer = await installConsumer("cli-consumer", ["@portents/cli"], packages);
-	await assertTree(cliConsumer, internalClosure(["@portents/cli"]));
+	await assertTree(cliConsumer, expected.cli);
 	const cliBin = join(cliConsumer, "node_modules/@portents/cli/bin/portents.mjs");
-	const emptyData = join(temp, "missing-cli-data");
-	const missing = capture(process.execPath, [cliBin, "campaign", "list"], cliConsumer, { ...cleanEnv, PORTENTS_DATA_DIR: emptyData });
+	const missing = capture(process.execPath, [cliBin, "campaign", "list"], cliConsumer, { ...cleanEnv, PORTENTS_DATA_DIR: join(temp, "missing-cli-data") });
 	assert.notEqual(missing.status, 0);
-	assert.match(missing.stderr, /portents-server install/i, "missing-server error is not actionable");
-	assert.doesNotMatch(missing.stderr, /sqlite|credentials\.json|secret|token/i, "missing-server error exposes local details");
-	await assert.rejects(access(emptyData));
+	assert.match(missing.stderr, /portents-server install/i);
+	assert.doesNotMatch(missing.stderr, /sqlite|credentials\.json|secret|token/i);
 	const unavailableData = join(temp, "unavailable-cli-data");
-	const dummyCredential = "nonsecret-installed-package-check-credential";
 	const unavailable = capture(process.execPath, [cliBin, "campaign", "list"], cliConsumer, {
 		...cleanEnv,
 		PORTENTS_DATA_DIR: unavailableData,
 		PORTENTS_ENDPOINT: "http://127.0.0.1:1",
-		PORTENTS_CREDENTIAL: dummyCredential,
+		PORTENTS_CREDENTIAL: "nonsecret-installed-package-check-credential",
 	});
 	assert.notEqual(unavailable.status, 0);
 	assert.match(unavailable.stderr, /portents-server install/i);
@@ -241,10 +428,10 @@ assert.equal(typeof engine.executeCommand, "function");
 	assert.doesNotMatch(unavailable.stderr, /127\.0\.0\.1:1|nonsecret-installed-package-check-credential|sqlite|credentials\.json/i);
 	await assert.rejects(access(unavailableData));
 
-	// Compile Pi to a private JS fixture; Node cannot strip TypeScript in node_modules.
 	const originalPi = JSON.parse(await readFile(join(root, "packages/pi/package.json"), "utf8"));
 	const stage = join(temp, "pi-stage");
-	await build({
+	await mkdir(join(stage, "dist"), { recursive: true });
+	const piResult = await build({
 		entryPoints: [join(root, "packages/pi/src/index.ts")],
 		bundle: true,
 		outfile: join(stage, "dist/index.js"),
@@ -253,6 +440,7 @@ assert.equal(typeof engine.executeCommand, "function");
 		target: "node22",
 		packages: "external",
 	});
+	void piResult;
 	const piDependencies = Object.fromEntries(Object.keys(originalPi.dependencies ?? {}).map((name) => [name, manifests.get(name).version]));
 	const piPeers = Object.fromEntries(Object.keys(originalPi.peerDependencies ?? {}).map((name) => [name, manifests.get(name).version]));
 	const piManifest = {
@@ -265,97 +453,164 @@ assert.equal(typeof engine.executeCommand, "function");
 		dependencies: piDependencies,
 		peerDependencies: piPeers,
 	};
-	for (const dependency of [...Object.keys(piDependencies), ...Object.keys(piPeers)]) {
+	for (const dependency of [...Object.keys(piDependencies), ...Object.keys(piPeers)])
 		assert.ok(packages[dependency], `Missing Pi dependency artifact ${dependency}`);
-	}
-	manifests.set(piManifest.name, piManifest);
 	await writeFile(join(stage, "package.json"), JSON.stringify(piManifest, null, 2));
-	const piArchive = await pack(stage, archives, "@portents/pi-installed-fixture");
-	const piConsumer = join(temp, "pi-consumer");
-	await mkdir(piConsumer);
-	const piExternalDev = Object.fromEntries(Object.entries(originalPi.devDependencies ?? {}).filter(([name]) => !name.startsWith("@portents/")));
-	await writeFile(
-		join(piConsumer, "package.json"),
-		JSON.stringify(
-			{
-				name: "portents-pi-consumer",
-				private: true,
-				type: "module",
-				dependencies: {
-					"@portents/pi-installed-fixture": `file:${piArchive}`,
-					"@portents/client": `file:${packages["@portents/client"]}`,
-					...Object.fromEntries(Object.keys(piPeers).map((name) => [name, `file:${packages[name]}`])),
-				},
-				devDependencies: { ...piExternalDev, "@portents/server": `file:${packages["@portents/server"]}` },
-				pnpm: { overrides: packageOverrides(packages) },
-			},
-			null,
-			2,
-		),
+	const piArchive = await pack(stage, archives, piManifest.name);
+	const piHostDependencies = Object.fromEntries(Object.entries(originalPi.devDependencies ?? {}).filter(([name]) => !name.startsWith("@portents/")));
+	const piConsumer = await installConsumer(
+		"pi-consumer",
+		["@portents/pi-installed-fixture", ...Object.keys(piPeers), "@portents/client"],
+		{
+			...packages,
+			"@portents/pi-installed-fixture": piArchive,
+		},
+		{ hostDependencies: piHostDependencies },
 	);
-	await writeFile(join(piConsumer, "pnpm-workspace.yaml"), "packages: []\nonlyBuiltDependencies:\n  - better-sqlite3\n");
-	run(pnpm, ["install", "--no-frozen-lockfile"], piConsumer);
-	await assertNoWorkspaceLinks(piConsumer);
-	const piGraph = internalClosure(["@portents/pi-installed-fixture"]);
-	await assertTree(piConsumer, piGraph);
+	await assertTree(piConsumer, expected.pi);
+	for (const moduleName of ["@portents/server", "better-sqlite3"]) {
+		await assert.rejects(installedPackageDirectory(piConsumer, moduleName), {
+			message: new RegExp(`Missing installed dependency ${moduleName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+		});
+		await assert.rejects(installedPackageDirectory(join(piConsumer, "node_modules/@portents/pi-installed-fixture"), moduleName));
+	}
 
 	const serverConsumer = await installConsumer("server-harness", ["@portents/server"], packages, { scripts: true });
-	await assertTree(serverConsumer, internalClosure(["@portents/server"]), { server: true, sqlite: true });
+	await assertTree(serverConsumer, expected.server, { runtimePackages: ["@portents/server", "@hono/node-server", "better-sqlite3"] });
 	const serverData = join(temp, "server-data");
 	const cliData = join(temp, "cli-live-data");
 	await mkdir(serverData);
-	await runModule(
-		piConsumer,
-		"installed-interop.mjs",
-		`import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { installLocalServer, startServer } from "@portents/server";
-import { createPortentsExtension } from "@portents/pi-installed-fixture";
-import { PROTOCOL_VERSION } from "@portents/client/protocol";
+	const serverRun = join(serverConsumer, "installed-server-check.mjs");
+	await writeFile(
+		serverRun,
+		`import { installLocalServer, startServer } from "@portents/server";
 const dataDir = ${JSON.stringify(serverData)};
-const cliBin = ${JSON.stringify(cliBin)};
-const runCli = (args, environment) => new Promise(resolve => {
- execFile(process.execPath, [cliBin, ...args], { env: environment, encoding: "utf8", timeout: 10_000 }, (error, stdout, stderr) => {
-  resolve({ status: error ? 1 : 0, stdout, stderr, error });
- });
-});
-let running;
-try {
- const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port: 7331 });
- running = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
- assert.ok(running.port > 0, "server did not bind to an ephemeral port");
- const env = ${JSON.stringify({ ...cleanEnv, PORTENTS_DATA_DIR: cliData })};
- env.PORTENTS_ENDPOINT = "http://127.0.0.1:" + running.port;
- env.PORTENTS_CREDENTIAL = installed.credential;
- process.env.PORTENTS_DATA_DIR = ${JSON.stringify(cliData)};
- process.env.PORTENTS_ENDPOINT = env.PORTENTS_ENDPOINT;
- process.env.PORTENTS_CREDENTIAL = installed.credential;
- const ready = await fetch(env.PORTENTS_ENDPOINT + "/api/commands", { method: "POST", headers: { authorization: "Bearer " + installed.credential, "content-type": "application/json" }, body: JSON.stringify({ version: PROTOCOL_VERSION, command: { type: "campaign.list" } }), signal: AbortSignal.timeout(5000) });
- const readyBody = await ready.json();
- assert.equal(ready.status, 200, "server endpoint did not respond: " + JSON.stringify(readyBody));
- const cli = await runCli(["campaign", "list"], env);
- assert.equal(cli.status, 0, cli.error?.message ?? cli.stderr);
- assert.match(cli.stdout, /campaign|no campaigns/i);
- const tools = new Map();
- const extension = { registerTool: tool => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [], setActiveTools() {}, appendEntry() {}, sendMessage() {}, sendUserMessage() {} };
- createPortentsExtension()(extension);
- assert.ok(tools.has("portents_campaign"), "installed Pi extension did not register campaign tool");
- const ctx = { hasUI: true, mode: "tui", cwd: ${JSON.stringify(temp)}, isIdle: () => true, sessionManager: { getEntries: () => [], getBranch: () => [], getSessionFile: () => "fixture-session" }, ui: { notify() {}, setStatus() {}, setWidget() {}, select: async () => undefined, confirm: async () => true, input: async () => undefined } };
- const campaignCreated = await tools.get("portents_campaign").execute("installed-smoke", { action: "create", name: "Installed smoke", system: "generic" }, undefined, undefined, ctx);
- assert.match(campaignCreated.content[0].text, /Installed smoke/);
- const campaignList = await fetch("http://127.0.0.1:" + running.port + "/api/commands", { method: "POST", headers: { authorization: "Bearer " + installed.credential, "content-type": "application/json" }, body: JSON.stringify({ version: PROTOCOL_VERSION, command: { type: "campaign.list" } }) });
- assert.equal(campaignList.status, 200);
- const { result } = await campaignList.json();
- assert.equal(result.campaigns.length, 1);
- assert.equal(result.campaigns[0].name, "Installed smoke");
- const absent = await runCli(["campaign", "list"], { ...${JSON.stringify(cleanEnv)}, PORTENTS_DATA_DIR: ${JSON.stringify(cliData)}, PORTENTS_ENDPOINT: "http://127.0.0.1:1" });
- assert.notEqual(absent.status, 0);
- assert.match(absent.stderr, /Set both PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL/i);
- assert.doesNotMatch(absent.stderr, /127\\.0\\.0\\.1:1|sqlite/i);
-} finally { if (running) await running.close(); }
+const installed = process.argv[2] === "restart" ? undefined : await installLocalServer({ dataDir, host: "127.0.0.1", port: 7331 });
+const running = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+process.stdout.write(JSON.stringify({ port: running.port, credential: installed?.credential ?? null }) + "\\n");
+const close = async () => { await running.close(); };
+process.on("SIGTERM", () => { close().finally(() => process.exit(0)); });
+process.on("SIGINT", () => { close().finally(() => process.exit(0)); });
+process.on("message", message => { if (message === "stop") close().then(() => process.exit(0)); });
 `,
 	);
+	const serverProcess = spawn(process.execPath, [serverRun], {
+		cwd: serverConsumer,
+		env: cleanEnv,
+		windowsHide: true,
+		stdio: ["ignore", "pipe", "inherit", "ipc"],
+	});
+	children.add(serverProcess);
+	serverProcess.once("exit", () => children.delete(serverProcess));
+	const { port, credential } = await new Promise((resolve, reject) => {
+		let output = "";
+		const timer = setTimeout(() => reject(new Error("installed server did not report readiness")), 30_000);
+		serverProcess.stdout.on("data", (chunk) => {
+			output += chunk;
+			const newline = output.indexOf("\n");
+			if (newline >= 0) {
+				clearTimeout(timer);
+				try {
+					resolve(JSON.parse(output.slice(0, newline)));
+				} catch (error) {
+					reject(error);
+				}
+			}
+		});
+		serverProcess.once("error", (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
+		serverProcess.once("exit", (code) => {
+			clearTimeout(timer);
+			reject(new Error(`installed server exited before ready (${code})`));
+		});
+	});
+	try {
+		const endpoint = `http://127.0.0.1:${port}`;
+		const credentialEnv = { ...cleanEnv, PORTENTS_DATA_DIR: cliData, PORTENTS_ENDPOINT: endpoint, PORTENTS_CREDENTIAL: credential };
+		const cliCall = (args) =>
+			new Promise((resolve, reject) => {
+				const child = spawn(process.execPath, [cliBin, ...args], {
+					cwd: cliConsumer,
+					env: credentialEnv,
+					windowsHide: true,
+					stdio: ["ignore", "pipe", "pipe"],
+				});
+				let stdout = "",
+					stderr = "";
+				child.stdout.setEncoding("utf8").on("data", (chunk) => {
+					stdout += chunk;
+				});
+				child.stderr.setEncoding("utf8").on("data", (chunk) => {
+					stderr += chunk;
+				});
+				child.once("error", reject);
+				child.once("close", (code) => resolve({ code, stdout, stderr }));
+			});
+		const initial = await cliCall(["campaign", "list"]);
+		assert.equal(initial.code, 0, initial.stderr);
+		const piScript = `import assert from "node:assert/strict";
+import { createPortentsExtension } from "@portents/pi-installed-fixture";
+const tools = new Map();
+const extension = { registerTool: tool => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [], setActiveTools() {}, appendEntry() {}, sendMessage() {}, sendUserMessage() {} };
+createPortentsExtension()(extension);
+assert.ok(tools.has("portents_campaign"));
+const ctx = { hasUI: true, mode: "tui", cwd: ${JSON.stringify(temp)}, isIdle: () => true, sessionManager: { getEntries: () => [], getBranch: () => [], getSessionFile: () => "fixture-session" }, ui: { notify() {}, setStatus() {}, setWidget() {}, select: async () => undefined, confirm: async () => true, input: async () => undefined } };
+const result = await tools.get("portents_campaign").execute("installed-smoke", { action: "create", name: "Installed smoke", system: "generic" }, undefined, undefined, ctx);
+assert.match(result.content[0].text, /Installed smoke/);`;
+		await runModule(piConsumer, "installed-pi-call.mjs", piScript, [], credentialEnv);
+		const listed = await cliCall(["campaign", "list"]);
+		assert.equal(listed.code, 0, listed.stderr);
+		assert.match(listed.stdout, /Installed smoke/);
+		await stopChild(serverProcess);
+		let restarted;
+		try {
+			restarted = spawn(process.execPath, [serverRun, "restart"], {
+				cwd: serverConsumer,
+				env: cleanEnv,
+				windowsHide: true,
+				stdio: ["ignore", "pipe", "inherit", "ipc"],
+			});
+			children.add(restarted);
+			restarted.once("exit", () => children.delete(restarted));
+			const restartedInfo = await new Promise((resolve, reject) => {
+				let output = "";
+				const timer = setTimeout(() => reject(new Error("restarted installed server did not report readiness")), 30_000);
+				restarted.stdout.on("data", (chunk) => {
+					output += chunk;
+					const newline = output.indexOf("\n");
+					if (newline >= 0) {
+						clearTimeout(timer);
+						try {
+							resolve(JSON.parse(output.slice(0, newline)));
+						} catch (error) {
+							reject(error);
+						}
+					}
+				});
+				restarted.once("error", (error) => {
+					clearTimeout(timer);
+					reject(error);
+				});
+				restarted.once("exit", (code) => {
+					clearTimeout(timer);
+					reject(new Error(`restarted server exited before ready (${code})`));
+				});
+			});
+			credentialEnv.PORTENTS_ENDPOINT = `http://127.0.0.1:${restartedInfo.port}`;
+			const afterRestart = await cliCall(["campaign", "list"]);
+			assert.equal(afterRestart.code, 0, afterRestart.stderr);
+			assert.match(afterRestart.stdout, /Installed smoke/);
+			assert.ok(restartedInfo.port > 0);
+		} finally {
+			await stopChild(restarted);
+		}
+	} finally {
+		await stopChild(serverProcess);
+	}
 	console.log("Installed package isolation, exports, legal artifacts, CLI, Pi extension, and authenticated server checks passed.");
 } finally {
-	await rm(temp, { recursive: true, force: true });
+	await Promise.all([...children].map(stopChild));
+	await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

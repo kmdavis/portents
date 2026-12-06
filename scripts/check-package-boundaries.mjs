@@ -5,9 +5,60 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
+import { builtinModules } from "node:module";
 const forbidden = {
 	"@portents/client": new Set(["@portents/engine", "@portents/server", "@portents/content", "@portents/guidance", "@portents/identity"]),
 	"@portents/engine": new Set(["@portents/server"]),
+};
+const browserPackages = new Set([
+	"@portents/client",
+	"@portents/content",
+	"@portents/content-dnd",
+	"@portents/content-generic",
+	"@portents/content-pf",
+	"@portents/core",
+	"@portents/engine",
+	"@portents/guidance",
+	"@portents/room",
+	"@portents/setting-greywater",
+	"@portents/site",
+]);
+// Identity is server-side, not browser-safe; its node:crypto use is intentional.
+const forbiddenRuntimePackages = new Set(["@portents/server", "@hono/node-server", "better-sqlite3", "sqlite3"]);
+const remoteHosts = new Set(["@portents/cli", "@portents/pi"]);
+const nodeBuiltinRoots = new Set(builtinModules.map((name) => name.replace(/^node:/, "").split("/")[0]));
+const isNodeBuiltin = (specifier) => {
+	const name = specifier.replace(/^node:/, "");
+	const root = name.split("/")[0];
+	return nodeBuiltinRoots.has(root);
+};
+const packageOfDependency = (name, value) => {
+	if (typeof value === "string" && value.startsWith("npm:")) {
+		const target = value.slice(4).split("/");
+		return target[0].startsWith("@") ? `${target[0]}/${target[1]?.split("@")[0]}` : target[0].split("@")[0];
+	}
+	return name;
+};
+const isNativeAdapterSource = (name, file, directory, test) => {
+	if (test) return true;
+	const relative = path.relative(path.join(directory, "src"), file);
+	return (name === "@portents/client" && relative === "node.ts") || (name === "@portents/core" && relative.startsWith(`adapters${path.sep}node${path.sep}`));
+};
+const reachesNodeOnlyEntry = (name, file, specifier, info) => {
+	const targetPackage = workspaceName(specifier);
+	if (targetPackage === "@portents/client" || targetPackage === "@portents/core") {
+		return specifier === `${targetPackage}/node`;
+	}
+	if (!specifier.startsWith(".")) return false;
+	const target = path.resolve(path.dirname(file), specifier).replace(/\.[cm]?[jt]sx?$/, "");
+	const nodeEntry = nodeOnlyEntryPath(name, info.directory);
+	return nodeEntry !== null && (target === nodeEntry || target.startsWith(`${nodeEntry}${path.sep}`));
+};
+const nodeOnlyEntryPath = (name, directory) =>
+	name === "@portents/client" ? path.join(directory, "src", "node") : name === "@portents/core" ? path.join(directory, "src", "adapters", "node") : null;
+const externalPackageName = (specifier) => {
+	const parts = specifier.split("/");
+	return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 };
 const allowed = {
 	"@portents/cli": ["@portents/client", "@portents/content", "@portents/core", "@portents/server"],
@@ -170,7 +221,14 @@ export function analyzePackageBoundaries(root) {
 	for (const [name, info] of packages) {
 		const manifest = info.manifest;
 		for (const category of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
-			for (const dependency of Object.keys(manifest[category] ?? {})) {
+			for (const [dependency, value] of Object.entries(manifest[category] ?? {})) {
+				const target = packageOfDependency(dependency, value);
+				const runtimeSensitive = browserPackages.has(name) || remoteHosts.has(name);
+				const allowedServerTestDependency =
+					category === "devDependencies" && remoteHosts.has(name) && dependency === "@portents/server" && value === "workspace:*";
+				if (runtimeSensitive && forbiddenRuntimePackages.has(target) && !allowedServerTestDependency) {
+					errors.push(`${name} must not declare browser-incompatible ${target} in ${category}`);
+				}
 				if (!dependency.startsWith("@portents/")) continue;
 				if (forbidden[name]?.has(dependency)) errors.push(`${name} must not depend on ${dependency}`);
 				if (category === "optionalDependencies") errors.push(`${name} must not place workspace dependency ${dependency} in optionalDependencies`);
@@ -189,8 +247,20 @@ export function analyzePackageBoundaries(root) {
 				for (const { specifier, line } of sourceSpecifiers(file)) {
 					const relativeTarget = relativeWorkspaceName(file, specifier, packages, name);
 					const dependency = workspaceName(specifier) ?? relativeTarget;
-					if (!dependency || dependency === name) continue;
+					const runtimePackage = dependency ?? externalPackageName(specifier);
 					const test = isTestFile(file);
+					const nativeAdapterSource = isNativeAdapterSource(name, file, info.directory, test);
+					if (browserPackages.has(name) && !nativeAdapterSource && reachesNodeOnlyEntry(name, file, specifier, info)) {
+						errors.push(`${name} ${path.relative(info.directory, file)}:${line} reaches Node-only package entry via ${specifier}`);
+					}
+					const runtimeImportSensitive = browserPackages.has(name) || (remoteHosts.has(name) && !test);
+					if (runtimeImportSensitive && forbiddenRuntimePackages.has(runtimePackage)) {
+						errors.push(`${name} ${path.relative(info.directory, file)}:${line} imports browser-incompatible ${specifier}`);
+					}
+					if (browserPackages.has(name) && isNodeBuiltin(specifier) && !nativeAdapterSource) {
+						errors.push(`${name} ${path.relative(info.directory, file)}:${line} imports Node builtin ${specifier} outside a test or explicit native adapter`);
+					}
+					if (!dependency || dependency === name) continue;
 					if (!test && packages.has(dependency)) graph.get(name).add(dependency);
 					if (relativeTarget) {
 						errors.push(`${name} ${path.relative(info.directory, file)}:${line} crosses workspace boundary with relative import ${specifier}`);

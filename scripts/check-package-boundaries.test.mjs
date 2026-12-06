@@ -73,7 +73,7 @@ test("detects source cycles and statically known require edges", () => {
 		"packages/engine/src/a.ts": 'import "@portents/client/protocol";\nimport "@portents/client/node";\n',
 	});
 	assert.ok(errors.some((error) => error.includes("Workspace dependency cycle")));
-	assert.ok(errors.some((error) => error.includes("Node-only @portents/client/node outside CLI/Pi")));
+	assert.ok(errors.some((error) => error.includes("reaches Node-only package entry") && error.includes("@portents/client/node")));
 });
 
 test("rejects production imports satisfied only by a development dependency", () => {
@@ -121,4 +121,56 @@ test("rejects a workspace package without an explicit graph policy", () => {
 		"packages/unreviewed/package.json": manifest("@portents/unreviewed"),
 	});
 	assert.ok(errors.some((error) => error.includes("Unlisted workspace package @portents/unreviewed")));
+});
+test("rejects browser-incompatible runtime dependencies in every manifest category and through npm aliases", () => {
+	const errors = check({
+		"packages/core/package.json": manifest("@portents/core", {
+			optionalDependencies: { "better-sqlite3": "^12.2.0" },
+		}),
+		"packages/client/package.json": manifest("@portents/client", {
+			peerDependencies: { "native-sqlite": "npm:better-sqlite3@^12.2.0" },
+			devDependencies: { "@portents/core": "workspace:*" },
+		}),
+		"packages/engine/package.json": manifest("@portents/engine", {
+			dependencies: { "local-server": "npm:@portents/server@workspace:*", "@hono/node-server": "^1.0.0" },
+		}),
+		"packages/pi/package.json": manifest("@portents/pi", {
+			dependencies: { "better-sqlite3": "^12.2.0" },
+			devDependencies: { "@portents/server": "workspace:*" },
+		}),
+	});
+	assert.ok(errors.some((error) => error.includes("browser-incompatible better-sqlite3 in optionalDependencies")));
+	assert.ok(errors.some((error) => error.includes("browser-incompatible better-sqlite3 in peerDependencies")));
+	assert.ok(errors.some((error) => error.includes("browser-incompatible @portents/server in dependencies")));
+	assert.ok(errors.some((error) => error.includes("browser-incompatible @hono/node-server in dependencies")));
+	assert.ok(errors.some((error) => error.includes("@portents/pi must not declare browser-incompatible better-sqlite3 in dependencies")));
+	assert.ok(!errors.some((error) => error.includes("@portents/pi must not declare browser-incompatible @portents/server in devDependencies")));
+});
+
+test("rejects browser-facing imports of native and server runtime packages", () => {
+	const errors = check({
+		"packages/client/src/native.ts": 'import Database from "better-sqlite3";\nimport "fs";\n',
+		"packages/core/src/native.ts": 'import "node:sqlite";\n',
+		"packages/engine/src/server.ts": 'import "@portents/server/runtime";\nimport "@hono/node-server";\n',
+	});
+	assert.ok(errors.some((error) => error.includes("imports browser-incompatible better-sqlite3")));
+	assert.ok(errors.some((error) => error.includes("imports Node builtin fs")));
+	assert.ok(errors.some((error) => error.includes("imports Node builtin node:sqlite")));
+	assert.ok(errors.some((error) => error.includes("imports browser-incompatible @portents/server/runtime")));
+	assert.ok(errors.some((error) => error.includes("imports browser-incompatible @hono/node-server")));
+});
+
+test("rejects client self and relative imports that reach its Node-only entry", () => {
+	const errors = check({
+		"packages/client/src/browser.ts": 'import "@portents/client/node";\nimport "./node.ts";\n',
+	});
+	assert.ok(errors.filter((error) => error.includes("reaches Node-only package entry") && error.includes("@portents/client/node")).length === 1);
+	assert.ok(errors.some((error) => error.includes("reaches Node-only package entry") && error.includes("./node.ts")));
+});
+test("allows the server-only identity package to import Node crypto", () => {
+	const errors = check({
+		"packages/identity/package.json": manifest("@portents/identity"),
+		"packages/identity/src/index.ts": 'import { createHash } from "node:crypto";\n',
+	});
+	assert.ok(!errors.some((error) => error.includes("Node builtin node:crypto")));
 });
