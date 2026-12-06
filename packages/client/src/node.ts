@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { CommandClientOptions } from "./client.ts";
+import { ProtocolCommandError, type CommandClientOptions } from "./client.ts";
 import { createHttpCommandClient } from "./http-client.ts";
-import type { Command, ResultFor } from "./protocol.ts";
+import { ProtocolValidationError, type Command, type ResultFor } from "./protocol.ts";
 export interface ConfiguredCommandClient {
 	execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>>;
 	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }>;
@@ -103,14 +103,28 @@ function environmentConfig(): EndpointClientConfig | undefined {
 	return { mode: "remote", endpoint, credential };
 }
 
-async function authenticate(config: EndpointClientConfig): Promise<ConfiguredCommandClient> {
+function configuredClient(config: EndpointClientConfig): ConfiguredCommandClient {
 	const client = createHttpCommandClient({ endpoint: config.endpoint, credential: config.credential });
-	try {
-		await client.execute({ type: "campaign.list" });
-	} catch {
-		throw new Error(`Cannot authenticate with the configured Portents server. ${recovery}`);
+	async function request<T>(operation: () => Promise<T>): Promise<T> {
+		try {
+			return await operation();
+		} catch (error) {
+			if (error instanceof ProtocolCommandError || error instanceof ProtocolValidationError) throw error;
+			throw new Error(`Cannot connect to the configured Portents server. ${recovery}`, { cause: error });
+		}
 	}
-	return client;
+	return {
+		execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
+			return request(() => client.execute(command, options));
+		},
+		executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }> {
+			return request(() => client.executeWithRevision(command, options));
+		},
+	};
+}
+
+async function authenticate(config: EndpointClientConfig): Promise<void> {
+	await configuredClient(config).execute({ type: "campaign.list" });
 }
 
 export async function saveRemoteCommandConfig(endpoint: string, credential: string): Promise<void> {
@@ -131,5 +145,5 @@ export async function withCommandClient<T>(callback: (client: ConfiguredCommandC
 	const config = environmentConfig() ?? (await readConfig(join(process.env.PORTENTS_DATA_DIR ?? DEFAULT_DATA_DIRECTORY, "cli-credentials.json")));
 	if (!config) throw new Error(`No Portents server is configured. ${recovery}`);
 	if (config.mode === "legacy-local") throw new Error(legacyLocalRecovery);
-	return callback(await authenticate(config));
+	return callback(configuredClient(config));
 }

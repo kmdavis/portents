@@ -9,7 +9,7 @@
 process.env.NO_COLOR = "1";
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -559,7 +559,7 @@ describe("server-backed campaign commands", () => {
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
-			assert.equal(requests, 3);
+			assert.equal(requests, 2);
 			assert.doesNotMatch(result.stdout + result.stderr, new RegExp(credential));
 		} finally {
 			globalThis.fetch = previousFetch;
@@ -641,6 +641,51 @@ describe("server-backed campaign commands", () => {
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+		}
+	});
+	it("uses a normalized IPv6 loopback endpoint when available", async (context) => {
+		const probe = createNetServer();
+		let port: number;
+		try {
+			port = await new Promise<number>((resolve, reject) => {
+				probe.once("error", reject);
+				probe.listen(0, "::1", () => {
+					const address = probe.address();
+					if (!address || typeof address === "string") return reject(new Error("No ephemeral port"));
+					resolve(address.port);
+				});
+			});
+		} catch (error) {
+			if (typeof error === "object" && error !== null && "code" in error && ["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"].includes(String(error.code))) {
+				context.skip("IPv6 loopback is unavailable");
+				return;
+			}
+			throw error;
+		}
+		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
+
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "ipv6-server");
+		const fallbackDir = join(scratch, "must-not-be-used-ipv6");
+		const installed = await installLocalServer({ dataDir, host: "::1", port });
+		assert.equal(installed.endpoint, `http://[::1]:${port}`);
+		const server = await startServer({ dataDir, host: "::1", port });
+		try {
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
+			process.env.PORTENTS_ENDPOINT = installed.endpoint;
+			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			const listed = await cli("campaign", "list", "--json");
+			assert.equal(listed.code, 0, listed.stderr);
+			assert.deepEqual(JSON.parse(listed.stdout), []);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
 		} finally {
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];

@@ -58,7 +58,7 @@ test("saves authenticated remote config and loads it without logging credentials
 	if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600);
 	const before = calls;
 	await withCommandClient(async (client) => assert.deepEqual(await client.execute({ type: "campaign.list" }), { type: "campaigns", campaigns: [] }));
-	assert.equal(calls, before + 2);
+	assert.equal(calls, before + 1);
 });
 
 test("requires both environment values and preserves injected clients", async () => {
@@ -121,7 +121,7 @@ test("requires explicit endpoint confirmation for old local configs and honors r
 		process.env.PORTENTS_ENDPOINT = endpoint;
 		process.env.PORTENTS_CREDENTIAL = credential;
 		await withCommandClient(async (client) => assert.deepEqual(await client.execute({ type: "campaign.list" }), { type: "campaigns", campaigns: [] }));
-		assert.equal(calls, callsBefore + 2);
+		assert.equal(calls, callsBefore + 1);
 	} finally {
 		globalThis.fetch = previousFetch;
 		if (previousEndpoint === undefined) delete process.env.PORTENTS_ENDPOINT;

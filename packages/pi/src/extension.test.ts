@@ -295,6 +295,7 @@ describe("remote server transport", () => {
 		const previousCredential = process.env.PORTENTS_CREDENTIAL;
 		const secret = "pi-test-secret-must-not-appear";
 		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
 			process.env.PORTENTS_ENDPOINT = "http://127.0.0.1:1";
 			process.env.PORTENTS_CREDENTIAL = secret;
 			const { pi, h } = makeHarness();
@@ -308,6 +309,7 @@ describe("remote server transport", () => {
 				},
 			);
 			assert.equal(existsSync(join(dataDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(dataDir, "cli-credentials.json")), false);
 		} finally {
 			if (previousDataDir === undefined) delete process.env.PORTENTS_DATA_DIR;
 			else process.env.PORTENTS_DATA_DIR = previousDataDir;
@@ -316,6 +318,83 @@ describe("remote server transport", () => {
 			if (previousCredential === undefined) delete process.env.PORTENTS_CREDENTIAL;
 			else process.env.PORTENTS_CREDENTIAL = previousCredential;
 			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+	it("uses the independently configured server registry for custom table rolls", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-custom-registry-"));
+		const fallbackDir = mkdtempSync(join(tmpdir(), "portents-pi-custom-registry-fallback-"));
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const customPack = {
+			id: "server-only-pack",
+			tables: [
+				{
+					id: "server-only-table",
+					name: "Server-only table",
+					dice: "1d1",
+					entries: [{ range: [1, 1] as const, text: "from the independent server registry" }],
+				},
+			],
+		};
+		const serverRegistry = createRegistry([...commonContent, customPack]);
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0, registry: serverRegistry });
+		try {
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
+			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
+			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			const { pi, h } = makeHarness();
+			createPortentsExtension({ extraPacks: [customPack] })(pi as never);
+			const result = await h.tools
+				.get("portents_table")!
+				.execute("custom-server-table", { action: "roll", table: "server-only-table" }, undefined, undefined, makeCtx(h));
+			assert.match(result.content[0]?.text ?? "", /from the independent server registry/);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+			rmSync(dataDir, { recursive: true, force: true });
+			rmSync(fallbackDir, { recursive: true, force: true });
+		}
+	});
+
+	it("preserves authentication errors and never falls back to local storage", async () => {
+		const serverDataDir = mkdtempSync(join(tmpdir(), "portents-pi-invalid-auth-server-"));
+		const fallbackDir = mkdtempSync(join(tmpdir(), "portents-pi-invalid-auth-fallback-"));
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const installed = await installLocalServer({ dataDir: serverDataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir: serverDataDir, host: "127.0.0.1", port: 0 });
+		const invalidCredential = "invalid-remote-credential";
+		try {
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
+			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
+			process.env.PORTENTS_CREDENTIAL = invalidCredential;
+			const { pi, h } = makeHarness();
+			createPortentsExtension()(pi as never);
+			await assert.rejects(
+				() => h.tools.get("portents_campaign")!.execute("invalid-auth", { action: "list" }, undefined, undefined, makeCtx(h)),
+				(error: Error) => {
+					assert.equal(error.name, "ProtocolCommandError");
+					assert.equal(error.message, "Authentication is required");
+					assert.doesNotMatch(error.message, new RegExp(invalidCredential));
+					return true;
+				},
+			);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+			rmSync(serverDataDir, { recursive: true, force: true });
+			rmSync(fallbackDir, { recursive: true, force: true });
 		}
 	});
 
