@@ -34,17 +34,23 @@
       "development": "./src/protocol.ts",
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"
+    },
+    "./node": {
+      "development": "./src/node.ts",
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "test": "node --conditions=development --test src/protocol.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.node.json --types node",
+    "test": "node --conditions=development --test src/protocol.test.ts src/node.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit --types node && tsc -p tsconfig.node.json --noEmit --types node"
   },
   "peerDependencies": {
     "@portents/core": "workspace:*"
   },
   "devDependencies": {
-    "@portents/core": "workspace:*"
+    "@portents/core": "workspace:*",
+    "@types/node": "^26.6.11"
   }
 }

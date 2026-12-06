@@ -16,9 +16,11 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { commonContent } from "@portents/content";
 import { LIKELIHOODS, ORACLE_KINDS, parseDocument, stringifyDocument, type ContentRegistry, createRegistry } from "@portents/core";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic } from "@portents/guidance";
-import { SqliteStorage, type ConfiguredCommandClient, installLocalServer, startServer } from "@portents/server";
+import { SqliteStorage, installLocalServer, startServer } from "@portents/server";
 import { createHttpCommandClient, type CommandClientOptions } from "@portents/client";
+import type { ConfiguredCommandClient } from "@portents/client/node";
 import type { Command, ResultFor } from "@portents/client/protocol";
+import { saveRemoteCommandConfig } from "@portents/client/node";
 
 /** The same registry the extension builds, so these tests see the shipped prose. */
 const registry: ContentRegistry = createRegistry(commonContent);
@@ -30,7 +32,17 @@ writeFileSync(fakeSessionFile, "{}\n");
 process.env.PORTENTS_DATA_DIR = home;
 delete process.env.PORTENTS_ENDPOINT;
 delete process.env.PORTENTS_CREDENTIAL;
-after(() => rmSync(home, { recursive: true, force: true }));
+let closeFixtureServer: (() => Promise<void>) | undefined;
+before(async () => {
+	const installed = await installLocalServer({ dataDir: home, host: "127.0.0.1" });
+	const server = await startServer({ dataDir: home, host: "127.0.0.1", port: 0 });
+	closeFixtureServer = server.close;
+	await saveRemoteCommandConfig(`http://127.0.0.1:${server.port}`, installed.credential);
+});
+after(async () => {
+	await closeFixtureServer?.();
+	rmSync(home, { recursive: true, force: true });
+});
 
 interface ToolDef {
 	name: string;
@@ -225,84 +237,167 @@ const loaded = extensionModule.default as (pi: unknown) => void;
 const createPortentsExtension = extensionModule.createPortentsExtension as typeof extensionModule.createPortentsExtension;
 
 describe("configured content", () => {
-	it("appends extra data-only packs through the extension factory", async () => {
-		const extra = {
-			id: "injected-test-pack",
-			tables: [{ id: "injected-table", name: "Injected", dice: "1d1", entries: [{ range: [1, 1] as const, text: "from an extra pack" }] }],
-		};
-		const { pi, h } = makeHarness();
-		createPortentsExtension({ extraPacks: [extra] })(pi as never);
-		const ctx = makeCtx(h);
-		const campaign = h.tools.get("portents_campaign")!;
-		await campaign.execute("t", { action: "create", name: "Injected Content Test", system: "generic" }, undefined, undefined, ctx);
-		const table = h.tools.get("portents_table")!;
-		const result = await table.execute("t", { action: "roll", table: "injected-table" }, undefined, undefined, ctx);
-		assert.match(result.content[0].text, /from an extra pack/);
-	});
-
 	it("rejects an exact registry combined with extra packs", () => {
 		assert.throws(() => createPortentsExtension({ registry: createRegistry([]), extraPacks: [] }), /either registry or extraPacks/);
 	});
 });
 
 describe("remote server transport", () => {
-	it("uses configured endpoint and credential for real authenticated campaign commands", async () => {
-		const remoteHome = mkdtempSync(join(tmpdir(), "portents-pi-remote-"));
+	it("uses saved endpoint credentials for durable authenticated campaign rolls", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-remote-"));
+		const previousDataDir = process.env.PORTENTS_DATA_DIR;
 		const previousEndpoint = process.env.PORTENTS_ENDPOINT;
 		const previousCredential = process.env.PORTENTS_CREDENTIAL;
-		const extraPack = {
-			id: "remote-test-pack",
-			tables: [{ id: "remote-table", name: "Remote Table", dice: "1d1", entries: [{ range: [1, 1] as const, text: "remote pack result" }] }],
-		};
-		const registry = createRegistry([...commonContent, extraPack]);
-		const installed = await installLocalServer({ dataDir: remoteHome, host: "127.0.0.1" });
-		const server = await startServer({ dataDir: remoteHome, host: "127.0.0.1", port: 0, registry });
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
 		try {
-			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
-			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			delete process.env.PORTENTS_ENDPOINT;
+			delete process.env.PORTENTS_CREDENTIAL;
+			await saveRemoteCommandConfig(`http://127.0.0.1:${server.port}`, installed.credential);
 			const { pi, h } = makeHarness();
-			createPortentsExtension({ extraPacks: [extraPack] })(pi as never);
-			const tool = h.tools.get("portents_campaign")!;
-			const result = await tool.execute("remote-create", { action: "create", name: "Remote Pi Campaign", system: "generic" }, undefined, undefined, makeCtx(h));
-			assert.match(result.content[0].text, /Remote Pi Campaign/);
-			const table = await h.tools
-				.get("portents_table")!
-				.execute("remote-table-roll", { action: "roll", table: "remote-table" }, undefined, undefined, makeCtx(h));
-			assert.match(table.content[0].text, /remote pack result/);
-			const campaigns = await createHttpCommandClient({
+			createPortentsExtension()(pi as never);
+			const ctx = makeCtx(h);
+			const campaignResult = await h.tools
+				.get("portents_campaign")!
+				.execute("remote-create", { action: "create", name: "Remote Pi Campaign", system: "generic" }, undefined, undefined, ctx);
+			assert.match(campaignResult.content[0].text, /Remote Pi Campaign/);
+			const campaignId = selectedCampaignId(h)!;
+			const roll = await h.tools.get("portents_roll")!.execute("remote-roll", { expression: "1d1", kind: "damage" }, undefined, undefined, ctx);
+			assert.match(roll.content[0].text, /1/);
+			const remoteClient = createHttpCommandClient({
 				endpoint: `http://127.0.0.1:${server.port}`,
 				credential: installed.credential,
-			}).execute({ type: "campaign.list" });
+			});
+			const campaigns = await remoteClient.execute({ type: "campaign.list" });
 			assert.equal(campaigns.campaigns.length, 1);
 			assert.equal(campaigns.campaigns[0]?.name, "Remote Pi Campaign");
-			const fallbackHome = mkdtempSync(join(tmpdir(), "portents-pi-no-fallback-"));
-			const previousDataDir = process.env.PORTENTS_DATA_DIR;
-			try {
-				process.env.PORTENTS_DATA_DIR = fallbackHome;
-				process.env.PORTENTS_CREDENTIAL = "invalid-remote-credential";
-				const { pi: fallbackPi, h: fallbackHarness } = makeHarness();
-				createPortentsExtension()(fallbackPi as never);
-				await assert.rejects(
-					() =>
-						fallbackHarness.tools.get("portents_campaign")!.execute("invalid-remote-auth", { action: "list" }, undefined, undefined, makeCtx(fallbackHarness)),
-					/Authentication is required/,
-				);
-				assert.equal(existsSync(join(fallbackHome, "portents.sqlite")), false);
-			} finally {
-				if (previousDataDir === undefined) delete process.env.PORTENTS_DATA_DIR;
-				else process.env.PORTENTS_DATA_DIR = previousDataDir;
-				process.env.PORTENTS_CREDENTIAL = installed.credential;
-				rmSync(fallbackHome, { recursive: true, force: true });
-			}
+			const context = await remoteClient.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.equal(context.campaign.rolls, 1);
+			assert.equal(context.recentLedger.length, 1);
+			assert.equal(context.recentLedger[0]?.kind, "damage");
 		} finally {
+			if (previousDataDir === undefined) delete process.env.PORTENTS_DATA_DIR;
+			else process.env.PORTENTS_DATA_DIR = previousDataDir;
 			if (previousEndpoint === undefined) delete process.env.PORTENTS_ENDPOINT;
 			else process.env.PORTENTS_ENDPOINT = previousEndpoint;
 			if (previousCredential === undefined) delete process.env.PORTENTS_CREDENTIAL;
 			else process.env.PORTENTS_CREDENTIAL = previousCredential;
 			await server.close();
-			rmSync(remoteHome, { recursive: true, force: true });
+			rmSync(dataDir, { recursive: true, force: true });
 		}
 	});
+
+	it("reports unavailable configured servers without exposing credentials or creating local storage", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-unavailable-"));
+		const previousDataDir = process.env.PORTENTS_DATA_DIR;
+		const previousEndpoint = process.env.PORTENTS_ENDPOINT;
+		const previousCredential = process.env.PORTENTS_CREDENTIAL;
+		const secret = "pi-test-secret-must-not-appear";
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			process.env.PORTENTS_ENDPOINT = "http://127.0.0.1:1";
+			process.env.PORTENTS_CREDENTIAL = secret;
+			const { pi, h } = makeHarness();
+			createPortentsExtension()(pi as never);
+			await assert.rejects(
+				() => h.tools.get("portents_campaign")!.execute("offline", { action: "list" }, undefined, undefined, makeCtx(h)),
+				(error: Error) => {
+					assert.match(error.message, /server|start/i);
+					assert.equal(error.message.includes(secret), false);
+					return true;
+				},
+			);
+			assert.equal(existsSync(join(dataDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(dataDir, "cli-credentials.json")), false);
+		} finally {
+			if (previousDataDir === undefined) delete process.env.PORTENTS_DATA_DIR;
+			else process.env.PORTENTS_DATA_DIR = previousDataDir;
+			if (previousEndpoint === undefined) delete process.env.PORTENTS_ENDPOINT;
+			else process.env.PORTENTS_ENDPOINT = previousEndpoint;
+			if (previousCredential === undefined) delete process.env.PORTENTS_CREDENTIAL;
+			else process.env.PORTENTS_CREDENTIAL = previousCredential;
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+	it("uses the independently configured server registry for custom table rolls", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-custom-registry-"));
+		const fallbackDir = mkdtempSync(join(tmpdir(), "portents-pi-custom-registry-fallback-"));
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const customPack = {
+			id: "server-only-pack",
+			tables: [
+				{
+					id: "server-only-table",
+					name: "Server-only table",
+					dice: "1d1",
+					entries: [{ range: [1, 1] as const, text: "from the independent server registry" }],
+				},
+			],
+		};
+		const serverRegistry = createRegistry([...commonContent, customPack]);
+		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0, registry: serverRegistry });
+		try {
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
+			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
+			process.env.PORTENTS_CREDENTIAL = installed.credential;
+			const { pi, h } = makeHarness();
+			createPortentsExtension({ extraPacks: [customPack] })(pi as never);
+			const result = await h.tools
+				.get("portents_table")!
+				.execute("custom-server-table", { action: "roll", table: "server-only-table" }, undefined, undefined, makeCtx(h));
+			assert.match(result.content[0]?.text ?? "", /from the independent server registry/);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+			rmSync(dataDir, { recursive: true, force: true });
+			rmSync(fallbackDir, { recursive: true, force: true });
+		}
+	});
+
+	it("preserves authentication errors and never falls back to local storage", async () => {
+		const serverDataDir = mkdtempSync(join(tmpdir(), "portents-pi-invalid-auth-server-"));
+		const fallbackDir = mkdtempSync(join(tmpdir(), "portents-pi-invalid-auth-fallback-"));
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const installed = await installLocalServer({ dataDir: serverDataDir, host: "127.0.0.1" });
+		const server = await startServer({ dataDir: serverDataDir, host: "127.0.0.1", port: 0 });
+		const invalidCredential = "invalid-remote-credential";
+		try {
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
+			process.env.PORTENTS_ENDPOINT = `http://127.0.0.1:${server.port}`;
+			process.env.PORTENTS_CREDENTIAL = invalidCredential;
+			const { pi, h } = makeHarness();
+			createPortentsExtension()(pi as never);
+			await assert.rejects(
+				() => h.tools.get("portents_campaign")!.execute("invalid-auth", { action: "list" }, undefined, undefined, makeCtx(h)),
+				(error: Error) => {
+					assert.equal(error.name, "ProtocolCommandError");
+					assert.equal(error.message, "Authentication is required");
+					assert.doesNotMatch(error.message, new RegExp(invalidCredential));
+					return true;
+				},
+			);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+			rmSync(serverDataDir, { recursive: true, force: true });
+			rmSync(fallbackDir, { recursive: true, force: true });
+		}
+	});
+
 	it("resumes an id-less legacy roll over HTTP without inventing actor attribution", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "portents-pi-legacy-roll-"));
 		const installed = await installLocalServer({ dataDir, host: "127.0.0.1" });
@@ -979,7 +1074,7 @@ describe("extension", async () => {
 		harnessCampaignId = selectedCampaignId(h)!;
 	});
 
-	it("automatically installs and starts its local authenticated server", () => {
+	it("uses the explicitly configured isolated fixture server", () => {
 		assert.ok(existsSync(join(home, "cli-credentials.json")));
 		assert.ok(existsSync(join(home, "portents.sqlite")));
 		assert.ok(harnessCampaignId.length > 0);

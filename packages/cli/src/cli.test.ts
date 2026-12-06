@@ -9,8 +9,7 @@
 process.env.NO_COLOR = "1";
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -408,99 +407,25 @@ describe("help and errors", () => {
 });
 
 describe("server-backed campaign commands", () => {
-	it("automatically provisions a local authenticated server and preserves campaign state", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
-		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "auto-server");
-		let receivedRequests = 0;
-		let receivedAuthorization: string | undefined;
-		const occupied = createHttpServer((request, response) => {
-			receivedRequests++;
-			receivedAuthorization = request.headers.authorization;
-			response.end("{}");
-		});
-		const port = await new Promise<number>((resolve, reject) => {
-			occupied.once("error", reject);
-			occupied.listen(0, "127.0.0.1", () => {
-				const address = occupied.address();
-				if (!address || typeof address === "string") return reject(new Error("No ephemeral port"));
-				resolve(address.port);
-			});
-		});
-		try {
-			process.env.PORTENTS_DATA_DIR = dataDir;
-			process.env.PORTENTS_HOST = "127.0.0.1";
-			process.env.PORTENTS_PORT = String(port);
-			delete process.env.PORTENTS_ENDPOINT;
-			delete process.env.PORTENTS_CREDENTIAL;
-			const created = await cli("campaign", "create", "First Session", "--system", "dnd5e", "--json");
-			assert.equal(created.code, 0, created.stderr);
-			const campaign = JSON.parse(created.stdout) as { id: string; revision: number };
-			assert.ok(campaign.id);
-			assert.equal(campaign.revision, 0);
-			const listed = await cli("campaign", "list", "--json");
-			assert.equal(listed.code, 0, listed.stderr);
-			assert.deepEqual(
-				JSON.parse(listed.stdout).map((entry: { id: string }) => entry.id),
-				[campaign.id],
-			);
-			const rolled = await cli("campaign", "roll", campaign.id, "1d6+2", "--json");
-			assert.equal(rolled.code, 0, rolled.stderr);
-			assert.equal(JSON.parse(rolled.stdout).totals.length, 1);
-			assert.ok(JSON.parse(rolled.stdout).ledger.length > 0);
-			assert.equal(receivedRequests, 0);
-			assert.equal(receivedAuthorization, undefined);
-		} finally {
-			for (const [name, value] of previous) {
-				if (value === undefined) delete process.env[name];
-				else process.env[name] = value;
-			}
-			await new Promise<void>((resolve, reject) => occupied.close((error) => (error ? reject(error) : resolve())));
-		}
-	});
-
-	it("publishes complete credentials when concurrent commands provision the same directory", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
-		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "concurrent-provision");
-		try {
-			process.env.PORTENTS_DATA_DIR = dataDir;
-			delete process.env.PORTENTS_HOST;
-			delete process.env.PORTENTS_PORT;
-			delete process.env.PORTENTS_ENDPOINT;
-			delete process.env.PORTENTS_CREDENTIAL;
-			const results = await Promise.all([cli("campaign", "list"), cli("campaign", "list")]);
-			assert.deepEqual(
-				results.map((result) => result.code),
-				[0, 0],
-			);
-			const config = JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")) as { credential?: string };
-			assert.ok(config.credential);
-		} finally {
-			for (const [name, value] of previous) {
-				if (value === undefined) delete process.env[name];
-				else process.env[name] = value;
-			}
-		}
-	});
-
-	it("repairs credential-file permissions before reading on POSIX", {
-		skip: process.platform === "win32" ? "POSIX file mode bits are not portable to Windows" : false,
-	}, async () => {
+	it("reports unavailable configured servers without exposing credentials or provisioning", async () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "private-config");
-		const configPath = join(dataDir, "cli-credentials.json");
+		const dataDir = join(scratch, "unavailable");
+		const secret = `ptl1_${"s".repeat(43)}`;
 		try {
+			mkdirSync(dataDir, { recursive: true });
+			writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential: secret }));
 			process.env.PORTENTS_DATA_DIR = dataDir;
 			delete process.env.PORTENTS_ENDPOINT;
 			delete process.env.PORTENTS_CREDENTIAL;
-			const initialized = await cli("campaign", "list");
-			assert.equal(initialized.code, 0, initialized.stderr);
-			chmodSync(configPath, 0o644);
-			const listed = await cli("campaign", "list");
-			assert.equal(listed.code, 0, listed.stderr);
-			assert.equal(statSync(configPath).mode & 0o777, 0o600);
+			const result = await cli("campaign", "list");
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, /server/i);
+			assert.doesNotMatch(result.stderr, new RegExp(secret));
+			assert.deepEqual(JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")), {
+				mode: "local",
+				credential: secret,
+			});
 		} finally {
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
@@ -509,10 +434,58 @@ describe("server-backed campaign commands", () => {
 		}
 	});
 
-	it("recovers access to an existing local server without rotating its credential", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+	it("requires both environment credentials and endpoint", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "recovery");
+		try {
+			process.env.PORTENTS_DATA_DIR = join(scratch, "partial-env");
+			process.env.PORTENTS_ENDPOINT = "http://127.0.0.1:7331";
+			delete process.env.PORTENTS_CREDENTIAL;
+			const result = await cli("campaign", "list");
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, /both PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL/);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	});
+
+	it("requires explicit endpoint confirmation for old local configuration", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "legacy-local");
+		const credential = `ptl1_${"x".repeat(43)}`;
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential }));
+		const previousFetch = globalThis.fetch;
+		let requests = 0;
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			delete process.env.PORTENTS_ENDPOINT;
+			delete process.env.PORTENTS_CREDENTIAL;
+			globalThis.fetch = async () => {
+				requests++;
+				throw new Error("legacy credentials must not be sent");
+			};
+			const listed = await cli("campaign", "list", "--json");
+			assert.equal(listed.code, 1);
+			assert.match(listed.stderr, /Legacy local credentials have no saved endpoint/);
+			assert.equal(requests, 0);
+		} finally {
+			globalThis.fetch = previousFetch;
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	});
+
+	it("saves authenticated remote profiles without exposing their credentials", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "saved-remote-config");
 		const probe = createNetServer();
 		const port = await new Promise<number>((resolve, reject) => {
 			probe.once("error", reject);
@@ -526,91 +499,70 @@ describe("server-backed campaign commands", () => {
 		const installed = await installLocalServer({ dataDir, host: "127.0.0.1", port });
 		const server = await startServer({ dataDir, host: "127.0.0.1", port });
 		try {
-			process.env.PORTENTS_DATA_DIR = dataDir;
+			const configDirectory = join(scratch, "remote-cli-config");
+			process.env.PORTENTS_DATA_DIR = configDirectory;
 			process.env.PORTENTS_ENDPOINT = installed.endpoint;
 			process.env.PORTENTS_CREDENTIAL = installed.credential;
-			const created = await cli("campaign", "create", "Preserved", "--system", "dnd5e", "--json");
-			assert.equal(created.code, 0, created.stderr);
-			const id = (JSON.parse(created.stdout) as { id: string }).id;
-
-			delete process.env.PORTENTS_ENDPOINT;
-			delete process.env.PORTENTS_CREDENTIAL;
-			const missingConfig = await cli("campaign", "list");
-			assert.equal(missingConfig.code, 1);
-			assert.match(missingConfig.stderr, /credential is unavailable/i);
-			assert.match(missingConfig.stderr, /credential-rotate/);
-
-			await server.close();
-			process.env.PORTENTS_CREDENTIAL = installed.credential;
-			const saved = await cli("config", "save", "--local");
-			assert.equal(saved.code, 0, saved.stderr);
-			const stored = JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")) as { mode?: string };
-			assert.equal(stored.mode, "local");
-			delete process.env.PORTENTS_CREDENTIAL;
-			const listed = await cli("campaign", "list", "--json");
-			assert.equal(listed.code, 0, listed.stderr);
-			assert.deepEqual(
-				JSON.parse(listed.stdout).map((campaign: { id: string }) => campaign.id),
-				[id],
-			);
-		} finally {
-			for (const [name, value] of previous) {
-				if (value === undefined) delete process.env[name];
-				else process.env[name] = value;
-			}
-			await server.close();
-		}
-	});
-
-	it("keeps the default config save path for remote profiles", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
-		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "saved-remote-config");
-		const endpoint = "https://server.example.invalid";
-		const credential = `ptl1_${"x".repeat(43)}`;
-		try {
-			process.env.PORTENTS_DATA_DIR = dataDir;
-			process.env.PORTENTS_ENDPOINT = endpoint;
-			process.env.PORTENTS_CREDENTIAL = credential;
 			const saved = await cli("config", "save", "--json");
 			assert.equal(saved.code, 0, saved.stderr);
 			assert.deepEqual(JSON.parse(saved.stdout), { saved: true, mode: "remote" });
-			assert.deepEqual(JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")), {
+			assert.deepEqual(JSON.parse(readFileSync(join(configDirectory, "cli-credentials.json"), "utf8")), {
 				mode: "remote",
-				endpoint,
-				credential,
+				endpoint: installed.endpoint,
+				credential: installed.credential,
 			});
-		} finally {
-			for (const [name, value] of previous) {
-				if (value === undefined) delete process.env[name];
-				else process.env[name] = value;
-			}
-		}
-	});
-
-	it("keeps automatic local servers on an ephemeral loopback endpoint", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
-		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const probe = createNetServer();
-		const port = await new Promise<number>((resolve, reject) => {
-			probe.once("error", reject);
-			probe.listen(0, "127.0.0.1", () => {
-				const address = probe.address();
-				if (!address || typeof address === "string") return reject(new Error("No ephemeral port"));
-				resolve(address.port);
-			});
-		});
-		await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
-		try {
-			process.env.PORTENTS_DATA_DIR = join(scratch, "loopback-server");
-			process.env.PORTENTS_HOST = "0.0.0.0";
-			process.env.PORTENTS_PORT = String(port);
 			delete process.env.PORTENTS_ENDPOINT;
 			delete process.env.PORTENTS_CREDENTIAL;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
+			assert.doesNotMatch(saved.stdout + saved.stderr, new RegExp(installed.credential));
 		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+			await server.close();
+		}
+	});
+
+	it("explicitly saves local credentials for the fixed endpoint without starting a server", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "saved-local");
+		const credential = `ptl1_${"x".repeat(43)}`;
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(join(dataDir, "cli-credentials.json"), JSON.stringify({ mode: "local", credential: "legacy-credential" }));
+		const previousFetch = globalThis.fetch;
+		let requests = 0;
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			delete process.env.PORTENTS_ENDPOINT;
+			process.env.PORTENTS_CREDENTIAL = credential;
+			globalThis.fetch = async (input, init) => {
+				requests++;
+				assert.equal(String(input), "http://127.0.0.1:7331/api/commands");
+				assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${credential}`);
+				return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result: { type: "campaigns", campaigns: [] } }), {
+					headers: { "content-type": "application/json" },
+				});
+			};
+			const result = await cli("config", "save", "--local", "--json");
+			assert.equal(result.code, 0, result.stderr);
+			assert.deepEqual(JSON.parse(result.stdout), { saved: true, mode: "local" });
+			assert.deepEqual(JSON.parse(readFileSync(join(dataDir, "cli-credentials.json"), "utf8")), {
+				mode: "local",
+				endpoint: "http://127.0.0.1:7331",
+				credential,
+			});
+			delete process.env.PORTENTS_CREDENTIAL;
+			const listed = await cli("campaign", "list", "--json");
+			assert.equal(listed.code, 0, listed.stderr);
+			assert.deepEqual(JSON.parse(listed.stdout), []);
+			assert.equal(requests, 2);
+			assert.doesNotMatch(result.stdout + result.stderr, new RegExp(credential));
+		} finally {
+			globalThis.fetch = previousFetch;
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
 				else process.env[name] = value;
@@ -618,7 +570,44 @@ describe("server-backed campaign commands", () => {
 		}
 	});
 
-	it("uses the typed client and reports authentication errors without local fallback", async () => {
+	it("repairs credential-file permissions before reading on POSIX", {
+		skip: process.platform === "win32" ? "POSIX file mode bits are not portable to Windows" : false,
+	}, async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+		const previous = new Map(names.map((name) => [name, process.env[name]]));
+		const dataDir = join(scratch, "private-config");
+		const credential = `ptl1_${"x".repeat(43)}`;
+		const previousFetch = globalThis.fetch;
+		try {
+			process.env.PORTENTS_DATA_DIR = dataDir;
+			process.env.PORTENTS_ENDPOINT = "http://127.0.0.1:7331";
+			process.env.PORTENTS_CREDENTIAL = credential;
+			globalThis.fetch = async (input, init) => {
+				assert.equal(String(input), "http://127.0.0.1:7331/api/commands");
+				assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${credential}`);
+				return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result: { type: "campaigns", campaigns: [] } }), {
+					headers: { "content-type": "application/json" },
+				});
+			};
+			const saved = await cli("config", "save");
+			assert.equal(saved.code, 0, saved.stderr);
+			const configPath = join(dataDir, "cli-credentials.json");
+			chmodSync(configPath, 0o644);
+			delete process.env.PORTENTS_ENDPOINT;
+			delete process.env.PORTENTS_CREDENTIAL;
+			const listed = await cli("campaign", "list");
+			assert.equal(listed.code, 0, listed.stderr);
+			assert.equal(statSync(configPath).mode & 0o777, 0o600);
+		} finally {
+			globalThis.fetch = previousFetch;
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	});
+
+	it("uses a typed injected client without configuring a server", async () => {
 		const client = createCommandClient(async () => ({
 			version: PROTOCOL_VERSION,
 			error: { code: "UNAUTHENTICATED", message: "Authentication is required" },
@@ -629,44 +618,10 @@ describe("server-backed campaign commands", () => {
 		assert.equal(result.stdout, "");
 	});
 
-	it("allows an explicit idempotency key for campaign creation retries", async () => {
-		let request: Record<string, unknown> | undefined;
-		const client = createCommandClient(async (body) => {
-			request = JSON.parse(body) as Record<string, unknown>;
-			return {
-				version: PROTOCOL_VERSION,
-				revision: 0,
-				result: { type: "campaigns", campaigns: [{ id: "id-1", name: "One", system: "dnd5e" }] },
-			};
-		});
-		const result = await run(["campaign", "create", "One", "--system", "dnd5e", "--idempotency-key", "retry-1"], { client });
-		assert.equal(result.code, 0, result.stderr);
-		assert.equal(request?.idempotencyKey, "retry-1");
-		assert.equal((request?.command as { type: string }).type, "campaign.create");
-	});
-	it("reuses an explicit campaign revision and idempotency key for lost-response retries", async () => {
-		const requests: Record<string, unknown>[] = [];
-		const client = createCommandClient(async (body) => {
-			requests.push(JSON.parse(body) as Record<string, unknown>);
-			if (requests.length === 1) throw new Error("simulated lost response after commit");
-			return {
-				version: PROTOCOL_VERSION,
-				revision: 3,
-				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "r-1", kind: "roll" }] },
-			};
-		});
-		const result = await run(["campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll"], { client });
-		assert.equal(result.code, 0, result.stderr);
-		assert.equal(requests.length, 2);
-		assert.deepEqual(requests[1], requests[0]);
-		assert.equal(requests[0]?.expectedRevision, 2);
-		assert.equal(requests[0]?.idempotencyKey, "retry-roll");
-	});
-
-	it("uses endpoint and bearer credentials for remote server commands", async () => {
-		const names = ["PORTENTS_DATA_DIR", "PORTENTS_HOST", "PORTENTS_PORT", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
+	it("uses endpoint and bearer credentials for explicitly started servers", async () => {
+		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
-		const dataDir = join(scratch, "remote-server");
+		const dataDir = join(scratch, "explicit-server");
 		const probe = createNetServer();
 		const port = await new Promise<number>((resolve, reject) => {
 			probe.once("error", reject);
@@ -683,8 +638,6 @@ describe("server-backed campaign commands", () => {
 			process.env.PORTENTS_DATA_DIR = join(scratch, "must-not-be-used");
 			process.env.PORTENTS_ENDPOINT = installed.endpoint;
 			process.env.PORTENTS_CREDENTIAL = installed.credential;
-			delete process.env.PORTENTS_HOST;
-			delete process.env.PORTENTS_PORT;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
@@ -696,7 +649,6 @@ describe("server-backed campaign commands", () => {
 			await server.close();
 		}
 	});
-
 	it("uses a normalized IPv6 loopback endpoint when available", async (context) => {
 		const probe = createNetServer();
 		let port: number;
@@ -721,16 +673,19 @@ describe("server-backed campaign commands", () => {
 		const names = ["PORTENTS_DATA_DIR", "PORTENTS_ENDPOINT", "PORTENTS_CREDENTIAL"] as const;
 		const previous = new Map(names.map((name) => [name, process.env[name]]));
 		const dataDir = join(scratch, "ipv6-server");
+		const fallbackDir = join(scratch, "must-not-be-used-ipv6");
 		const installed = await installLocalServer({ dataDir, host: "::1", port });
 		assert.equal(installed.endpoint, `http://[::1]:${port}`);
 		const server = await startServer({ dataDir, host: "::1", port });
 		try {
-			process.env.PORTENTS_DATA_DIR = join(scratch, "must-not-be-used-ipv6");
+			process.env.PORTENTS_DATA_DIR = fallbackDir;
 			process.env.PORTENTS_ENDPOINT = installed.endpoint;
 			process.env.PORTENTS_CREDENTIAL = installed.credential;
 			const listed = await cli("campaign", "list", "--json");
 			assert.equal(listed.code, 0, listed.stderr);
 			assert.deepEqual(JSON.parse(listed.stdout), []);
+			assert.equal(existsSync(join(fallbackDir, "portents.sqlite")), false);
+			assert.equal(existsSync(join(fallbackDir, "cli-credentials.json")), false);
 		} finally {
 			for (const [name, value] of previous) {
 				if (value === undefined) delete process.env[name];
@@ -738,5 +693,39 @@ describe("server-backed campaign commands", () => {
 			}
 			await server.close();
 		}
+	});
+	it("allows an explicit idempotency key for campaign creation retries", async () => {
+		let request: Record<string, unknown> | undefined;
+		const client = createCommandClient(async (body) => {
+			request = JSON.parse(body) as Record<string, unknown>;
+			return {
+				version: PROTOCOL_VERSION,
+				revision: 0,
+				result: { type: "campaigns", campaigns: [{ id: "id-1", name: "One", system: "dnd5e" }] },
+			};
+		});
+		const result = await run(["campaign", "create", "One", "--system", "dnd5e", "--idempotency-key", "retry-1"], { client });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(request?.idempotencyKey, "retry-1");
+		assert.equal((request?.command as { type: string }).type, "campaign.create");
+	});
+
+	it("reuses an explicit campaign revision and idempotency key for lost-response retries", async () => {
+		const requests: Record<string, unknown>[] = [];
+		const client = createCommandClient(async (body) => {
+			requests.push(JSON.parse(body) as Record<string, unknown>);
+			if (requests.length === 1) throw new Error("simulated lost response after commit");
+			return {
+				version: PROTOCOL_VERSION,
+				revision: 3,
+				result: { type: "roll", lines: ["1d6 → 4"], totals: [4], ledger: [{ id: "r-1", kind: "roll" }] },
+			};
+		});
+		const result = await run(["campaign", "roll", "campaign-1", "1d6", "--expected-revision", "2", "--idempotency-key", "retry-roll"], { client });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(requests.length, 2);
+		assert.deepEqual(requests[1], requests[0]);
+		assert.equal(requests[0]?.expectedRevision, 2);
+		assert.equal(requests[0]?.idempotencyKey, "retry-roll");
 	});
 });

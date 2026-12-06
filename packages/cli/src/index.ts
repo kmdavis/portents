@@ -50,7 +50,7 @@ import { commonContent, decks, dungeonTiles, tables } from "@portents/content";
 import { ProtocolCommandError } from "@portents/client";
 import { intFlag, parseArgs, stringFlag, UsageError } from "./args.ts";
 import { bold, cyan, dim, plain, table } from "./format.ts";
-import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type ConfiguredCommandClient } from "@portents/server";
+import { saveLocalCommandConfig, saveRemoteCommandConfig, withCommandClient, type ConfiguredCommandClient } from "@portents/client/node";
 
 export interface RunResult {
 	readonly code: number;
@@ -364,7 +364,7 @@ async function cmdConfig(argv: readonly string[]): Promise<RunResult> {
 		if (process.env.PORTENTS_ENDPOINT !== undefined) throw new UsageError("Unset PORTENTS_ENDPOINT before using `config save --local`.");
 		if (!credential) throw new UsageError("config save --local requires PORTENTS_CREDENTIAL");
 		await saveLocalCommandConfig(credential);
-		return flags.json ? json({ saved: true, mode: "local" }) : ok("Saved local credentials; campaign commands will start this installation automatically.");
+		return flags.json ? json({ saved: true, mode: "local" }) : ok("Saved credentials for the configured local server.");
 	}
 	const endpoint = process.env.PORTENTS_ENDPOINT;
 	if (!endpoint || !credential) throw new UsageError("config save requires PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL");
@@ -506,7 +506,7 @@ ${bold("EXAMPLES")}
   portents config save --local
 
 ${dim("Stateless commands keep local library behavior. Campaign commands use the authenticated server.")}
-${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL before config save; use --local with PORTENTS_CREDENTIAL to recover local automatic startup.")}`;
+${dim("Set PORTENTS_ENDPOINT and PORTENTS_CREDENTIAL before config save; use --local with PORTENTS_CREDENTIAL for the managed server at http://127.0.0.1:7331.")}`;
 export interface RunOptions {
 	/** Inject a typed command client for embedding and tests. */
 	readonly client?: ConfiguredCommandClient;

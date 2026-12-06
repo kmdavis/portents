@@ -42,7 +42,7 @@ import {
 	WORLD_SECTIONS,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { withCommandClient, type ConfiguredCommandClient } from "@portents/server";
+import { withCommandClient, type ConfiguredCommandClient } from "@portents/client/node";
 import { ProtocolCommandError } from "@portents/client";
 import { ProtocolValidationError } from "@portents/client/protocol";
 import type { Command, CommandResult, ResultFor } from "@portents/client/protocol";
@@ -344,49 +344,45 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					return operation();
 				}
 			};
-			return withCommandClient(
-				async (client) => {
-					if (value.type === "campaign.create") {
-						return retry(() => client.execute(value, { idempotencyKey }));
-					}
-					const mutation =
-						value.type === "campaign.roll.request" ||
-						value.type === "campaign.roll.resolve" ||
-						value.type === "campaign.roll.acknowledge" ||
-						value.type === "campaign.roll.decline" ||
-						value.type === "dice.roll" ||
-						value.type === "deck.draw" ||
-						(value.type === "deck.pile" && (value.operation === "shuffle" || value.operation === "status")) ||
-						value.type === "campaign.map.save" ||
-						value.type === "table.roll" ||
-						value.type === "oracle.answer" ||
-						value.type === "campaign.journal" ||
-						value.type === "campaign.scene" ||
-						value.type === "campaign.setting" ||
-						value.type === "campaign.system" ||
-						value.type === "campaign.clock" ||
-						value.type === "sheet.create" ||
-						value.type === "sheet.setMain" ||
-						value.type === "sheet.patchStatus" ||
-						value.type === "sheet.setSection" ||
-						value.type === "sheet.appendSection" ||
-						value.type === "remember" ||
-						(value.type === "campaign.world" && value.body !== undefined);
-					if (!mutation || !("campaignId" in value) || value.campaignId === undefined) {
-						return client.execute(value);
-					}
-					const current = await client.executeWithRevision({ type: "campaign.brief", campaignId: value.campaignId });
-					if (current.revision === undefined) throw new Error("The server did not return a campaign revision.");
-					return retry(() =>
-						client.execute(value, {
-							expectedRevision: current.revision,
-							idempotencyKey,
-						}),
-					);
-				},
-				options.client,
-				registry,
-			);
+			return withCommandClient(async (client) => {
+				if (value.type === "campaign.create") {
+					return retry(() => client.execute(value, { idempotencyKey }));
+				}
+				const mutation =
+					value.type === "campaign.roll.request" ||
+					value.type === "campaign.roll.resolve" ||
+					value.type === "campaign.roll.acknowledge" ||
+					value.type === "campaign.roll.decline" ||
+					value.type === "dice.roll" ||
+					value.type === "deck.draw" ||
+					(value.type === "deck.pile" && (value.operation === "shuffle" || value.operation === "status")) ||
+					value.type === "campaign.map.save" ||
+					value.type === "table.roll" ||
+					value.type === "oracle.answer" ||
+					value.type === "campaign.journal" ||
+					value.type === "campaign.scene" ||
+					value.type === "campaign.setting" ||
+					value.type === "campaign.system" ||
+					value.type === "campaign.clock" ||
+					value.type === "sheet.create" ||
+					value.type === "sheet.setMain" ||
+					value.type === "sheet.patchStatus" ||
+					value.type === "sheet.setSection" ||
+					value.type === "sheet.appendSection" ||
+					value.type === "remember" ||
+					(value.type === "campaign.world" && value.body !== undefined);
+				if (!mutation || !("campaignId" in value) || value.campaignId === undefined) {
+					return client.execute(value);
+				}
+				const current = await client.executeWithRevision({ type: "campaign.brief", campaignId: value.campaignId });
+				if (current.revision === undefined) throw new Error("The server did not return a campaign revision.");
+				return retry(() =>
+					client.execute(value, {
+						expectedRevision: current.revision,
+						idempotencyKey,
+					}),
+				);
+			}, options.client);
 		}
 
 		function requireCampaign(): SelectedCampaign {
