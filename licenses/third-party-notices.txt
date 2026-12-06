@@ -377,7 +377,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-dompurify@3.4.17
+dompurify@3.5.0
 Declared SPDX expression: (MPL-2.0 OR Apache-2.0)
 Used by: direct
 --- LICENSE (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) ---
