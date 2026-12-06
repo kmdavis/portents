@@ -32,8 +32,8 @@
   },
   "pnpm": {
     "overrides": {
-      "@earendil-works/pi-coding-agent>cross-spawn": "7.1.0",
-      "@earendil-works/pi-mcp>cross-spawn": "7.1.0",
+      "@earendil-works/pi-coding-agent>cross-spawn": "7.1.1",
+      "@earendil-works/pi-mcp>cross-spawn": "7.1.1",
       "@earendil-works/pi-coding-agent>minimatch": "11.0.8"
     }
   },

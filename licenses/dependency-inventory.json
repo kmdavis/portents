@@ -120,7 +120,6 @@
     "@standard-schema/spec@1.1.0",
     "@types/better-sqlite3@7.6.13",
     "@types/jsdom@28.0.3",
-    "@types/node@26.3.0",
     "@types/node@26.6.11",
     "@types/retry@0.12.0",
     "@types/tough-cookie@4.0.5",
@@ -165,7 +164,7 @@
     "buffer@5.7.1",
     "chalk@6.0.0",
     "chownr@1.1.4",
-    "cross-spawn@7.1.0",
+    "cross-spawn@7.1.1",
     "data-uri-to-buffer@4.0.1",
     "data-urls@8.0.0",
     "debug@4.4.3",
@@ -278,7 +277,6 @@
     "typebox@1.4.7",
     "typescript@7.0.2",
     "undici-types@7.29.0",
-    "undici-types@8.3.0",
     "undici-types@8.9.0",
     "undici@7.30.2",
     "undici@8.12.4",
@@ -1954,14 +1952,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -2764,33 +2762,6 @@
     },
     {
       "name": "@types/node",
-      "version": "26.3.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "@types/node",
       "version": "26.6.11",
       "license": "MIT",
       "licenseFiles": [
@@ -2801,7 +2772,28 @@
       ],
       "uses": [
         {
+          "workspace": "@portents/client",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "@portents/pi",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/server",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/site",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -3909,13 +3901,6 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -3923,7 +3908,7 @@
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -3990,14 +3975,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4044,14 +4029,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4078,14 +4063,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4172,14 +4157,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4246,14 +4231,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4269,7 +4254,7 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.1.0",
+      "version": "7.1.1",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -4375,14 +4360,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4409,14 +4394,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4443,14 +4428,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4541,14 +4526,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4669,14 +4654,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4783,14 +4768,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4837,14 +4822,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4931,14 +4916,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5052,28 +5037,28 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": true
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": true
@@ -5207,14 +5192,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5261,14 +5246,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5295,14 +5280,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5703,14 +5688,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5757,14 +5742,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5791,14 +5776,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5845,14 +5830,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5879,14 +5864,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5953,14 +5938,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6127,14 +6112,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6216,14 +6201,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6298,14 +6283,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6332,14 +6317,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6406,13 +6391,6 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -6420,7 +6398,7 @@
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6462,14 +6440,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6576,14 +6554,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6610,14 +6588,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6659,14 +6637,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6693,14 +6671,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6727,14 +6705,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6761,14 +6739,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6915,14 +6893,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7117,33 +7095,6 @@
     },
     {
       "name": "undici-types",
-      "version": "8.3.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "undici-types",
       "version": "8.9.0",
       "license": "MIT",
       "licenseFiles": [
@@ -7154,7 +7105,28 @@
       ],
       "uses": [
         {
+          "workspace": "@portents/client",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "@portents/pi",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/server",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/site",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -7182,14 +7154,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7336,14 +7308,14 @@
       "uses": [
         {
           "workspace": "@portents/cli",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false
         },
         {
           "workspace": "@portents/pi",
-          "dependencyType": "runtime",
+          "dependencyType": "dev",
           "direct": false,
           "optional": false,
           "peer": false

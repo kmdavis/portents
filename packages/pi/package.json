@@ -19,6 +19,7 @@
   "devDependencies": {
     "@portents/core": "workspace:*",
     "@portents/content": "workspace:*",
+    "@portents/server": "workspace:*",
     "@earendil-works/pi-coding-agent": "^1.7.0",
     "@earendil-works/pi-ai": "^1.7.0",
     "typebox": "^1.4.7",
@@ -27,7 +28,6 @@
   "files": [],
   "dependencies": {
     "@portents/guidance": "workspace:*",
-    "@portents/server": "workspace:*",
     "@portents/client": "workspace:*"
   }
 }

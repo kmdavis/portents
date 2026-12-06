@@ -1,6 +1,10 @@
 # @portents/client
 
-Browser-safe command protocol and transport clients for Portents. The package depends on browser-safe core validation but not on the local execution engine, server, content, guidance, identity, or native runtime.
+The root and `protocol` exports are browser-safe command protocol and transport clients. The explicit `@portents/client/node` subpath provides Node-only configuration helpers; neither export set depends on the local execution engine, server, content, guidance, identity, or native server runtime.
+
+## Node-only configuration
+
+Use `@portents/client/node` for native configuration helpers. They read and securely save the existing `cli-credentials.json` under `PORTENTS_DATA_DIR` (default `~/.portents`), support paired endpoint/credential environment variables and saved remote profiles, and map legacy local profiles to the stable loopback endpoint `http://127.0.0.1:7331`. Configuration is validated with an authenticated command. The helpers never install, start, stop, or manage `@portents/server`; install and start it independently.
 
 ## Typed command client
 

@@ -44,8 +44,10 @@
   "dependencies": {
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
-    "@portents/server": "workspace:*",
     "@portents/client": "workspace:*"
+  },
+  "devDependencies": {
+    "@portents/server": "workspace:*"
   },
   "optionalDependencies": {
     "@resvg/resvg-js": "^2.6.2"

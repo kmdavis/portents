@@ -18,36 +18,19 @@ library operations, preserving `--seed`, JSON output, and local PNG rendering.
 
 ## Server-backed campaigns
 
-Campaign commands use the authenticated shared server. Set both
+Campaign commands require an independently managed Portents server. Set both
 `PORTENTS_ENDPOINT` and `PORTENTS_CREDENTIAL` for a remote server; the HTTP
 client requires HTTPS except for loopback endpoints. Run `portents config save`
-to persist that remote profile. Environment variables override saved profiles.
+to persist that remote profile. Environment variables override saved profiles,
+and both variables must be set together.
 
-With neither variable set, the CLI initializes a local authenticated server in
-`~/.portents`, stores its credential in a private local config, and starts it
-for each campaign command on an OS-assigned ephemeral loopback port. This local
-mode ignores `PORTENTS_HOST` and `PORTENTS_PORT`; it never exposes its listener
-on a network interface. `PORTENTS_DATA_DIR` selects a different local data
-directory.
-
-To recover a manually installed, restored, or existing local database without
-its CLI credential file, point `PORTENTS_DATA_DIR` at that installation if
-needed, unset `PORTENTS_ENDPOINT`, set `PORTENTS_CREDENTIAL` to its existing
-credential, and run `portents config save --local`. This validates the
-credential against the selected installation through a trusted ephemeral
-loopback listener, then saves local mode; future commands start that installation
-automatically. Unset `PORTENTS_CREDENTIAL` after saving so the saved profile is
-used. This does not rotate credentials.
-
-If the credential itself was lost, explicitly run
-`portents-server credential-rotate` with `PORTENTS_DATA_DIR` set to that
-installation. Rotation revokes the previous token. Set `PORTENTS_CREDENTIAL`
-to the replacement, unset `PORTENTS_ENDPOINT`, and run
-`portents config save --local`.
-
-For remote configuration, set both `PORTENTS_ENDPOINT` and
-`PORTENTS_CREDENTIAL`, then run `portents config save`. This stores remote mode;
-unset both variables afterward to use the saved profile.
+For a separately installed local server, start it at the stable loopback
+endpoint `http://127.0.0.1:7331`. Supply `PORTENTS_CREDENTIAL` and run
+`portents config save --local` to authenticate and save its credential.
+Campaign commands connect to the running server; the CLI does not install,
+start, or manage a server process. Set `PORTENTS_DATA_DIR` to select where the
+CLI stores its private credential file; this does not configure the server's
+data directory.
 
 ```sh
 portents config save
