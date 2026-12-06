@@ -17,7 +17,9 @@ Portents is a host-neutral tabletop RPG engine for AI-assisted play. The engine 
 - packages/core: mechanics, campaign contracts and ports. Keep it free of model SDKs and platform-specific APIs outside explicit adapters. Randomness, clocks and storage are injectable; persistence is asynchronous.
 - packages/content-generic, content-dnd, content-pf, setting-greywater: data-only packs, not executable plugins. packages/content assembles the default bundle. Maintain provenance, licensing and explicit registry override behavior.
 - packages/guidance: harness-neutral GM guidance and on-demand topics. System guidance belongs in the appropriate content pack and must not reference harness-specific tool names.
-- packages/client: browser-safe protocol and transport APIs; keep it independent of engine and host runtimes. packages/engine provides local game-session execution over explicit storage; site contains browser UI and model integration.
+- `@portents/core` is the base; `@portents/client` may depend on core only, and `@portents/engine` may depend on client/core/content/guidance but never server. `@portents/server` composes client, engine, core, content, guidance and identity. The site uses client/core/content/engine/guidance; CLI and Pi use client (including its Node-only configuration subpath) and keep server integration test-only. Content packs depend only on core and their explicit content-bundle relationships; guidance, identity and core remain leaves.
+- Keep workspace manifest edges in the matching dependency category: production imports need `dependencies` or `peerDependencies`; test-only imports may additionally use `devDependencies`. Static imports/re-exports, literal `import()` and literal `require()` are all package edges. Tests do not create production cycles; runtime source edges do. `@portents/client/node` is an explicit Node-only subpath available to CLI and Pi; all other client exports and the root remain browser-safe.
+- Manifest placement is intentional: CLI runtime dependencies are client/content/core and its server edge is test-only dev; Pi runtime dependencies are client/guidance, core/content are peer+dev, and server is test-only dev. Server and site use client/core/content/engine/guidance as runtime dependencies (server additionally identity). Client and engine shared libraries keep their listed workspace peers duplicated in devDependencies. The content bundle uses runtime pack dependencies and core peer+dev; individual packs use core peer+dev with only their documented pack-to-generic dev edge. Room and Greywater use core peer+dev.
 - packages/room: experimental transport-neutral coordination, not a hosted multiplayer server.
 - manual: visual checks; site/public and site/src are website sources, docs is generated deployment output.
 
@@ -37,10 +39,10 @@ Portents is a host-neutral tabletop RPG engine for AI-assisted play. The engine 
 ## Quality gates and exceptions
 
 - Required on every change: pinned package manager, frozen install, formatting/lint, strict typecheck, relevant tests, browser boundary checks, generated-content checks, package builds and Docker smoke. Use the root scripts and CI workflow; report exactly what ran and what did not.
-- Linux and macOS CI currently run; Windows CI and line-ending normalization are assigned to [#49](https://github.com/kmdavis/portents/issues/49). Do not describe Windows as verified until that gate lands.
-- License inventory/enforcement belongs to [#50](https://github.com/kmdavis/portents/issues/50); advisory baseline, weekly scans and grouped dependency updates belong to [#51](https://github.com/kmdavis/portents/issues/51). Until then, do not claim dependency licensing or vulnerability status is clean.
+- Linux, macOS and Windows CI run; report only platform results observed for the relevant workflow.
+- `pnpm check:licenses` validates the dependency inventory and `pnpm check:package-license-artifacts` checks packaged legal files. Passing checks are not a legal-clearance claim. `pnpm check:security` runs the high-severity advisory audit; scheduled scans and dependency updates are maintained separately.
 - Coverage reporting without a minimum threshold, executable audit evidence and initial performance measurements belong to [#53](https://github.com/kmdavis/portents/issues/53). Full workload/security/deployment review remains with [#24](https://github.com/kmdavis/portents/issues/24), [#26](https://github.com/kmdavis/portents/issues/26) and [#28](https://github.com/kmdavis/portents/issues/28). Dice computation limits are shared core policy, not host-specific.
-- The persistent website demo migrates to authenticated server authority in [#16](https://github.com/kmdavis/portents/issues/16); do not add a parallel browser-local campaign transaction architecture. Reassess shared package boundaries after that migration; no speculative package split before then.
+- The persistent website demo uses authenticated server authority; do not add a parallel browser-local campaign transaction architecture. Enforce the extracted package boundaries with explicit manifest and source-graph policy for every workspace package.
 
 ## Invariants
 
@@ -57,9 +59,9 @@ From the repository root:
 
 - `pnpm install --frozen-lockfile` (use normal install when intentionally updating dependencies).
 - `pnpm --filter @portents/core test` (substitute the relevant package).
-- `pnpm check` runs typecheck, tests and browser bundle checks.
-- `node scripts/build-guidance.mjs --check` verifies generated guidance.
-- `pnpm -r build` verifies package builds, matching CI.
+- `pnpm check` includes package-boundary validation, typecheck, tests, licenses, artifacts and browser bundle checks.
+- `pnpm check:boundaries` checks workspace manifest/source edges and cycles.
+- `pnpm -r build` builds packages; after a production build, `pnpm check:installed-packages` verifies packed, isolated package installs.
 - `pnpm manual` builds the manual visual-check page; open manual/index.html for renderer and browser PNG checks.
 - `pnpm --filter @portents/site dev` serves the browser demo for interactive verification.
 

@@ -29,7 +29,11 @@
     "@aws-sdk/types@3.975.1",
     "@aws-sdk/xml-builder@3.972.43",
     "@aws/lambda-invoke-store@0.3.0",
+    "@babel/helper-string-parser@7.29.17",
+    "@babel/helper-validator-identifier@7.29.17",
+    "@babel/parser@7.29.17",
     "@babel/runtime@7.29.16",
+    "@babel/types@7.29.17",
     "@biomejs/biome@2.6.9",
     "@biomejs/cli-android-arm64@2.6.9",
     "@biomejs/cli-android-x64@2.6.9",
@@ -825,6 +829,66 @@
       ]
     },
     {
+      "name": "@babel/helper-string-parser",
+      "version": "7.29.17",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "portents-workspace",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.17",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "portents-workspace",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@babel/parser",
+      "version": "7.29.17",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "2e97627cb278aa7556fb9e8817368302301a595b6c7582512b8d74c57b773652"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "portents-workspace",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
       "name": "@babel/runtime",
       "version": "7.29.16",
       "license": "MIT",
@@ -837,6 +901,26 @@
       "uses": [
         {
           "workspace": "@portents/pi",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@babel/types",
+      "version": "7.29.17",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
