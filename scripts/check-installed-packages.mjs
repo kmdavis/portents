@@ -97,24 +97,44 @@ async function installConsumer(name, dependencies, packages, { scripts = false }
 	await assertNoWorkspaceLinks(cwd);
 	return cwd;
 }
+async function installedPackageDirectory(fromDirectory, name) {
+	let current = await realpath(fromDirectory);
+	const segments = name.split("/");
+	while (true) {
+		const candidate = join(current, "node_modules", ...segments);
+		try {
+			await access(join(candidate, "package.json"));
+			return candidate;
+		} catch {}
+		const parent = dirname(current);
+		if (parent === current) break;
+		current = parent;
+	}
+	throw new Error(`Missing installed dependency ${name} required from ${fromDirectory}`);
+}
 async function assertTree(cwd, expected, { server = false, sqlite = false } = {}) {
-	const result = capture(pnpm, ["list", "--prod", "--depth", "Infinity", "--json"], cwd);
-	assert.equal(result.status, 0, result.stderr);
+	const rootManifest = JSON.parse(await readFile(join(cwd, "package.json"), "utf8"));
 	const names = new Set();
-	const visit = (item, nameHint) => {
-		const name = item?.name ?? item?.from ?? nameHint;
-		if (name?.startsWith("@portents/")) names.add(name);
-		for (const [childName, child] of Object.entries(item?.dependencies ?? {})) visit(child, childName);
+	let sqliteInstalled = false;
+	const visit = async (name, fromDirectory) => {
+		if (!name.startsWith("@portents/") || names.has(name)) return;
+		const directory = await installedPackageDirectory(fromDirectory, name);
+		const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+		assert.equal(manifest.name, name, `resolved unexpected package for ${name}`);
+		names.add(name);
+		if (Object.hasOwn(manifest.dependencies ?? {}, "better-sqlite3")) {
+			sqliteInstalled = true;
+			await installedPackageDirectory(directory, "better-sqlite3");
+		}
+		for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) await visit(dependency, directory);
 	};
-	for (const entry of JSON.parse(result.stdout)) visit(entry, entry.name);
+	for (const dependency of Object.keys(rootManifest.dependencies ?? {})) await visit(dependency, cwd);
 	const actual = [...names].sort();
 	const wanted = [...expected].sort();
 	console.log(`${cwd.slice(temp.length + 1)} internal production graph: ${actual.join(", ")}`);
 	assert.deepEqual(actual, wanted, `unexpected internal production graph in ${cwd}`);
 	assert.equal(names.has("@portents/server"), server, "unexpected @portents/server presence in production graph");
-	const sqliteList = capture(pnpm, ["list", "better-sqlite3", "--prod", "--depth", "Infinity"], cwd);
-	assert.equal(sqliteList.status, 0, sqliteList.stderr);
-	assert.equal(/better-sqlite3/.test(sqliteList.stdout), sqlite, "unexpected better-sqlite3 presence in production graph");
+	assert.equal(sqliteInstalled, sqlite, "unexpected better-sqlite3 presence in production graph");
 }
 async function runModule(cwd, name, source, args = [], env = cleanEnv) {
 	const path = join(cwd, name);
