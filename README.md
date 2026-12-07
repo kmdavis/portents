@@ -236,10 +236,11 @@ separate from the authenticated server's transactional storage. See the
 
 The dependency direction is deliberate: core mechanics and formats sit below
 local execution, protocol clients, and server composition. CLI and Pi use the
-browser-safe client plus its explicit Node configuration subpath; neither
-depends on the server package. The website uses the authenticated client for
-campaigns and an in-memory engine session only for its mechanics-only offline
-playground.
+browser-safe client plus its explicit Node configuration subpath. Neither has a
+production dependency on `@portents/server`; that package remains a dev
+dependency for integration tests. The website uses the authenticated client for
+durable campaigns and an in-memory engine session only for its mechanics-only
+offline playground.
 
 ```text
 @portents/core          mechanics, formats, content contracts, Storage port

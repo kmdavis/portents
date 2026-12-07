@@ -27,6 +27,18 @@ import { GameSession } from "@portents/engine";
 const session = new GameSession({ storage: new BrowserStorage({ database: "my-campaign" }) });
 ```
 
+`seed` and `random` are mutually exclusive session options; supply at most one.
+
+For a Node application, opt into filesystem-backed storage explicitly:
+
+```ts
+import { NodeStorage } from "@portents/core/node";
+import { GameSession } from "@portents/engine";
+
+const storage = new NodeStorage({ root: "~/portents" });
+const session = new GameSession({ storage });
+```
+
 The engine executes against the supplied storage and does not replace the server's authenticated ownership checks, transaction-scoped storage, revisions, or replay guarantees. Hosts composing local execution remain responsible for their own access policy.
 
 ## Content packs and registries
@@ -35,6 +47,7 @@ Sessions include the bundled content from `@portents/content`. Add data-only pac
 
 ```ts
 import { createRegistry } from "@portents/core";
+import type { ContentPack } from "@portents/core";
 import { genericContent } from "@portents/content";
 import { GameSession } from "@portents/engine";
 import { MemoryStorage } from "@portents/core/memory";
@@ -52,7 +65,7 @@ const houseRules = {
       { range: [2, 2], text: "A distant bell." },
     ],
   }],
-};
+} satisfies ContentPack;
 
 const registry = createRegistry([genericContent, houseRules]);
 const session = new GameSession({

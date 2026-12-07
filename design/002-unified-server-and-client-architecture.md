@@ -51,9 +51,10 @@ infer campaign-level atomicity from the core conformance suite.
 The [local `GameSession`](../packages/engine/src/session.ts) requires explicit
 storage. Its direct library path is distinct from server commands, which add
 identity authorization, transactional persistence, revisions, and replay.
-Pi and CLI use the typed client rather than opening home storage; the site uses
-the client for campaigns and its in-memory engine session only for offline
-mechanics.
+Pi and CLI use the typed client rather than opening home storage. Their server
+package edge is dev-only for integration tests, not a production runtime
+dependency. The site uses the client for campaigns and its in-memory engine
+session only for offline mechanics.
 
 ## Relationship to decision 001
 
