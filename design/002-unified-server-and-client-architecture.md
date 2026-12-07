@@ -1,20 +1,76 @@
 # Unified server and client architecture
 
-Status: proposed
+Status: historical proposal; Decision B package-boundary follow-up implemented.
 
-## Context and current implementation
+The original proposal in [#5](https://github.com/kmdavis/portents/issues/5) is
+preserved as design history. After the website migration, the maintainer selected
+Decision B/C1–C6 in [#42](https://github.com/kmdavis/portents/issues/42);
+package separation was implemented by #87–#89 (merged PRs #90–#93). The proposal
+below is not a claim that every hosted, MCP, or deployment plan is implemented.
+The current inventory and linked package READMEs describe present behavior.
 
-[Issue #5](https://github.com/kmdavis/portents/issues/5) defines the boundaries for a shared host-neutral authenticated server, not its implementation. The [development guide](../AGENTS.md) and [roadmap](../ROADMAP.md) govern the package boundaries and staged product direction. No equivalent shared authenticated server, typed remote protocol, or transactional campaign implementation exists in the inspected sources.
+## Current implementation after Decision B
 
-The existing [storage port](../packages/core/src/ports/storage.ts) is single-writer text-key storage with per-value atomicity, not a multi-record transaction. [Campaign](../packages/core/src/campaign/campaign.ts) uses slug-based keys and injectable storage, clock, randomness, and registry. Its `PendingRoll` has an expression, reason, kind, DC, and timestamp, but no durable request identity or completed result. [Ledger](../packages/core/src/ledger/ledger.ts) serializes appends within one cached handle, not across independent processes. A transaction cannot be inferred from those guarantees.
+| Boundary | Current implementation |
+|---|---|
+| `@portents/core` | Host-neutral mechanics, canonical formats, content contracts, and ports. Its `Storage` contract is single-writer; platform adapters are explicit subpaths. |
+| `@portents/client` | Browser-safe versioned protocol, validation, and transport clients. Node configuration is isolated at `@portents/client/node`; the client does not depend on engine, server, content, or guidance. |
+| `@portents/engine` | `GameSession` and command execution over caller-supplied `Storage`; it depends on core/client/content/guidance and not on server. Direct local execution does not provide server authentication or multi-record transaction guarantees. |
+| `@portents/server` | Authenticated local/self-hosted Node application and HTTP API; composes identity, engine actions, and transaction-scoped SQLite storage. It is installed and managed separately from native clients. |
+| CLI and Pi | Use the client and explicit Node configuration to connect to a running server. They do not install, start, or manage the server and do not fall back to local campaign mutation after connection/authentication failure. |
+| Website | Durable campaign operations use the authenticated server. The browser keeps model inference in the host; offline mode is an in-memory, mechanics-only playground. |
+| `@portents/room` | Experimental in-process response coordination, not a networked or durable multiplayer server. |
+| Former `@portents/web` | Retired without a compatibility shim; the name is reserved for a future UI-specific package if needed. |
 
-The local [GameSession](../packages/engine/src/session.ts) and [engine package](../packages/engine/README.md) operate over explicitly supplied local storage. `GameSession.roll` appends a ledger entry and updates counters separately. `Campaign.draw` updates piles and counters before its caller appends cards. The [pi adapter](../packages/pi/src/index.ts) directly opens home storage, caches an active `Campaign`, and implements `rollAndRecord`, `drawAndRecord`, and repeat handling. The [pi README](../packages/pi/README.md) describes the adapter; [parity fixtures](../packages/pi/PARITY.md) are migration anchors. The [site actions](../site/src/actions.ts) and [site tools](../site/src/tools.ts) now dispatch through the authenticated `ServerSession` and typed HTTP client. The [browser demo](../site/src/demo.ts) keeps model inference in the browser, records campaign state only on the server, and provides a separate mechanics-only offline playground with no campaign persistence. Player-facing data comes from server projections; the owner/GM inspector is explicitly opened after a spoiler warning. Pi remains a local-storage consumer with a separately persisted pending roll. The [CLI](../packages/cli/src/index.ts) is another direct consumer. Extraction must account for these actual paths, rather than assume orchestration is already shared.
+The command protocol is version 2; campaign archives are independently versioned
+as version 1. The website's durable campaign path is server-backed, but issue #16
+remains open in the tracker. The maintainer explicitly waived migration of
+legacy browser-local campaigns: the website does not silently delete or upload
+that data. Compatible Portents archives remain the supported transfer path.
+
+**Implemented:** the #6–13 server/client foundation and #87–89 package
+boundaries. **Experimental:** `@portents/room` and the OMP/Tern capability
+spike. **Deferred/open:** OMP/Tern rich UI (#15), MCP/app integration and
+distribution (#18–23; the guidance package exists, but these integrations do
+not), managed hosting/account/cost/operations readiness (#24–28), and
+campaign-owned binary assets (#41). Local/self-hosted support does not establish
+hosted production readiness.
+
+The sections below retain the original #5 proposal and rationale. Their target
+contracts, deployment assumptions, and acceptance scenarios are not evidence
+that the corresponding work has shipped; prefer the current inventory above and
+the package READMEs where behavior differs.
+
+## Background and storage contract
+
+The core [storage port](../packages/core/src/ports/storage.ts) remains
+single-writer text-key storage with per-value atomicity, not a multi-record
+transaction. The server uses a separate transaction-scoped adapter; do not
+infer campaign-level atomicity from the core conformance suite.
+
+The [local `GameSession`](../packages/engine/src/session.ts) requires explicit
+storage. Its direct library path is distinct from server commands, which add
+identity authorization, transactional persistence, revisions, and replay.
+Pi and CLI use the typed client rather than opening home storage. Their server
+package edge is dev-only for integration tests, not a production runtime
+dependency. The site uses the client for campaigns and its in-memory engine
+session only for offline mechanics.
 
 ## Relationship to decision 001
 
-[Decision 001](001-settings-memory-and-rooms.md) remains accepted for its versioned Markdown resource envelope, stable IDs, legacy reads, audience metadata, immutable data-only packs, explicit registry overrides, image-map asset references, and host-owned compaction. Its statement that site and pi already share an action implementation is stale: they currently orchestrate equivalent operations independently.
+[Decision 001](001-settings-memory-and-rooms.md) remains accepted for its
+versioned Markdown resource envelope, stable IDs, legacy reads, audience
+metadata, immutable data-only packs, explicit registry overrides, image-map
+asset references, and host-owned compaction. Its statements that the site and Pi
+share an action implementation and that the browser site is an in-memory
+campaign demo are historical, not current: the site uses the authenticated
+server for campaigns and Pi uses the server client.
 
-The newer roadmap defers multiplayer and live synchronization. The experimental room coordinator is neither a durable authenticated server nor a dependency of the solo server. Provider execution and model-key management in 001 are not part of this release: inference and model credentials stay with the consuming host. When accepted, this record supersedes only those conflicting direction statements, not 001's resource contracts.
+The experimental room coordinator is not a durable authenticated server or a
+dependency of the solo server. Provider execution and model-key management are
+not part of this release: inference and model credentials stay with the
+consuming host. No managed hosting or alternate runtime is established by this
+record.
 
 ## Shared execution and dependency boundaries
 
@@ -123,9 +179,9 @@ Issue #9 selects Hono with `@hono/node-server` for one Fetch-compatible HTTP com
 | Capability gates. | Unsupported host promises can fabricate confirmation or exposure guarantees. |
 | Logical modules with direct injection. | Speculative package and framework scaffolding freezes unproven runtime choices. |
 
-## Unresolved decisions and feasibility gates
+## Historical feasibility gates
 
-These are future work owned by existing issues, not tests run or claimed passed by #5.
+This table records gates from the original #5 proposal; it is not a current backlog or evidence that a gate passed. Several owners have closed or changed. Check the current issue state and the implementation inventory above.
 
 | Selection or assumption | Owner | Required evidence | Failure consequence |
 |---|---|---|---|
@@ -137,13 +193,13 @@ These are future work owned by existing issues, not tests run or claimed passed 
 | Identity, browser, and MCP flows | [#7](https://github.com/kmdavis/portents/issues/7), [#17](https://github.com/kmdavis/portents/issues/17), [#25](https://github.com/kmdavis/portents/issues/25) | Revocation, principal mapping, OAuth compatibility, cross-owner asset/replay isolation, and loopback-origin defense. | Reject unsupported credential flow; use a compatible identity adapter, never anonymous local mode. |
 | Lossless archive and content resolution | [#10](https://github.com/kmdavis/portents/issues/10) | Cross-adapter round trip with colliding legacy slugs, additive frontmatter, missing pack versions, restricted/private assets, pending/terminal actions, and ledger. | Reject incompatible import before publication, preserve source and backup; explicit versioned migration in #10 if needed, no silent ID rewrite. |
 
-## Acceptance scenarios for subsequent implementation
+## Historical acceptance scenarios
 
-These are required future proofs, not verification performed for this record:
+These were original #5 future proofs, not a current verification report. The #6–13 foundation and #87–89 package boundaries are implemented; hosted/platform gates remain open. The #16 browser-local campaign migration requirement was explicitly waived.
 
 1. [#7](https://github.com/kmdavis/portents/issues/7)/[#9](https://github.com/kmdavis/portents/issues/9): clean local installation provisions credentials; anonymous requests fail; owner creates and reopens after restart; a second principal cannot list, read, mutate, export, or fetch assets; revoked credentials cannot retrieve replay.
 2. [#6](https://github.com/kmdavis/portents/issues/6)/[#8](https://github.com/kmdavis/portents/issues/8): seeded `2d20kh1+5` matches current core/parity formatting and random-consumption order. Retry after lost response returns the original result and ledger ID with one append and revision increment. Changed payload with the same key fails; an unseen stale command changes nothing. A crash never exposes half a draw/pile/counter/ledger update.
 3. [#11](https://github.com/kmdavis/portents/issues/11): request `1d20+5`, disconnect and restart, then rehydrate the same pending request; two-widget resolution produces one committed result with replay for valid retries. Decline produces no roll. Unsupported callback stays pending without an invented result.
 4. [#7](https://github.com/kmdavis/portents/issues/7)/[#11](https://github.com/kmdavis/portents/issues/11)/[#18](https://github.com/kmdavis/portents/issues/18)/[#20](https://github.com/kmdavis/portents/issues/20): private resource and hidden actor/terrain are absent from player list, query, exact read, map, assets, context, and widget payload. Owner audit is explicit; UI hiding is not proof.
 5. [#10](https://github.com/kmdavis/portents/issues/10)/[#24](https://github.com/kmdavis/portents/issues/24): export sheets, resources, frontmatter, linked IDs, maps, assets, ledger, piles, and pending and terminal actions; import into another authenticated deployment with colliding name/slug. Preserve references and data, reassign outer ownership, exclude credentials and restricted assets, and leave the source untouched.
-6. [#12](https://github.com/kmdavis/portents/issues/12)–[#17](https://github.com/kmdavis/portents/issues/17): native clients retain supported lifecycle and confirmation; the independent IndexedDB demo remains useful; actual MCP/OMP limits are documented rather than fabricated.
+6. Original #12–17 target: preserve native lifecycle and confirmation. The website's offline mode is now stateless mechanics only; browser-local campaign persistence was retired. Actual MCP/OMP limits must be documented from capability trials.

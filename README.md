@@ -8,30 +8,52 @@ agent — or an app, or a person at a terminal — *uses*. That is the point: a 
 that came from a tool can be logged, cited and audited, and a roll that did not
 can be spotted.
 
-> **Status: early.** The library is being extracted from a working pi extension.
-> Dice, map tiles, dungeon generation, visibility, decks, tables and the oracle
-> have landed. Character sheets and campaign state are next, then the pi
-> extension and the CLI.
+> **Status: the authenticated server/client foundation is implemented.** The
+> #6–13 work and package-boundary work #87–89 are in `main`. The local and
+> self-hosted server, CLI/Pi clients, and server-backed website campaign path
+> exist; managed hosting and broader platform integrations remain open.
 
 ## Packages
 
 | Package | Directory | What it is |
 | --- | --- | --- |
-| `@portents/core` | [`packages/core/`](packages/core) | The engine. Runs in Node and the browser. |
-| `@portents/content` | [`packages/content/`](packages/content) | Batteries included: generic plus common systems. |
-| `@portents/content-generic` | [`packages/content-generic/`](packages/content-generic) | The generic fallback every other pack overrides. |
-| `@portents/cli` | [`packages/cli/`](packages/cli) | `portents roll`, `portents map`, and friends. |
-| `@portents/pi` | [`packages/pi/`](packages/pi) | Runs a game inside the pi coding agent. |
-| `@portents/content-dnd` | [`packages/content-dnd/`](packages/content-dnd) | Fifth edition, both printings. SRD material under CC-BY-4.0. |
-| `@portents/content-pf` | [`packages/content-pf/`](packages/content-pf) | Pathfinder-style systems, three printings. Original writing. |
-| `@portents/setting-greywater` | [`packages/setting-greywater/`](packages/setting-greywater) | Small original setting proving Markdown resources and raster maps with pins. |
-| `@portents/client` | [`packages/client/`](packages/client) | Browser-safe command protocol and transport client. |
-| `@portents/engine` | [`packages/engine/`](packages/engine) | Local game-session execution over explicitly supplied storage. No UI. |
-| `@portents/room` | [`packages/room/`](packages/room) | Experimental in-process response coordination. Not a multiplayer server. |
+| `@portents/core` | [`packages/core/`](packages/core) | Host-neutral mechanics, campaign formats, content contracts, ports, and renderers. |
+| `@portents/client` | [`packages/client/`](packages/client) | Browser-safe command protocol and transports; Node configuration is an explicit subpath. |
+| `@portents/engine` | [`packages/engine/`](packages/engine) | Session and command execution over caller-supplied storage. |
+| `@portents/server` | [`packages/server/`](packages/server) | Authenticated local/self-hosted Node server with transactional SQLite storage. |
+| `@portents/identity` | [`packages/identity/`](packages/identity) | Server-side identity and ownership contracts; not hosted account registration. |
+| `@portents/cli` | [`packages/cli/`](packages/cli) | Stateless mechanics and server-backed campaign commands. |
+| `@portents/pi` | [`packages/pi/`](packages/pi) | pi extension; keeps host lifecycle and uses the authenticated server for campaigns. |
+| `@portents/guidance` | [`packages/guidance/`](packages/guidance) | Harness-neutral GM guidance. |
+| `@portents/content` | [`packages/content/`](packages/content) | Batteries-included bundle of the generic, system, and setting packs. |
+| `@portents/content-generic` | [`packages/content-generic/`](packages/content-generic) | System-neutral fallback content. |
+| `@portents/content-dnd` | [`packages/content-dnd/`](packages/content-dnd) | D&D content pack. |
+| `@portents/content-pf` | [`packages/content-pf/`](packages/content-pf) | Pathfinder-style content packs. |
+| `@portents/setting-greywater` | [`packages/setting-greywater/`](packages/setting-greywater) | Original setting demonstrating Markdown resources and raster maps with pins. |
+| `@portents/room` | [`packages/room/`](packages/room) | Experimental in-process response coordination, not a multiplayer server. |
+| `@portents/site` | [`site/`](site) | Private workspace website and browser demo; not a published package. |
 
-Content is a separate package from the engine because content is the part people
-will want to fork, extend and version independently. The engine knows how to
-parse, validate and render tiles; it ships none of them.
+Content packs are data-only. `@portents/content` is a convenience bundle;
+callers can build an explicit registry or add packs to a local `GameSession`.
+See the [engine integration guide](packages/engine/README.md) and
+[core content/storage guide](packages/core/README.md).
+
+## Project status
+
+- **Implemented:** deterministic core, authenticated local/self-hosted server,
+  versioned campaign archives, CLI/Pi server clients, and the package boundaries
+  from Decision B. See [the roadmap](ROADMAP.md) and
+  [architecture record](design/002-unified-server-and-client-architecture.md).
+- **Website:** durable campaigns use the authenticated server; offline mode is
+  mechanics-only. Issue #16 remains open in the tracker, but migration of legacy
+  browser-local campaigns was explicitly waived. The site does not silently
+  delete or upload that browser data.
+- **Experimental:** `@portents/room` is single-process coordination only.
+  OMP/Tern support remains a capability spike, not a supported rich UI.
+- **Deferred:** managed hosting, hosted account registration and readiness
+  (#24–28), MCP/app integrations and distribution (#18–23; the guidance package
+  itself exists), OMP/Tern rich UI (#15), and campaign-owned binary assets
+  (#41). Local/self-hosted support is not a hosted production-readiness claim.
 
 ## The two ideas
 
@@ -111,11 +133,18 @@ you last saw it.
 
 ## Getting started
 
+From a source checkout:
+
 ```bash
-pnpm install
-pnpm check      # typecheck, test, and bundle for the browser
-pnpm manual     # build the manual-check page, then open manual/index.html
+pnpm install --frozen-lockfile
+pnpm check      # quality, boundaries, licenses/artifacts, typecheck, tests, browser bundle
+pnpm -r build   # build all workspace packages
+pnpm manual     # build the visual-check page; open manual/index.html
 ```
+
+CI additionally checks generated guidance, installed package artifacts, site
+and legal artifacts, and a Docker server smoke test. macOS and Windows jobs
+cover portability. See [CONTRIBUTING.md](CONTRIBUTING.md) for the exact gates.
 
 ```ts
 import { roll, formatRoll, parseTileSet, renderAscii, renderSvg, exitsOf } from "@portents/core";
@@ -167,60 +196,76 @@ portents map --rooms 9 --seed grimhold --png map.png
 portents oracle "is the gate still guarded?" --likelihood unlikely
 ```
 
-Every command takes `--json` for scripting and `--seed` for reproducibility. See
-[packages/cli/README.md](packages/cli/README.md).
+Stateless commands run locally; campaign commands connect to an independently
+installed server. `--json` is available for scripting, while `--seed` applies to
+stateless mechanics, not server-random campaign rolls. See
+[packages/cli/README.md](packages/cli/README.md) for endpoint, credential, and
+recovery instructions. The CLI never installs or starts the server.
 
-## Where data lives
+## Campaign storage, archives, and recovery
 
-`$PORTENTS_HOME`, or `~/.portents` by default. Campaign files, character sheets and
-maps are markdown you can read, edit and put in git.
+For CLI, Pi, and website campaigns, the authenticated server is authoritative.
+The local server stores its SQLite database at `~/.portents/portents.sqlite` by
+default, or under `PORTENTS_DATA_DIR`. A separately managed server can be
+configured on a remote endpoint; use HTTPS outside loopback. Native clients do
+not install or start the server and never fall back to local campaign mutation
+after a connection or authentication failure. See the
+[server setup and recovery guide](packages/server/README.md),
+[CLI configuration](packages/cli/README.md), and
+[Pi configuration](packages/pi/README.md).
 
-Character sheets keep their machine-readable values in frontmatter and their
-prose generated from it, so the file serves a parser and a person without the two
-drifting apart. Generated sections are marked, and a hand-edit that puts them out
-of sync is **reported rather than silently resolved**.
+The server supports an online database backup, restore into a clean data
+directory, and local credential rotation. Credential recovery requires access
+to the server's data directory; there is no anonymous recovery endpoint.
+Campaign transfer uses a version-1 archive with validation and content-pack
+fingerprints. The archive version is independent of the version-2 command
+protocol. Neither path silently rewrites campaign data.
 
-Setting context and campaign memory use the same human-first rule at a smaller scale:
-one Markdown file per NPC, place, faction, thread, ruling, or other topic under
-`world/<kind>/<slug>.md`. A versioned frontmatter envelope supplies stable ids, aliases,
-tags, links, and visibility. `portents_recall` loads only the relevant topics;
-`portents_remember` writes one back. The older monolithic `world.md` remains readable.
+The website's old browser-local campaign persistence is retired. Its offline
+playground runs only stateless mechanics in memory. Decision B explicitly waived
+migration of legacy browser-local campaigns; the site does not silently delete
+or upload that data. Compatible Portents archives can be imported, but the
+server does not convert arbitrary prototype files.
 
-## How it stays portable
+Direct library consumers can use `@portents/engine` with an explicitly supplied
+`Storage` adapter, including memory, filesystem, or IndexedDB adapters. This is
+separate from the authenticated server's transactional storage. See the
+[engine integration guide](packages/engine/README.md).
 
-The engine is synchronous and depends on nothing but interfaces in
-`packages/core/src/ports`. Persistence is the one asynchronous seam, because IndexedDB
-cannot be synchronous:
+## How the packages stay portable
 
+The dependency direction is deliberate: core mechanics and formats sit below
+local execution, protocol clients, and server composition. CLI and Pi use the
+browser-safe client plus its explicit Node configuration subpath. Neither has a
+production dependency on `@portents/server`; that package remains a dev
+dependency for integration tests. The website uses the authenticated client for
+durable campaigns and an in-memory engine session only for its mechanics-only
+offline playground.
+
+```text
+@portents/core          mechanics, formats, content contracts, Storage port
+@portents/core/memory   in-memory Storage
+@portents/core/node     filesystem Storage (explicit Node-only adapter)
+@portents/core/browser  IndexedDB Storage (explicit library use)
+@portents/core/testing  published Storage conformance cases
+@portents/client        browser-safe protocol, validation, and HTTP client
+@portents/client/node   Node-only configuration helpers
+@portents/engine        GameSession and command execution; Storage is required
+@portents/server        authenticated Node application and transactional store
 ```
-@portents/core          pure engine + port interfaces, no platform code
-@portents/core/memory   in-memory Storage (reference implementation)
-@portents/core/node     filesystem Storage, the only file importing node:*
-@portents/core/browser  IndexedDB Storage
-@portents/core/testing  the Storage conformance suite, so your adapter can prove itself
-```
 
-Three mechanisms keep that honest rather than aspirational:
+Three checks keep those boundaries enforceable:
 
-1. `packages/core/src/isomorphism.test.ts` scans every source file and fails on a `node:`
-   import, `process`, `Buffer`, or a DOM global outside the two platform
-   adapters. The rule is symmetrical — `document` breaks Node exactly as
-   `node:fs` breaks the browser.
-2. `pnpm check:browser` bundles every browser-facing entry point with esbuild,
-   no polyfills and no aliases, and exits non-zero if anything Node-only leaks in.
-3. Both bundled Storage adapters run the same published conformance suite, so
-   they cannot drift apart.
+1. `packages/core/src/isomorphism.test.ts` scans for Node APIs and DOM globals
+   outside explicit platform adapters.
+2. `pnpm check:browser` bundles browser-facing entry points without polyfills.
+3. Bundled and custom storage adapters can run the published conformance suite;
+   browser storage also runs under `fake-indexeddb` in Node tests. See the
+   [core storage guide](packages/core/README.md#storage) and
+   [engine examples](packages/engine/README.md).
 
-**The IndexedDB adapter is covered.** Node has no IndexedDB, so the engine's
-tests use `fake-indexeddb` to run the same published conformance suite against
-`BrowserStorage` that the Node and memory adapters pass -- all 22 cases, plus
-checks that a fresh handle to the same database sees earlier writes. The
-polyfill is test-only; callers construct and supply a `BrowserStorage` adapter
-explicitly.
-
-**One gap remains: the browser PNG rasteriser.** `svgToPngBlob` needs a canvas,
-which Node does not have, so it is exercised only by the manual page. Treat it as
-unproven. The CLI rasterises through `@resvg/resvg-js` instead and is tested.
+`svgToPngBlob` needs a canvas and is exercised by the manual page rather than
+Node tests. The CLI uses the optional `@resvg/resvg-js` rasterizer instead.
 
 ## Checking it by eye
 

@@ -3,9 +3,15 @@
 The Portents engine: deterministic tabletop generators that run in Node and the
 browser. No language model, no filesystem access except through a port.
 
+This package is maintained in the Portents pnpm workspace. From the repository
+root, install the workspace dependencies:
+
 ```bash
-pnpm add @portents/core
+pnpm install --frozen-lockfile
 ```
+
+Workspace package manifests currently use version `0.0.0`; this setup documents
+the source checkout, not a published release.
 
 ## Dice
 
@@ -549,7 +555,7 @@ afterwards.
 
 ```ts
 import { Ledger } from "@portents/core";
-import { openHomeStorage } from "@portents/core/adapters/node";
+import { openHomeStorage } from "@portents/core/node";
 
 const ledger = await Ledger.open({
   storage: openHomeStorage(),

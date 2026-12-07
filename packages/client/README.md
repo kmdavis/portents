@@ -5,6 +5,11 @@ The root and `protocol` exports are browser-safe command protocol and transport 
 ## Node-only configuration
 
 Use `@portents/client/node` for native configuration helpers. They read and securely save `cli-credentials.json` under `PORTENTS_DATA_DIR` (default `~/.portents`), support paired endpoint/credential environment variables and saved remote profiles, and validate configuration with an authenticated command. Legacy local profiles without an endpoint are not used until explicitly reconfigured, so their credentials are never sent automatically; verify the default loopback endpoint before `portents config save --local`, or set both variables and run `portents config save` for a custom endpoint. The helpers never install, start, stop, or manage `@portents/server`; install and start it independently.
+The `@portents/client` root and `@portents/client/protocol` are browser-safe entry points. The root exports the command client and HTTP transport factory; `/protocol` exports wire types, versioning, parsing, serialization, and validation helpers. Neither entry point performs network I/O unless you call a supplied transport/client.
+
+The separate `@portents/client/node` subpath contains Node-only configuration helpers for applications that need saved local or remote server settings. It is not part of the browser-safe root API and does not install, launch, or manage the server. Install and operate `@portents/server` independently; native clients do not own its lifecycle.
+
+For durable, authenticated gameplay, use the server-backed client shown above. Direct `GameSession` execution from `@portents/engine` is local library execution, not a substitute for server ownership checks, revisions, replay protection, or transaction-scoped storage.
 
 ## Typed command client
 
