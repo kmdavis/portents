@@ -1,0 +1,87 @@
+name: Audit evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      measured-sha:
+        description: Full commit SHA to measure (must match the selected ref)
+        required: true
+        type: string
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && startsWith(github.event.label.name, 'audit53:'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Validate selected commit
+        id: selection
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_SHA: ${{ inputs.measured-sha }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "measured-sha must be a full 40-character lowercase SHA" >&2; exit 1; }
+            [[ "$REQUESTED_SHA" == "$EVENT_SHA" ]] || { echo "requested SHA does not match the commit resolved by the dispatch ref" >&2; exit 1; }
+            selected="$REQUESTED_SHA"
+          else
+            [[ "$LABEL_NAME" =~ ^audit53:([0-9a-f]{40})$ ]] || { echo "label must be audit53:<full-40-character-sha>" >&2; exit 1; }
+            selected="${BASH_REMATCH[1]}"
+            [[ "$selected" == "$PR_HEAD_SHA" ]] || { echo "selection label SHA does not match PR head SHA" >&2; exit 1; }
+          fi
+          echo "sha=$selected" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.selection.outputs.sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.14.0
+          cache: pnpm
+
+      - name: Confirm checkout is the selected commit
+        shell: bash
+        env:
+          SELECTED_SHA: ${{ steps.selection.outputs.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$actual" == "$SELECTED_SHA" ]] || { echo "checked out $actual instead of $SELECTED_SHA" >&2; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Describe approved benchmark census
+        run: pnpm bench:baseline --describe
+
+      - name: Run selected canonical benchmark
+        run: pnpm bench:baseline
+        env:
+          PORTENTS_AUDIT_SELECTED_SHA: ${{ steps.selection.outputs.sha }}
+          PORTENTS_AUDIT_SELECTION_EVENT: ${{ github.event_name }}
+          PORTENTS_AUDIT_SELECTION_ACTOR: ${{ github.actor }}
+
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.selection.outputs.sha }}
+          path: .tmp/audit-evidence/**
+          retention-days: 30
+          if-no-files-found: error
+          include-hidden-files: true

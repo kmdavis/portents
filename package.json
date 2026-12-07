@@ -7,7 +7,11 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs scripts/check-dependency-licenses.test.mjs scripts/check-package-boundaries.test.mjs",
+    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs scripts/check-dependency-licenses.test.mjs scripts/check-package-boundaries.test.mjs scripts/audit/audit-tools.test.mjs scripts/audit/benchmark-statistics.test.mjs scripts/audit/benchmark-watchdog.test.mjs",
+    "test:coverage": "node scripts/audit/coverage.mjs",
+    "bench:baseline": "node scripts/audit/benchmark.mjs",
+    "bench:smoke": "node scripts/audit/benchmark.mjs --smoke",
+    "audit:verify": "node scripts/audit/verify-evidence.mjs",
     "typecheck": "pnpm -r typecheck",
     "check:browser": "pnpm --filter @portents/core check:browser && node scripts/check-browser-packages.mjs",
     "check:licenses": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --check",
@@ -25,18 +29,22 @@
   "devDependencies": {
     "@babel/parser": "^7.29.17",
     "@biomejs/biome": "2.6.9",
+    "@portents/content": "workspace:*",
+    "@portents/content-generic": "workspace:*",
     "@portents/core": "workspace:*",
     "@types/node": "^26.6.11",
+    "c8": "11.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "yaml": "2.9.1",
-    "@portents/content-generic": "workspace:*",
-    "@portents/content": "workspace:*"
+    "yaml": "2.9.1"
   },
   "pnpm": {
     "overrides": {
       "@earendil-works/pi-coding-agent>cross-spawn": "7.1.1",
       "@earendil-works/pi-mcp>cross-spawn": "7.1.1",
+      "test-exclude>glob": "14.0.6",
+      "test-exclude>minimatch": "11.0.10",
+      "glob>minimatch": "11.0.10",
       "@earendil-works/pi-coding-agent>minimatch": "11.0.8"
     }
   },
