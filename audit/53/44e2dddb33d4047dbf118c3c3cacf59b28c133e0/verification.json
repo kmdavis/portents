@@ -1,25 +1,15 @@
 {
   "sourceSha": "44e2dddb33d4047dbf118c3c3cacf59b28c133e0",
-  "mode": "baseline",
-  "canonicalCandidate": true,
-  "coverage": {
-    "eligibleFiles": 158,
-    "tests": {
-      "tests": 1878,
-      "passed": 1874,
-      "failed": 0,
-      "cancelled": 0,
-      "skipped": 4,
-      "todo": 0
-    },
-    "c8Version": "11.0.0"
+  "mode": "historical-superseded",
+  "canonicalCandidate": false,
+  "supersededBy": "../cbd41eaf3d3a819429987a60a4edf5f0efa78de1",
+  "reason": "This prior verification mixed an earlier Windows coverage summary with an earlier benchmark. Its coverage totals are not canonical. See the final Linux coverage and benchmark evidence bundle.",
+  "historicalBenchmark": {
+    "runId": "2026-12-07T15-16-49-934Z-2425",
+    "workflowRunId": "47852012017",
+    "artifactId": "16072344976",
+    "status": "superseded",
+    "reason": "Predates complete storage snapshot instrumentation."
   },
-  "benchmark": {
-    "configurations": 48,
-    "workers": 144,
-    "measuredSamples": 4320,
-    "measuredOperations": 33480,
-    "workloadFingerprint": "7ddb1b54105eed7485b6f3a430ac950086d73238937ce2bbb556de0a85190279",
-    "methodologyFingerprint": "9718aeee81c312d8ca0042e0386b9e0535d2e825ce080c915dff42d9220a32cf"
-  }
+  "finalEvidence": "../cbd41eaf3d3a819429987a60a4edf5f0efa78de1/README.md"
 }

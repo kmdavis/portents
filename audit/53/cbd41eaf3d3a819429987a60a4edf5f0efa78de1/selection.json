@@ -1,0 +1,13 @@
+{
+  "selectedSha": "cbd41eaf3d3a819429987a60a4edf5f0efa78de1",
+  "workloadFingerprint": "7ddb1b54105eed7485b6f3a430ac950086d73238937ce2bbb556de0a85190279",
+  "methodologyFingerprint": "9718aeee81c312d8ca0042e0386b9e0535d2e825ce080c915dff42d9220a32cf",
+  "harnessSourceFingerprint": "e5e0297f447e4865c539428a4045e7c790ef1ade8abf703eba3c5a5e6c6d9882",
+  "event": "pull_request",
+  "actor": "kmdavis",
+  "runId": "47870876314",
+  "runAttempt": "1",
+  "selectedAt": "2026-12-07T16:48:28.753Z",
+  "rule": "first complete valid dataset for this selection is canonical",
+  "canonicalRunId": "2026-12-07T16-48-28-711Z-2435"
+}

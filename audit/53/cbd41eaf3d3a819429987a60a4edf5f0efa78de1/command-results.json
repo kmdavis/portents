@@ -1,0 +1,22 @@
+{
+  "sourceSha": "cbd41eaf3d3a819429987a60a4edf5f0efa78de1",
+  "verification": [
+    { "command": "pnpm check:quality", "result": "passed" },
+    { "command": "pnpm check:boundaries", "result": "passed" },
+    { "command": "pnpm bench:baseline --describe", "result": "passed; 48 configurations, 144 workers, 4,320 measured samples, 33,480 measured operations" },
+    { "command": "pnpm bench:smoke", "result": "passed; all 48 configurations completed" },
+    { "command": "pnpm test:coverage", "result": "passed locally" },
+    { "command": "Hosted CI", "result": "passed on final source SHA" },
+    { "command": "Hosted Audit evidence workflow", "result": "passed on final source SHA" }
+  ],
+  "platformMatrix": [
+    { "platform": "Linux x64", "evidence": "Canonical c8 coverage and benchmark are separately identified by their workflow runs, source/tree provenance and artifact digests." },
+    { "platform": "Windows x64", "evidence": "Final hosted CI passed; no Windows coverage totals are canonical." },
+    { "platform": "macOS", "evidence": "Final hosted CI passed; this is functional platform evidence, not aggregate coverage." }
+  ],
+  "coverageSkip": {
+    "tests": 1,
+    "identity": "scripts/audit/audit-tools.test.mjs / c8-coverage-feasibility",
+    "reason": "run the c8 feasibility gate separately from aggregate coverage"
+  }
+}

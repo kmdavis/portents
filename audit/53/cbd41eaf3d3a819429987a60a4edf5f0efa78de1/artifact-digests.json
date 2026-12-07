@@ -1,0 +1,31 @@
+{
+  "coverage": {
+    "workflowRunId": "47870669995",
+    "artifactId": "16083250772",
+    "artifactDigest": "sha256:7288019a959953f2daec1082b93f6ddd95df6db1d4968d61cdc10f4b1a6945d3",
+    "summaryPath": ".tmp/audit-evidence/hosted/coverage/run-47870669995/2026-12-07T16-47-20-859Z-8dab3a41/coverage-summary.json"
+  },
+  "benchmarks": [
+    {
+      "runId": "2026-12-07T16-48-28-711Z-2435",
+      "workflowRunId": "47870876314",
+      "artifactId": "16083496531",
+      "artifactDigest": "sha256:e754ef266dd6f1f55c8cf9adebc1e7f40319e24ccdc4befcb960dbc7e62eeb35",
+      "rawPath": ".tmp/audit-evidence/hosted/benchmark/run-47870876314/2026-12-07T16-48-28-711Z-2435/run.json"
+    },
+    {
+      "runId": "2026-12-07T16-30-24-602Z-2439",
+      "workflowRunId": "47867172771",
+      "artifactId": "16082335494",
+      "artifactDigest": "sha256:15aff6d9566d35a68853180513d5a681d804fe1bd7317e16a5662a470812527a",
+      "rawPath": ".tmp/audit-evidence/hosted/benchmark/run-47867172771/benchmark-47867172771-1-5482cca855fb831ac0857d1aa70429866d046701/2026-12-07T16-30-24-602Z-2439/run.json"
+    },
+    {
+      "runId": "2026-12-07T15-16-49-934Z-2425",
+      "workflowRunId": "47852012017",
+      "artifactId": "16072344976",
+      "artifactDigest": "sha256:0452371b59f51cd4156a8042be8cfd6f6f315994f7d61e581319db22cdc033ae",
+      "rawPath": ".tmp/audit-evidence/hosted/benchmark/2026-12-07T15-16-49-934Z-2425/run.json"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "canonicalRunId": "2026-12-07T16-48-28-711Z-2435",
+  "rule": "first complete valid dataset for this selection is canonical; do not select by measured values",
+  "attempts": [
+    {
+      "runId": "2026-12-07T16-48-28-711Z-2435",
+      "workflowRunId": "47870876314",
+      "artifactId": "16083496531",
+      "status": "complete-valid",
+      "reason": "First complete valid benchmark for selected source SHA cbd41eaf3d3a819429987a60a4edf5f0efa78de1; 48 configurations, all 144 workers completed."
+    },
+    {
+      "runId": "2026-12-07T16-30-24-602Z-2439",
+      "workflowRunId": "47867172771",
+      "artifactId": "16082335494",
+      "status": "superseded",
+      "reason": "Complete benchmark, but its associated aggregate Linux coverage gate failed because suite records were counted as test outcomes. Retained unchanged; the suite-event accounting fix is present in the final source SHA."
+    },
+    {
+      "runId": "2026-12-07T15-16-49-934Z-2425",
+      "workflowRunId": "47852012017",
+      "artifactId": "16072344976",
+      "status": "superseded",
+      "reason": "Complete earlier measurement predating complete storage snapshot instrumentation; retained unchanged."
+    }
+  ]
+}
