@@ -1,0 +1,25 @@
+{
+  "sourceSha": "44e2dddb33d4047dbf118c3c3cacf59b28c133e0",
+  "mode": "baseline",
+  "canonicalCandidate": true,
+  "coverage": {
+    "eligibleFiles": 158,
+    "tests": {
+      "tests": 1878,
+      "passed": 1874,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 4,
+      "todo": 0
+    },
+    "c8Version": "11.0.0"
+  },
+  "benchmark": {
+    "configurations": 48,
+    "workers": 144,
+    "measuredSamples": 4320,
+    "measuredOperations": 33480,
+    "workloadFingerprint": "7ddb1b54105eed7485b6f3a430ac950086d73238937ce2bbb556de0a85190279",
+    "methodologyFingerprint": "9718aeee81c312d8ca0042e0386b9e0535d2e825ce080c915dff42d9220a32cf"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "selectedSha": "44e2dddb33d4047dbf118c3c3cacf59b28c133e0",
+  "event": "pull_request",
+  "actor": "kmdavis",
+  "runId": "47852012017",
+  "runAttempt": "1",
+  "selectedAt": "2026-12-07T15:16:49.977Z",
+  "rule": "first complete valid dataset for this selection is canonical"
+}
