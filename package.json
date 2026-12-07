@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@babel/parser": "^7.29.17",
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@portents/core": "workspace:*",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
