@@ -87,6 +87,7 @@ const groupMatches = {
 	"Core dice/limits": (file) => /^packages\/core\/src\/dice\//.test(file),
 	"Campaign/ledger/transactions": (file) => /^packages\/core\/src\/(campaign|ledger)\//.test(file) || file === "packages/core/src/ports/transaction.ts",
 	"Storage atomicity/rollback": (file) => /^packages\/core\/src\/(adapters|testing)\//.test(file) || file === "packages/server/src/sqlite-storage.ts",
+	"Core adapters": (file) => /^packages\/core\/src\/adapters\//.test(file),
 	"Maps/projections/resources": (file) => /^packages\/core\/src\/(map|tiles|resources)\//.test(file),
 	"Shared execution": (file) => ["packages/engine/src/commands.ts", "packages/engine/src/session.ts"].includes(file),
 	"Client validation/transport/config": (file) => /^packages\/client\/src\//.test(file),

@@ -159,6 +159,15 @@ test("aggregate coverage requires positive, reconciled outcomes for every invoca
 		];
 		const valid = [...makeRecords("fixture-package", "packages/fixture", "pkg", ["passed", "skipped"]), ...makeRecords(rootName, ".", "root", ["passed"])];
 		assert.equal(validateTestEvidence(valid, packages, rootName).length, 2, "positive passes and real platform skips reconcile");
+		const suiteEvents = [
+			{ ...makeRecords("fixture-package", "packages/fixture", "pkg", ["passed"])[0], testType: "suite" },
+			{ ...makeRecords("fixture-package", "packages/fixture", "pkg", ["skipped"])[0], testType: "suite", reason: "suite skip" },
+		];
+		assert.equal(
+			validateTestEvidence([...valid, ...suiteEvents], packages, rootName).length,
+			2,
+			"suite outcomes must not be double-counted as leaf tests or skips",
+		);
 		const allTodo = [...makeRecords("fixture-package", "packages/fixture", "pkg-todo", ["todo"]), ...makeRecords(rootName, ".", "root-todo", ["passed"])];
 		assert.throws(() => validateTestEvidence(allTodo, packages, rootName), /failed or empty test evidence/);
 		const allSkipped = [

@@ -171,6 +171,9 @@ function aggregateSummaryRows(rows) {
 	}
 	return [...grouped.values()];
 }
+function isTestOutcome(record) {
+	return Boolean(record.outcome) && record.testType !== "suite";
+}
 export function validateTestEvidence(records, packages, rootName) {
 	const expected = new Map([
 		...packages.filter((entry) => entry.hasTestScript).map(({ name, dir }) => [`${name}\0${dir}`, name]),
@@ -193,7 +196,7 @@ export function validateTestEvidence(records, packages, rootName) {
 	}
 	const outcomes = new Map();
 	for (const record of records) {
-		if (!record.outcome) continue;
+		if (!isTestOutcome(record)) continue;
 		const identity = `${record.package}\0${record.cwd}`;
 		if (!expected.has(identity)) fail(`unexpected native test outcome identity ${record.package} (${record.cwd})`);
 		if (!byProcess.has(record.processId)) fail(`test outcome has no final summary for process ${record.processId}`);
@@ -357,7 +360,7 @@ if (process.env.PORTENTS_COVERAGE_HELPERS_ONLY !== "1") {
 	});
 	const executedTestFiles = new Set(
 		records
-			.filter((record) => record.file && (record.event === "test:summary" || record.outcome))
+			.filter((record) => record.file && (record.event === "test:summary" || isTestOutcome(record)))
 			.map((record) => path.posix.join(record.cwd === "." ? "" : record.cwd, record.file)),
 	);
 	const criticalGroups = [
@@ -458,11 +461,13 @@ if (process.env.PORTENTS_COVERAGE_HELPERS_ONLY !== "1") {
 		};
 	});
 	const skipped = records
-		.filter((record) => record.outcome === "skipped")
+		.filter((record) => isTestOutcome(record) && record.outcome === "skipped")
 		.map(({ package: pkg, file, name, reason }) => ({ package: pkg, file, name, reason }));
-	const todos = records.filter((record) => record.outcome === "todo").map(({ package: pkg, file, name, reason }) => ({ package: pkg, file, name, reason }));
+	const todos = records
+		.filter((record) => isTestOutcome(record) && record.outcome === "todo")
+		.map(({ package: pkg, file, name, reason }) => ({ package: pkg, file, name, reason }));
 	const cancelled = records
-		.filter((record) => record.outcome === "cancelled")
+		.filter((record) => isTestOutcome(record) && record.outcome === "cancelled")
 		.map(({ package: pkg, file, name, reason }) => ({ package: pkg, file, name, reason }));
 	const totals = summaries.reduce(
 		(acc, summary) => {

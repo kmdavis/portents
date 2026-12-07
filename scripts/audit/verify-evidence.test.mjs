@@ -29,11 +29,11 @@ function fixture() {
 			harnessSources: { "scripts/audit/benchmark.mjs": "3".repeat(64) },
 			harnessSourceFingerprint: digest({ "scripts/audit/benchmark.mjs": "3".repeat(64) }),
 		},
-		inventory: [{ path: "packages/core/src/a.ts", eligible: true }],
-		perFile: [{ path: "packages/core/src/a.ts", ...counts, uncoveredLines: [2] }],
+		inventory: [{ path: "packages/core/src/adapters/a.ts", eligible: true }],
+		perFile: [{ path: "packages/core/src/adapters/a.ts", ...counts, uncoveredLines: [2] }],
 		eligibleFileCount: 1,
 		packages: [{ name: "packages/core", dir: "packages/core", counts }],
-		criticalGroups: [{ name: "core", overlapAllowed: true, files: ["packages/core/src/a.ts"], counts }],
+		criticalGroups: [{ name: "Core adapters", overlapAllowed: true, counts }],
 		testCounts: {
 			totals: { tests: 3, passed: 2, failed: 0, cancelled: 0, skipped: 1, todo: 0 },
 			packages: [
