@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as core from "@portents/core";
@@ -22,6 +23,7 @@ const clock = core.fixedClock(input.clock);
 let storage;
 let campaign;
 let session;
+let ledgerEntryIds = [];
 let archive;
 let archiveText;
 let httpFixture;
@@ -46,10 +48,13 @@ async function makeCampaign(s) {
 }
 async function fixtureEntries(s, count) {
 	const c = await makeCampaign(s);
+	const ids = [];
 	for (let n = 0; n < count; n++) {
-		await c.ledger.append({ kind: "roll", result: "1", total: 1, reason: "fixture" });
+		const entry = await c.ledger.append({ kind: "roll", result: "1", total: 1, reason: "fixture" });
+		ids.push(entry.id);
 		await c.bumpCounter("rolls", 1);
 	}
+	ledgerEntryIds = ids;
 	return c;
 }
 async function setupHttp() {
@@ -78,6 +83,7 @@ async function setupHttp() {
 	httpFixture = { app, credential: owner.credential, campaignId, campaignSlug, expectedReplay };
 }
 async function prepare() {
+	storage = await openStorage();
 	if (caseId.startsWith("dice.")) return;
 	if (caseId === "map.generate-render") {
 		session = new engine.GameSession({ storage: new MemoryStorage(), seed: input.seed });
@@ -87,7 +93,6 @@ async function prepare() {
 		data.outputSizes = { asciiBytes: Buffer.byteLength(first.ascii, "utf8"), svgBytes: Buffer.byteLength(first.svg, "utf8") };
 		return;
 	}
-	storage = await openStorage();
 	if (caseId.startsWith("http.")) {
 		await setupHttp();
 		return;
@@ -97,6 +102,7 @@ async function prepare() {
 		data.ledgerBytes = Buffer.byteLength((await storage.read(campaign.keys.rolls)) ?? "", "utf8");
 	} else if (caseId.startsWith("context.")) {
 		campaign = await fixtureEntries(storage, size);
+		data.ledgerBytes = Buffer.byteLength((await storage.read(campaign.keys.rolls)) ?? "", "utf8");
 	} else if (caseId.startsWith("archive.")) {
 		campaign = await makeCampaign(storage);
 		for (let i = 0; i < size.files; i++) await storage.write(campaign.keys.resource(`npc/resource-${String(i).padStart(3, "0")}.md`), "x".repeat(size.bytes));
@@ -105,9 +111,7 @@ async function prepare() {
 		data.archiveBytes = Buffer.byteLength(archiveText, "utf8");
 		data.fileCount = archive.files.length;
 		data.payloadBytes = size.files * size.bytes;
-	} else {
-		throw new Error(`Unsupported benchmark case ${caseId}`);
-	}
+	} else throw new Error(`Unsupported benchmark case ${caseId}`);
 }
 async function prepareSample(measured) {
 	if (caseId !== "archive.import") return;
@@ -115,15 +119,12 @@ async function prepareSample(measured) {
 	await mkdir(importTargetDir, { recursive: true });
 	importTarget = adapter === "sqlite" ? new SqliteStorage(join(importTargetDir, "target.sqlite")) : new MemoryStorage();
 	const before = await logicalStorage(importTarget);
-	const filesBefore =
-		adapter === "sqlite"
-			? {
-					main: await fileBytes(join(importTargetDir, "target.sqlite")),
-					wal: await fileBytes(join(importTargetDir, "target.sqlite-wal")),
-					shm: await fileBytes(join(importTargetDir, "target.sqlite-shm")),
-				}
-			: undefined;
-	currentImportSnapshot = measured ? { before, filesBefore } : undefined;
+	currentImportSnapshot = measured
+		? {
+				storage: { before },
+				...(adapter === "sqlite" ? { sqlite: { before: await physicalStorage(importTargetDir, "target.sqlite") } } : {}),
+			}
+		: undefined;
 	if (currentImportSnapshot) importSnapshots.push(currentImportSnapshot);
 }
 async function operation(index, random) {
@@ -186,10 +187,27 @@ async function assertOutput(value, index) {
 		assert.equal(value.seed, input.seed);
 	} else if (caseId === "ledger.open") {
 		assert.equal(value.ledger.entries.length, size);
+		assert.deepEqual(
+			value.ledger.entries.map((entry) => entry.seq),
+			Array.from({ length: size }, (_, i) => i + 1),
+		);
+		assert.deepEqual(
+			value.ledger.entries.map((entry) => entry.id),
+			ledgerEntryIds,
+		);
+		assert.equal(
+			value.ledger.entries.reduce((total, entry) => total + (entry.total ?? 0), 0),
+			size,
+		);
+		data.responseBytes = Buffer.byteLength(JSON.stringify(value.ledger), "utf8");
 	} else if (caseId.startsWith("context.")) {
 		assert.equal(value.type, "context");
-		if (caseId.endsWith("player")) assert.deepEqual(value.recentLedger, []);
-		else assert.equal(value.recentLedger.length, Math.min(10, size));
+		if (caseId.endsWith("player")) {
+			assert.deepEqual(value.recentLedger, []);
+			assert.equal(value.campaign.rolls, undefined);
+			assert.equal(value.campaign.draws, undefined);
+			assert.equal(value.campaign.sessions, undefined);
+		} else assert.equal(value.recentLedger.length, Math.min(10, size));
 		data.responseBytes = Buffer.byteLength(JSON.stringify(value), "utf8");
 	} else if (caseId === "archive.import") {
 		await finishSample();
@@ -201,10 +219,14 @@ async function assertOutput(value, index) {
 	} else if (caseId.startsWith("http.")) {
 		assert.equal(value.status, 200);
 		assert.equal(value.body.result?.totals?.[0], 1);
-		if (caseId === "http.stateless-roll") assert.equal(value.body.revision, undefined);
-		else if (caseId === "http.replay") {
+		data.responseBytes = Buffer.byteLength(JSON.stringify(value.body), "utf8");
+		if (caseId === "http.stateless-roll") {
+			assert.equal(value.body.revision, undefined);
+			assert.deepEqual(value.body.ledgerRefs ?? value.body.result?.ledgerRefs ?? [], []);
+		} else if (caseId === "http.replay") {
 			assert.equal(value.body.revision, 1);
 			assert.deepEqual(value.body.result, httpFixture.expectedReplay);
+			assert.deepEqual(value.body.ledgerRefs ?? value.body.result?.ledgerRefs ?? [], []);
 		} else assert.equal(value.body.revision, index + 1);
 	}
 }
@@ -215,30 +237,33 @@ async function finishSample() {
 	for (const file of archive.files) assert.equal(await importTarget.read(`${prefix}/${file.path}`), file.contents);
 	const snapshot = currentImportSnapshot;
 	if (snapshot) {
-		snapshot.after = await logicalStorage(importTarget);
-		if (adapter === "sqlite")
-			snapshot.filesAfter = {
-				main: await fileBytes(join(importTargetDir, "target.sqlite")),
-				wal: await fileBytes(join(importTargetDir, "target.sqlite-wal")),
-				shm: await fileBytes(join(importTargetDir, "target.sqlite-shm")),
-			};
+		snapshot.storage.afterSamples = await logicalStorage(importTarget);
+		assert.equal(snapshot.storage.afterSamples.keyCount, archive.files.length);
+		assert.notEqual(snapshot.storage.afterSamples.fingerprint, snapshot.storage.before.fingerprint, "archive import did not add logical contents");
+		if (adapter === "sqlite") snapshot.sqlite.afterSamples = await physicalStorage(importTargetDir, "target.sqlite");
 	}
 	await importTarget.close?.();
-	if (snapshot && adapter === "sqlite")
-		snapshot.filesAfterClose = {
-			main: await fileBytes(join(importTargetDir, "target.sqlite")),
-			wal: await fileBytes(join(importTargetDir, "target.sqlite-wal")),
-			shm: await fileBytes(join(importTargetDir, "target.sqlite-shm")),
-		};
+	if (snapshot && adapter === "sqlite") snapshot.sqlite.afterClose = await physicalStorage(importTargetDir, "target.sqlite");
 	if (snapshot) {
-		snapshot.logicalDeltaBytes = snapshot.after.logicalBytes - snapshot.before.logicalBytes;
-		snapshot.logicalDeltaKeys = snapshot.after.keyCount - snapshot.before.keyCount;
+		let afterCloseLogical = snapshot.storage.afterSamples;
+		if (adapter === "sqlite") {
+			const verificationTarget = new SqliteStorage(join(importTargetDir, "target.sqlite"));
+			try {
+				afterCloseLogical = await logicalStorage(verificationTarget);
+			} finally {
+				await verificationTarget.close();
+			}
+			snapshot.sqlite.afterVerificationClose = await physicalStorage(importTargetDir, "target.sqlite");
+			assert.equal(afterCloseLogical.fingerprint, snapshot.storage.afterSamples.fingerprint, "SQLite close changed imported logical contents");
+		}
+		snapshot.storage.afterClose = afterCloseLogical;
+		snapshot.storage.deltas = snapshotDeltas(snapshot.storage.before, snapshot.storage.afterSamples, snapshot.storage.afterClose);
 		if (adapter === "sqlite")
-			snapshot.fileDeltas = Object.fromEntries(
-				Object.keys(snapshot.filesBefore).map((key) => [
-					key,
-					{ imported: snapshot.filesAfter[key] - snapshot.filesBefore[key], afterClose: snapshot.filesAfterClose[key] - snapshot.filesBefore[key] },
-				]),
+			snapshot.sqlite.deltas = physicalDeltas(
+				snapshot.sqlite.before,
+				snapshot.sqlite.afterSamples,
+				snapshot.sqlite.afterClose,
+				snapshot.sqlite.afterVerificationClose,
 			);
 	}
 	importTarget = undefined;
@@ -249,17 +274,27 @@ async function finishSample() {
 function outputBytes(value) {
 	if (caseId === "dice.roll" || caseId === "dice.odds") return Buffer.byteLength(value.formatted, "utf8");
 	if (caseId === "map.generate-render") return Buffer.byteLength(value.ascii, "utf8") + Buffer.byteLength(value.svg, "utf8");
-	if (caseId === "ledger.open") return data.ledgerBytes;
-	if (caseId.startsWith("context.")) return data.responseBytes;
+	if (caseId === "ledger.open" || caseId.startsWith("context.")) return data.responseBytes;
 	if (caseId.startsWith("archive.")) return data.archiveBytes;
 	if (caseId.startsWith("http.")) return Buffer.byteLength(JSON.stringify(value.body), "utf8");
 	return 0;
 }
 async function logicalStorage(s) {
-	const keys = await s.list("");
+	const keys = (await s.list("")).sort();
 	let bytes = 0;
-	for (const key of keys) bytes += Buffer.byteLength(key, "utf8") + Buffer.byteLength((await s.read(key)) ?? "", "utf8");
-	return { keyCount: keys.length, logicalBytes: bytes };
+	const hash = createHash("sha256");
+	for (const key of keys) {
+		const value = (await s.read(key)) ?? "";
+		const keyBytes = Buffer.from(key, "utf8");
+		const valueBytes = Buffer.from(value, "utf8");
+		bytes += keyBytes.byteLength + valueBytes.byteLength;
+		const length = Buffer.allocUnsafe(8);
+		length.writeBigUInt64BE(BigInt(keyBytes.byteLength));
+		hash.update(length).update(keyBytes);
+		length.writeBigUInt64BE(BigInt(valueBytes.byteLength));
+		hash.update(length).update(valueBytes);
+	}
+	return { keyCount: keys.length, logicalBytes: bytes, fingerprint: hash.digest("hex") };
 }
 async function fileBytes(path) {
 	try {
@@ -268,6 +303,35 @@ async function fileBytes(path) {
 		if (error.code === "ENOENT") return 0;
 		throw error;
 	}
+}
+async function receiptCount(s) {
+	const keys = await s.list(".transactions/roots/");
+	return keys.filter((key) => key.includes("/replays/")).length;
+}
+async function physicalStorage(directory, filename) {
+	const main = await fileBytes(join(directory, filename));
+	const wal = await fileBytes(join(directory, `${filename}-wal`));
+	const shm = await fileBytes(join(directory, `${filename}-shm`));
+	return { main, wal, shm, totalBytes: main + wal + shm };
+}
+async function storageSnapshot(s) {
+	return logicalStorage(s);
+}
+function snapshotDeltas(before, afterSamples, afterClose) {
+	const delta = (later, earlier) => ({
+		keyCount: later.keyCount - earlier.keyCount,
+		logicalBytes: later.logicalBytes - earlier.logicalBytes,
+		fingerprintChanged: later.fingerprint !== earlier.fingerprint,
+	});
+	return { afterSamples: delta(afterSamples, before), afterClose: delta(afterClose, before) };
+}
+function physicalDeltas(before, afterSamples, afterClose, afterVerificationClose) {
+	const delta = (later, earlier) => Object.fromEntries(["main", "wal", "shm", "totalBytes"].map((key) => [key, later[key] - earlier[key]]));
+	return {
+		afterSamples: delta(afterSamples, before),
+		afterClose: delta(afterClose, before),
+		...(afterVerificationClose ? { afterVerificationClose: delta(afterVerificationClose, before) } : {}),
+	};
 }
 let result;
 try {
@@ -294,11 +358,15 @@ try {
 				storage = await openStorage();
 				await setupHttp();
 			}
+			data.storage = { before: await storageSnapshot(storage) };
+			if (caseId.startsWith("http.")) data.httpReceiptCountBefore = await receiptCount(storage);
+			if (adapter === "sqlite") {
+				data.sqlite = { before: await physicalStorage(dir, "fixture.sqlite") };
+				sqliteBaseline = data.sqlite.before;
+			}
 			if (global.gc) global.gc();
 			const probe = process.memoryUsage();
 			memoryBaseline = { rss: probe.rss, heapUsed: probe.heapUsed, external: probe.external, arrayBuffers: probe.arrayBuffers };
-			if (adapter === "sqlite")
-				sqliteBaseline = { main: await fileBytes(dbPath), wal: await fileBytes(`${dbPath}-wal`), shm: await fileBytes(`${dbPath}-shm`) };
 		}
 		input.sampleIndex = i;
 		await prepareSample(i >= input.warmups);
@@ -320,6 +388,13 @@ try {
 		data.outputBytes = outputBytes(value);
 		value = undefined;
 	}
+	const afterSamples = process.memoryUsage();
+	const memoryAfterSamples = {
+		rss: afterSamples.rss,
+		heapUsed: afterSamples.heapUsed,
+		external: afterSamples.external,
+		arrayBuffers: afterSamples.arrayBuffers,
+	};
 	if (caseId === "dice.roll") {
 		assert.deepEqual(rollObserved, rollReference);
 	}
@@ -335,15 +410,17 @@ try {
 		data.revision = revision;
 		data.ledgerEntries = eventCount;
 	}
-	if (adapter === "sqlite")
-		data.sqliteAfterSamples = { main: await fileBytes(dbPath), wal: await fileBytes(`${dbPath}-wal`), shm: await fileBytes(`${dbPath}-shm`) };
-	const afterSamples = process.memoryUsage();
-	const memoryAfterSamples = {
-		rss: afterSamples.rss,
-		heapUsed: afterSamples.heapUsed,
-		external: afterSamples.external,
-		arrayBuffers: afterSamples.arrayBuffers,
-	};
+	if (caseId.startsWith("http.")) {
+		data.httpReceiptCountAfter = await receiptCount(storage);
+		const expectedReceiptDelta = caseId === "http.recorded-roll" ? input.samples : 0;
+		assert.equal(data.httpReceiptCountAfter - data.httpReceiptCountBefore, expectedReceiptDelta);
+	}
+	data.storage.afterSamples = await storageSnapshot(storage);
+	if (adapter === "sqlite") data.sqlite.afterSamples = await physicalStorage(dir, "fixture.sqlite");
+	if (caseId !== "http.recorded-roll")
+		assert.equal(data.storage.afterSamples.fingerprint, data.storage.before.fingerprint, "read-only workload changed logical storage");
+	else assert.notEqual(data.storage.afterSamples.fingerprint, data.storage.before.fingerprint, "recorded HTTP workload did not write state");
+	data.storage.deltas = snapshotDeltas(data.storage.before, data.storage.afterSamples, data.storage.afterSamples);
 	if (caseId === "dice.roll") rollObserved.fill("");
 	if (global.gc) global.gc();
 	const afterGc = process.memoryUsage();
@@ -359,17 +436,33 @@ try {
 			processLifetimePeakRssBytes: process.resourceUsage().maxRSS * 1024,
 		},
 	};
-	if (adapter === "sqlite")
+	if (adapter === "sqlite") {
+		data.sqlite.deltas = physicalDeltas(data.sqlite.before, data.sqlite.afterSamples, data.sqlite.afterSamples);
 		result.data.sqliteGrowth = Object.fromEntries(
-			Object.keys(sqliteBaseline).map((key) => [
+			["main", "wal", "shm", "totalBytes"].map((key) => [
 				key,
-				{ before: sqliteBaseline[key], after: data.sqliteAfterSamples[key], delta: data.sqliteAfterSamples[key] - sqliteBaseline[key] },
+				{ before: sqliteBaseline[key], after: data.sqlite.afterSamples[key], delta: data.sqlite.afterSamples[key] - sqliteBaseline[key] },
 			]),
 		);
+	}
 	if (storage?.close) await storage.close();
 	storage = undefined;
-	if (adapter === "sqlite")
-		result.data.sqliteAfterClose = { main: await fileBytes(dbPath), wal: await fileBytes(`${dbPath}-wal`), shm: await fileBytes(`${dbPath}-shm`) };
+	let afterCloseLogical = data.storage.afterSamples;
+	if (adapter === "sqlite") {
+		data.sqlite.afterClose = await physicalStorage(dir, "fixture.sqlite");
+		const verificationStorage = await openStorage();
+		try {
+			afterCloseLogical = await logicalStorage(verificationStorage);
+		} finally {
+			await verificationStorage.close();
+		}
+		data.sqlite.afterVerificationClose = await physicalStorage(dir, "fixture.sqlite");
+		assert.equal(afterCloseLogical.fingerprint, data.storage.afterSamples.fingerprint, "SQLite close changed logical contents");
+		data.sqlite.deltas = physicalDeltas(data.sqlite.before, data.sqlite.afterSamples, data.sqlite.afterClose, data.sqlite.afterVerificationClose);
+		data.sqliteAfterClose = data.sqlite.afterClose;
+	}
+	data.storage.afterClose = afterCloseLogical;
+	data.storage.deltas = snapshotDeltas(data.storage.before, data.storage.afterSamples, data.storage.afterClose);
 	process.stdout.write(JSON.stringify(result));
 } finally {
 	if (storage?.close) await storage.close();

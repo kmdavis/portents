@@ -123,6 +123,106 @@ test("c8-coverage-feasibility", { skip: coverageFeasibilitySkip }, async () => {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("aggregate coverage requires positive, reconciled outcomes for every invocation", async () => {
+	const previous = process.env.PORTENTS_COVERAGE_HELPERS_ONLY;
+	process.env.PORTENTS_COVERAGE_HELPERS_ONLY = "1";
+	try {
+		const { validateTestEvidence } = await import("./coverage.mjs");
+		const packages = [{ name: "fixture-package", dir: "packages/fixture", hasTestScript: true }];
+		const rootName = "fixture-root";
+		const makeRecords = (packageName, cwd, processId, outcomes) => [
+			...outcomes.map((outcome, index) => ({
+				package: packageName,
+				cwd,
+				processId,
+				outcome,
+				file: "test.test.mjs",
+				name: `test-${index}`,
+				event: `test:${outcome}`,
+			})),
+			{
+				package: packageName,
+				cwd,
+				processId,
+				event: "test:summary",
+				counts: {
+					tests: outcomes.length,
+					passed: outcomes.filter((outcome) => outcome === "passed").length,
+					failed: outcomes.filter((outcome) => outcome === "failed").length,
+					cancelled: outcomes.filter((outcome) => outcome === "cancelled").length,
+					skipped: outcomes.filter((outcome) => outcome === "skipped").length,
+					todo: outcomes.filter((outcome) => outcome === "todo").length,
+				},
+				success: true,
+			},
+		];
+		const valid = [...makeRecords("fixture-package", "packages/fixture", "pkg", ["passed", "skipped"]), ...makeRecords(rootName, ".", "root", ["passed"])];
+		assert.equal(validateTestEvidence(valid, packages, rootName).length, 2, "positive passes and real platform skips reconcile");
+		const allTodo = [...makeRecords("fixture-package", "packages/fixture", "pkg-todo", ["todo"]), ...makeRecords(rootName, ".", "root-todo", ["passed"])];
+		assert.throws(() => validateTestEvidence(allTodo, packages, rootName), /failed or empty test evidence/);
+		const allSkipped = [
+			...makeRecords("fixture-package", "packages/fixture", "pkg-skipped", ["skipped"]),
+			...makeRecords(rootName, ".", "root-skipped", ["passed"]),
+		];
+		assert.throws(() => validateTestEvidence(allSkipped, packages, rootName), /failed or empty test evidence/);
+		assert.throws(
+			() =>
+				validateTestEvidence(
+					[...makeRecords("fixture-package", "packages/fixture", "pkg-pass", ["passed"]), ...makeRecords(rootName, ".", "root-todo-only", ["todo"])],
+					packages,
+					rootName,
+				),
+			/failed or empty test evidence/,
+		);
+		assert.throws(
+			() =>
+				validateTestEvidence(
+					[...makeRecords("fixture-package", "packages/fixture", "pkg-pass-2", ["passed"]), ...makeRecords(rootName, ".", "root-skipped-only", ["skipped"])],
+					packages,
+					rootName,
+				),
+			/failed or empty test evidence/,
+		);
+		assert.throws(
+			() => validateTestEvidence([...valid, ...makeRecords("fixture-package", "packages/fixture", "pkg-duplicate", ["passed"])], packages, rootName),
+			/exactly one final native test summary/,
+		);
+		assert.throws(
+			() => validateTestEvidence([...valid, ...makeRecords("unexpected", "elsewhere", "other", ["passed"])], packages, rootName),
+			/unexpected native test summary identity/,
+		);
+		assert.throws(() => validateTestEvidence(makeRecords(rootName, ".", "root-only", ["passed"]), packages, rootName), /exactly one final native test summary/);
+		assert.throws(
+			() =>
+				validateTestEvidence(
+					[...makeRecords("fixture-package", "packages/fixture", "pkg-fail", ["passed", "failed"]), ...makeRecords(rootName, ".", "root-fail", ["passed"])],
+					packages,
+					rootName,
+				),
+			/failed or empty test evidence/,
+		);
+		assert.throws(
+			() =>
+				validateTestEvidence(
+					[
+						...makeRecords("fixture-package", "packages/fixture", "pkg-cancel", ["passed", "cancelled"]),
+						...makeRecords(rootName, ".", "root-cancel", ["passed"]),
+					],
+					packages,
+					rootName,
+				),
+			/failed or empty test evidence/,
+		);
+		const missingOutcome = valid.filter((record) => !(record.processId === "pkg" && record.outcome === "skipped"));
+		assert.throws(() => validateTestEvidence(missingOutcome, packages, rootName), /outcomes do not reconcile/);
+		const duplicateOutcome = [...valid, { ...valid.find((record) => record.processId === "pkg" && record.outcome === "passed") }];
+		assert.throws(() => validateTestEvidence(duplicateOutcome, packages, rootName), /outcomes do not reconcile/);
+	} finally {
+		if (previous === undefined) delete process.env.PORTENTS_COVERAGE_HELPERS_ONLY;
+		else process.env.PORTENTS_COVERAGE_HELPERS_ONLY = previous;
+	}
+});
 test("empty package test discovery fails instead of passing", async () => {
 	const dir = await mkdtemp(path.join(os.tmpdir(), "portents-audit-empty-"));
 	try {

@@ -7,7 +7,7 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs scripts/check-dependency-licenses.test.mjs scripts/check-package-boundaries.test.mjs scripts/audit/audit-tools.test.mjs scripts/audit/benchmark-statistics.test.mjs scripts/audit/benchmark-watchdog.test.mjs",
+    "test": "pnpm -r test && node --test scripts/build-guidance.test.mjs scripts/check-dependency-licenses.test.mjs scripts/check-package-boundaries.test.mjs scripts/audit/audit-tools.test.mjs scripts/audit/benchmark-statistics.test.mjs scripts/audit/benchmark-watchdog.test.mjs scripts/audit/verify-evidence.test.mjs",
     "test:coverage": "node scripts/audit/coverage.mjs",
     "bench:baseline": "node scripts/audit/benchmark.mjs",
     "bench:smoke": "node scripts/audit/benchmark.mjs --smoke",

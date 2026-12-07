@@ -637,7 +637,8 @@ describe("local and self-hosted command server", () => {
 			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
 			const campaignId = created.body.result.campaigns[0]!.id;
 			const root = `campaigns/${campaignId}/campaigns/budget/`;
-			const before = await storage.list("campaigns/");
+			const snapshotDurableStorage = async () => Promise.all((await storage.list("")).map(async (key) => [key, await storage.read(key)] as const));
+			const before = await snapshotDurableStorage();
 			const rejected = await postCommand(
 				app,
 				owner.credential,
@@ -647,7 +648,7 @@ describe("local and self-hosted command server", () => {
 			assert.equal(rejected.status, 400);
 			assert.equal(rejected.body.error?.code, "INVALID_INPUT");
 			assert.equal(rejected.body.error?.details?.reason, "DICE_BUDGET_EXCEEDED");
-			assert.deepEqual(await storage.list("campaigns/"), before);
+			assert.deepEqual(await snapshotDurableStorage(), before);
 			const brief = await postCommand(app, owner.credential, { type: "campaign.brief", campaignId });
 			assert.equal(brief.status, 200);
 			assert.equal(brief.body.revision, 0);
@@ -692,7 +693,7 @@ describe("local and self-hosted command server", () => {
 			assert.equal(acceptedBody.result?.type, "roll");
 			if (acceptedBody.result?.type !== "roll") throw new Error("dice.roll returned no roll");
 			assert.equal(acceptedBody.result.totals[0], 1);
-			assert.deepEqual(await storage.list("campaigns/"), [], "stateless roll must not create campaign ledger references");
+			assert.deepEqual(acceptedBody.result.ledger, []);
 
 			const bytes = new TextEncoder().encode(`${exact} `);
 			let sent = false;

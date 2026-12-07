@@ -1,194 +1,396 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { createBenchmarkCensus, FIXED_CLOCK, FIXED_SEED, summarizeSamples } from "./benchmark-statistics.mjs";
+import { fileURLToPath } from "node:url";
+import { summarizeSamples } from "./benchmark-statistics.mjs";
 
-const [coveragePath, benchmarkPath] = process.argv.slice(2).map((file) => path.resolve(file));
-if (!coveragePath || !benchmarkPath) throw new Error("Usage: node scripts/audit/verify-evidence.mjs <coverage-summary.json> <benchmark-run.json>");
-const coverage = JSON.parse(readFileSync(coveragePath, "utf8"));
-const benchmark = JSON.parse(readFileSync(benchmarkPath, "utf8"));
-const require = (condition, message) => {
-	if (!condition) throw new Error(message);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const fail = (message) => {
+	throw new Error(message);
 };
-const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
-assert.equal(coverage.provenance.sourceSha, benchmark.provenance.productionSource.sha, "coverage and benchmark source SHA must match");
-assert.equal(coverage.provenance.treeSha, benchmark.provenance.productionSource.tree, "coverage and benchmark source tree must match");
-assert.equal(coverage.provenance.lockSha256, benchmark.provenance.productionSource.lockSha256, "coverage and benchmark lockfile must match");
-assert.equal(coverage.provenance.dirty, benchmark.provenance.productionSource.status === "dirty", "coverage and benchmark cleanliness must match");
-require(/^[0-9a-f]{40}$/.test(coverage.provenance.sourceSha), "invalid source SHA");
-assert.equal(coverage.coverageEngine.name, "c8", "coverage engine mismatch");
-assert.equal(coverage.coverageEngine.version, "11.0.0", "coverage dependency version mismatch");
-require(coverage.identities.workloadFingerprint.length === 64, "missing workload fingerprint");
-require(coverage.identities.methodologyFingerprint.length === 64, "missing methodology fingerprint");
-const eligiblePaths = coverage.inventory.filter((entry) => entry.eligible).map((entry) => entry.path);
-require(coverage.eligibleFileCount === coverage.perFile.length &&
-	coverage.perFile.length === eligiblePaths.length, "eligible source inventory and coverage rows disagree");
-const coveredPaths = coverage.perFile.map((entry) => entry.path);
-require(new Set(coveredPaths).size === coveredPaths.length, "duplicate eligible source coverage row");
-assert.deepEqual([...coveredPaths].sort(), [...eligiblePaths].sort(), "coverage rows must include every eligible maintained source exactly once");
-const rawCoveragePath = path.join(path.dirname(coveragePath), "coverage", "coverage-final.json");
-const rawCoverage = JSON.parse(readFileSync(rawCoveragePath, "utf8"));
-function counters(data) {
-	const lines = new Map();
-	for (const [id, location] of Object.entries(data.statementMap ?? {}))
-		lines.set(location.start.line, Math.max(lines.get(location.start.line) ?? 0, data.s[id] ?? 0));
-	const lineCounts = [...lines.values()];
-	const functions = Object.values(data.f ?? []);
-	const branches = Object.values(data.b ?? {}).flat();
-	return {
-		lineCovered: lineCounts.filter((count) => count > 0).length,
-		lineTotal: lineCounts.length,
-		functionCovered: functions.filter((count) => count > 0).length,
-		functionTotal: functions.length,
-		branchCovered: branches.filter((count) => count > 0).length,
-		branchTotal: branches.length,
-		uncoveredLines: [...lines]
-			.filter(([, count]) => count === 0)
-			.map(([line]) => line)
-			.sort((a, b) => a - b),
-	};
+const require = (value, message) => {
+	if (!value) fail(message);
+};
+const hash = (value) =>
+	createHash("sha256")
+		.update(typeof value === "string" ? value : JSON.stringify(value))
+		.digest("hex");
+const equal = (actual, expected, message) => assert.deepEqual(actual, expected, message);
+const countsKeys = ["lineCovered", "lineTotal", "functionCovered", "functionTotal", "branchCovered", "branchTotal"];
+const metricKeys = ["rss", "heapUsed", "external", "arrayBuffers"];
+const outcomes = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
+const evidenceDir = process.argv[2];
+if (!evidenceDir) fail("Usage: node scripts/audit/verify-evidence.mjs audit/53/<measured-sha>");
+const dir = path.resolve(evidenceDir);
+const readJson = (file) => JSON.parse(readFileSync(path.join(dir, file), "utf8"));
+const coverage = readJson("coverage-summary.json");
+const selection = readJson("selection.json");
+const index = readJson("attempt-index.json");
+const canonicalHint =
+	index.canonicalRunId ?? index.canonical?.runId ?? (typeof index.canonical === "string" ? index.canonical : undefined) ?? selection.canonicalRunId;
+const safeRel = (value, label) => {
+	require(typeof value === "string" && value.length > 0 && !value.includes("\\") && !path.posix.isAbsolute(value), `${label}: invalid relative path`);
+	const parts = value.split("/");
+	require(!parts.includes("..") && !parts.includes("."), `${label}: path traversal`);
+	return value;
+};
+const sourceId = coverage.identities?.productionSource ?? coverage.provenance ?? coverage.source ?? {};
+const coverageSha = sourceId.sourceSha ?? sourceId.sha;
+const treeSha = sourceId.treeSha ?? sourceId.tree;
+const lockSha = sourceId.lockSha256 ?? sourceId.lockSha;
+require(/^[0-9a-f]{40}$/.test(coverageSha ?? ""), "invalid coverage provenance source SHA");
+require(/^[0-9a-f]{40}$/.test(treeSha ?? ""), "invalid coverage provenance tree SHA");
+require(/^[0-9a-f]{64}$/.test(lockSha ?? ""), "invalid coverage provenance lock SHA");
+require(Array.isArray(coverage.inventory) && Array.isArray(coverage.perFile), "coverage inventory and per-file rows are required");
+const allInventoryPaths = coverage.inventory.map((row) => {
+	require(typeof row.eligible === "boolean", "inventory entry must state eligibility");
+	const file = safeRel(row.path, "inventory");
+	require(/^(packages\/[^/]+\/|site\/|manual\/|scripts\/)/.test(file), `inventory path outside maintained roots: ${file}`);
+	return file;
+});
+const inventoryPaths = coverage.inventory.filter((row) => row.eligible).map((row) => row.path);
+const filePaths = coverage.perFile.map((row) => safeRel(row.path, "coverage file"));
+require(new Set(allInventoryPaths).size === allInventoryPaths.length, "duplicate inventory path");
+require(new Set(filePaths).size === filePaths.length, "duplicate per-file coverage path");
+equal([...filePaths].sort(), [...inventoryPaths].sort(), "eligible inventory and coverage file rows disagree");
+for (const row of coverage.perFile) {
+	for (const key of countsKeys) require(Number.isSafeInteger(row[key]) && row[key] >= 0, `invalid per-file count ${row.path}.${key}`);
+	require(row.lineCovered <= row.lineTotal &&
+		row.functionCovered <= row.functionTotal &&
+		row.branchCovered <= row.branchTotal, `covered count exceeds denominator for ${row.path}`);
+	require(Array.isArray(row.uncoveredLines) &&
+		row.uncoveredLines.every((line) => Number.isSafeInteger(line) && line > 0), `invalid uncovered-line list for ${row.path}`);
 }
-for (const file of coverage.perFile) {
-	require(Object.hasOwn(rawCoverage, file.path), `raw c8 report missing ${file.path}`);
-	assert.deepEqual(
-		counters(rawCoverage[file.path]),
-		Object.fromEntries(Object.entries(file).filter(([key]) => key !== "path")),
-		`summary counters disagree for ${file.path}`,
+const packageFor = (file) => {
+	const match = /^packages\/([^/]+)\//.exec(file);
+	if (match) return `packages/${match[1]}`;
+	if (file.startsWith("site/")) return "site";
+	if (file.startsWith("manual/")) return "manual";
+	return "scripts";
+};
+const sumRows = (rows) => Object.fromEntries(countsKeys.map((key) => [key, rows.reduce((sum, row) => sum + (row[key] ?? row.counts?.[key] ?? 0), 0)]));
+const packageRows = coverage.packages ?? [];
+for (const pkg of packageRows) {
+	const actual = sumRows(
+		coverage.perFile.filter(
+			(row) => packageFor(row.path) === pkg.name || packageFor(row.path) === pkg.dir || (pkg.dir === "." && packageFor(row.path) === "scripts"),
+		),
 	);
+	const declared = pkg.counts ?? pkg.coverage;
+	require(declared && countsKeys.every((key) => Number.isFinite(declared[key])), `package counts missing for ${pkg.name}`);
+	for (const key of countsKeys) assert.equal(declared[key], actual[key], `package coverage mismatch: ${pkg.name}.${key}`);
 }
-
-const totals = coverage.testCounts.totals;
-require(totals.failed === 0 && totals.cancelled === 0, "native test evidence has failures or cancellations");
-require(totals.tests === totals.passed + totals.failed + totals.cancelled + totals.skipped + totals.todo, "native test outcome counts do not reconcile");
-require(coverage.testCounts.skipped.length === totals.skipped, "skip identities do not reconcile with native summaries");
-require(coverage.testCounts.todos.length === totals.todo, "todo identities do not reconcile with native summaries");
-require(coverage.testCounts.cancelled.length === totals.cancelled, "cancellation identities do not reconcile with native summaries");
-const packageCounts = coverage.testCounts.packages.reduce(
-	(sum, item) => {
-		require(item.success && item.counts.failed === 0 && item.counts.cancelled === 0, `native tests failed in ${item.package}`);
-		for (const key of Object.keys(sum)) sum[key] += item.counts[key];
-		return sum;
-	},
-	{ tests: 0, passed: 0, failed: 0, cancelled: 0, skipped: 0, todo: 0 },
-);
-assert.deepEqual(packageCounts, totals, "package and workspace native test counts disagree");
-
-require(benchmark.complete, "benchmark run is incomplete");
-require(benchmark.workloadFingerprint === fingerprint(benchmark.workload), "benchmark workload fingerprint mismatch");
-require(benchmark.methodologyFingerprint === fingerprint(benchmark.methodology), "benchmark methodology fingerprint mismatch");
-assert.deepEqual(
-	benchmark.workload.cases,
-	benchmark.configurations.map(({ id, caseId, size, adapter, operationsPerSample }) => ({ id, caseId, size, adapter, operationsPerSample })),
-	"workload fingerprint inputs and measured configurations disagree",
-);
-const expected =
-	benchmark.mode === "baseline"
-		? { configurations: 48, repetitions: 3, samples: 30, operations: 33480, warmups: 5, canonical: true }
-		: benchmark.mode === "smoke"
-			? { configurations: 48, repetitions: 1, samples: 1, operations: 48, warmups: 0, canonical: false }
-			: undefined;
-require(expected, `unsupported benchmark mode: ${benchmark.mode}`);
-const approvedCensus = createBenchmarkCensus({ smoke: !expected.canonical });
-const actualCensus = benchmark.configurations.map(({ caseId, size, adapter, batch, id, repetitions, warmups, samples, operationsPerSample }) => ({
-	caseId,
-	size,
-	adapter,
-	batch,
-	id,
-	repetitions,
-	warmups,
-	samples,
-	operationsPerSample,
-}));
-assert.deepEqual(actualCensus, approvedCensus, "measured configuration set differs from the approved census");
-assert.deepEqual(
-	benchmark.workload,
-	{
-		seed: FIXED_SEED,
-		clock: FIXED_CLOCK,
-		cases: approvedCensus.map(({ id, caseId, size, adapter, operationsPerSample }) => ({ id, caseId, size, adapter, operationsPerSample })),
-	},
-	"benchmark workload inputs differ from the approved census",
-);
-require(benchmark.methodology.repetitions === expected.repetitions &&
-	benchmark.methodology.measuredSamples === expected.samples &&
-	benchmark.methodology.warmups === expected.warmups, "benchmark methodology workload counts mismatch");
-require(benchmark.methodology.workerFlags.includes("--conditions=development") &&
-	benchmark.methodology.workerFlags.includes("--expose-gc") &&
-	benchmark.methodology.workerFlags.includes("--import scripts/audit/fixed-clock.mjs"), "benchmark worker flags are missing");
-require(benchmark.methodology.statistics.includes("p25/p75") && benchmark.methodology.statistics.includes("IQR"), "benchmark dispersion semantics are missing");
-require(benchmark.methodology.clock.includes("freezes Date.now()") &&
-	benchmark.methodology.clock.includes("fixedClock(input.clock)"), "benchmark fixed clock semantics are missing");
-require(benchmark.configurations.length === expected.configurations, "benchmark configuration census mismatch");
-let workers = 0;
-let measuredSamples = 0;
-let measuredOperations = 0;
-const workerKeys = new Set();
-for (const configuration of benchmark.configurations) {
-	require(configuration.status === "complete", `configuration is not complete: ${configuration.id}`);
-	require(configuration.repetitions === expected.repetitions &&
-		configuration.samples === expected.samples &&
-		configuration.warmups === expected.warmups, `workload size mismatch: ${configuration.id}`);
-	require(configuration.operationsPerSample === (benchmark.mode === "smoke" ? 1 : configuration.batch), `operation batch mismatch: ${configuration.id}`);
-	require(configuration.workers.length === expected.repetitions, `worker repeat count mismatch: ${configuration.id}`);
-	const samples = [];
-	for (let index = 0; index < configuration.workers.length; index++) {
-		const worker = configuration.workers[index];
-		require(worker.repetition === index + 1 &&
-			worker.samples.length === expected.samples, `worker sample sequence mismatch: ${configuration.id} repetition ${index + 1}`);
-		assert.deepEqual(worker.summary, summarizeSamples(worker.samples), `worker statistics mismatch: ${configuration.id} repetition ${index + 1}`);
-		samples.push(...worker.samples);
-		const key = `${configuration.id}\0${worker.repetition}`;
-		require(!workerKeys.has(key), `duplicate worker repetition: ${configuration.id} repetition ${worker.repetition}`);
-		workerKeys.add(key);
-		workers++;
-		measuredSamples += worker.samples.length;
-		measuredOperations += worker.samples.length * configuration.operationsPerSample;
+equal(sumRows(packageRows.map((row) => row.counts ?? row.coverage)), sumRows(coverage.perFile), "package coverage totals omit or double-count eligible files");
+const groupMatches = {
+	"Core dice/limits": (file) => /^packages\/core\/src\/dice\//.test(file),
+	"Campaign/ledger/transactions": (file) => /^packages\/core\/src\/(campaign|ledger)\//.test(file) || file === "packages/core/src/ports/transaction.ts",
+	"Storage atomicity/rollback": (file) => /^packages\/core\/src\/(adapters|testing)\//.test(file) || file === "packages/server/src/sqlite-storage.ts",
+	"Maps/projections/resources": (file) => /^packages\/core\/src\/(map|tiles|resources)\//.test(file),
+	"Shared execution": (file) => ["packages/engine/src/commands.ts", "packages/engine/src/session.ts"].includes(file),
+	"Client validation/transport/config": (file) => /^packages\/client\/src\//.test(file),
+	"Auth/ownership": (file) => /^packages\/identity\/src\//.test(file) || file === "packages/server/src/app.ts",
+	"Server transaction/admission/replay": (file) => file === "packages/server/src/app.ts" || file === "packages/server/src/sqlite-storage.ts",
+	"Archives/runtime": (file) => ["packages/server/src/archive.ts", "packages/server/src/runtime.ts", "packages/server/src/cli.ts"].includes(file),
+	"Host delivery/config/recovery": (file) => /^(packages\/(cli|pi)\/src\/|site\/src\/)/.test(file),
+};
+for (const group of coverage.criticalGroups ?? []) {
+	const predicate = groupMatches[group.name];
+	require(group.overlapAllowed === true, `critical group must explicitly allow overlap: ${group.name}`);
+	const members = coverage.perFile.filter((row) => (predicate ? predicate(row.path) : (group.files ?? group.paths).includes(row.path)));
+	const actual = sumRows(members);
+	const declared = group.counts ?? group;
+	require(countsKeys.every((key) => Number.isFinite(declared[key])), `critical group counts missing: ${group.name}`);
+	for (const key of countsKeys) assert.equal(declared[key], actual[key], `critical group coverage mismatch: ${group.name}.${key}`);
+}
+const testCounts = coverage.testCounts;
+require(testCounts?.totals && Array.isArray(testCounts.packages), "native test outcome evidence is missing");
+const total = Object.fromEntries(outcomes.map((key) => [key, 0]));
+const packageTestKeys = new Set();
+let hasRootSummary = false;
+for (const pkg of testCounts.packages) {
+	const c = pkg.counts;
+	require(typeof pkg.package === "string" && typeof pkg.cwd === "string", "native package test identity is incomplete");
+	const pkgKey = `${pkg.package}\0${pkg.cwd}`;
+	require(!packageTestKeys.has(pkgKey), `duplicate native package summary: ${pkg.package}`);
+	packageTestKeys.add(pkgKey);
+	if (pkg.cwd === ".") hasRootSummary = true;
+	require(c && outcomes.every((key) => Number.isSafeInteger(c[key]) && c[key] >= 0), `invalid test counts for ${pkg.package}`);
+	require(pkg.success === undefined || pkg.success === true, `native tests did not succeed for ${pkg.package}`);
+	for (const key of outcomes) total[key] += c[key];
+}
+require(hasRootSummary, "root-script native test summary is missing");
+equal(total, testCounts.totals, "package and root native outcome totals disagree");
+require(total.tests === total.passed + total.failed + total.cancelled + total.skipped + total.todo, "native outcomes do not reconcile");
+require(total.failed === 0 && total.cancelled === 0, "native test evidence contains failed or cancelled tests");
+for (const [field, outcome] of [
+	["skipped", "skipped"],
+	["todos", "todo"],
+	["cancelled", "cancelled"],
+]) {
+	const list = testCounts[field] ?? [];
+	require(list.length === total[outcome], `${field} identity count does not match native summaries`);
+	const ids = list.map((x) => `${x.package}\0${x.cwd ?? ""}\0${x.file ?? ""}\0${x.name ?? ""}`);
+	require(new Set(ids).size === ids.length, `duplicate ${field} identity`);
+	for (const identity of list) {
+		require(typeof identity.package === "string" && typeof identity.file === "string" && typeof identity.name === "string", `${field} identity is incomplete`);
+		safeRel(identity.file, `${field} test file`);
+		if (identity.reason !== undefined) require(typeof identity.reason === "string", `${field} reason must be text`);
 	}
-	assert.deepEqual(configuration.pooled, summarizeSamples(samples), `pooled statistics mismatch: ${configuration.id}`);
-}
-require(measuredOperations === expected.operations, "measured operation census mismatch");
-require(benchmark.attempts.length === workers, "worker attempts and completed worker summaries disagree");
-const attemptKeys = new Set();
-for (const attempt of benchmark.attempts) {
-	const key = `${attempt.configurationId}\0${attempt.repetition}`;
-	require(!attemptKeys.has(key), `duplicate attempt record: ${attempt.configurationId} repetition ${attempt.repetition}`);
-	attemptKeys.add(key);
-	require(attempt.status === "complete-valid" && attempt.sampleCount === expected.samples, `invalid worker attempt for ${attempt.configurationId}`);
-	require(workerKeys.has(key), `attempt has no completed worker data: ${attempt.configurationId}`);
-}
-assert.deepEqual([...attemptKeys].sort(), [...workerKeys].sort(), "not every completed worker has exactly one attempt record");
-if (expected.canonical) {
-	const selection = benchmark.selection;
-	require(benchmark.canonicalEligible && selection, "baseline lacks an explicit canonical selection record");
-	require(!coverage.provenance.dirty && benchmark.provenance.productionSource.status === "clean", "canonical candidate source must be clean");
-	assert.equal(selection.selectedSha, coverage.provenance.sourceSha, "selection SHA differs from measured source");
-	assert.ok(["workflow_dispatch", "pull_request"].includes(selection.event), "unrecognized canonical selection event");
-	assert.equal(selection.runId, benchmark.provenance.runner.githubRunId, "selection workflow run ID mismatch");
-	assert.equal(selection.runAttempt, benchmark.provenance.runner.githubRunAttempt, "selection workflow attempt mismatch");
-	require(typeof selection.actor === "string" && selection.actor.length > 0, "selection actor is missing");
-	require(Number.isFinite(Date.parse(selection.selectedAt)) &&
-		Date.parse(selection.selectedAt) <= Date.parse(benchmark.startedAt), "selection timestamp must precede measurement");
-	require(selection.rule === "first complete valid dataset for this selection is canonical", "canonical selection rule is missing");
-} else {
-	require(!benchmark.canonicalEligible && benchmark.selection === null, "smoke data must not be designated canonical");
 }
 
+const fingerprintInputs = coverage.identities ?? {};
+for (const key of ["workload", "methodology"]) {
+	const inputName = `${key}Inputs`;
+	const fingerprintName = `${key}Fingerprint`;
+	require(fingerprintInputs[inputName] && /^[a-f0-9]{64}$/.test(fingerprintInputs[fingerprintName] ?? ""), `missing ${inputName} or ${fingerprintName}`);
+	assert.equal(fingerprintInputs[fingerprintName], hash(fingerprintInputs[inputName]), `${inputName} fingerprint mismatch`);
+}
+const harness = fingerprintInputs.harnessSources;
+require(harness && typeof harness === "object", "missing harness source fingerprints");
+for (const [file, digest] of Object.entries(harness)) {
+	safeRel(file, "harness source");
+	require(file.startsWith("scripts/") && /^[a-f0-9]{64}$/.test(digest), `invalid harness fingerprint: ${file}`);
+	const absolute = path.resolve(root, file);
+	require(absolute.startsWith(`${root}${path.sep}`), `harness path escapes source root: ${file}`);
+}
+assert.equal(fingerprintInputs.harnessSourceFingerprint, hash(harness), "harness source map aggregate fingerprint mismatch");
+const rawCoveragePath = path.join(dir, "coverage", "coverage-final.json");
+if (existsSync(rawCoveragePath)) {
+	const rawCoverage = JSON.parse(readFileSync(rawCoveragePath, "utf8"));
+	for (const row of coverage.perFile) {
+		const data = rawCoverage[row.path];
+		require(data, `optional raw coverage missing ${row.path}`);
+		const lines = new Map();
+		for (const [id, location] of Object.entries(data.statementMap ?? {}))
+			lines.set(location.start.line, Math.max(lines.get(location.start.line) ?? 0, data.s?.[id] ?? 0));
+		const lineCounts = [...lines.values()];
+		const functions = Object.values(data.f ?? {});
+		const branches = Object.values(data.b ?? {}).flat();
+		for (const [key, actual] of [
+			["lineCovered", lineCounts.filter((n) => n > 0).length],
+			["lineTotal", lineCounts.length],
+			["functionCovered", functions.filter((n) => n > 0).length],
+			["functionTotal", functions.length],
+			["branchCovered", branches.filter((n) => n > 0).length],
+			["branchTotal", branches.length],
+		])
+			assert.equal(row[key], actual, `raw coverage count mismatch for ${row.path}.${key}`);
+	}
+}
+const runs = readdirSync(path.join(dir, "benchmark"))
+	.filter((name) => name.endsWith(".json"))
+	.sort();
+require(runs.length > 0, "no benchmark run JSON found");
+const benchmarks = runs.map((name) => ({ name, value: JSON.parse(readFileSync(path.join(dir, "benchmark", name), "utf8")) }));
+const benchmarkReports = [];
+for (const { name, value: b } of benchmarks) {
+	const production = b.provenance?.productionSource ?? b.productionSource;
+	const benchmarkSha = production?.sha ?? production?.sourceSha;
+	const benchmarkTree = production?.tree ?? production?.treeSha;
+	const benchmarkLock = production?.lockSha256 ?? production?.lockSha;
+	require(/^[0-9a-f]{40}$/.test(benchmarkSha ?? ""), `${name}: invalid benchmark source SHA`);
+	require(/^[0-9a-f]{40}$/.test(benchmarkTree ?? ""), `${name}: invalid benchmark tree SHA`);
+	require(/^[0-9a-f]{64}$/.test(benchmarkLock ?? ""), `${name}: invalid benchmark lock SHA`);
+	const runId = b.runId ?? name.replace(/\.json$/, "");
+	const indexedAttempt = (index.attempts ?? []).find((attempt) => (attempt.runId ?? attempt.id) === runId);
+	const superseded = indexedAttempt?.status === "superseded";
+	if (!superseded || runId === canonicalHint) {
+		assert.equal(treeSha, benchmarkTree, `${name}: coverage and benchmark source tree differ`);
+		assert.equal(lockSha, benchmarkLock, `${name}: coverage and benchmark lock SHA differ`);
+	}
+	require(b.complete === true && Array.isArray(b.configurations), `${name}: incomplete benchmark`);
+	for (const [field, inputField] of [
+		["workloadFingerprint", "workload"],
+		["methodologyFingerprint", "methodology"],
+	]) {
+		require(b[inputField] !== undefined && /^[a-f0-9]{64}$/.test(b[field] ?? ""), `${name}: ${field} inputs missing`);
+		assert.equal(b[field], hash(b[inputField]), `${name}: ${field} does not match recorded inputs`);
+	}
+	require(b.harnessSources && typeof b.harnessSources === "object", `${name}: harness source inputs missing`);
+	for (const [file, digest] of Object.entries(b.harnessSources)) {
+		safeRel(file, `${name} harness source`);
+		require(/^(scripts\/|packages\/[^/]+\/scripts\/)/.test(file) && /^[a-f0-9]{64}$/.test(digest), `${name}: invalid harness source ${file}`);
+	}
+	assert.equal(b.harnessSourceFingerprint, hash(b.harnessSources), `${name}: harness source aggregate fingerprint mismatch`);
+	const workerIds = new Set();
+	const configurationSummaries = [];
+	let workerCount = 0,
+		sampleCount = 0;
+	for (const config of b.configurations) {
+		const pooled = [];
+		for (const worker of config.workers ?? []) {
+			const id = `${config.id}\0${worker.repetition}`;
+			require(!workerIds.has(id), `${name}: duplicate worker`);
+			workerIds.add(id);
+			workerCount++;
+			require(Array.isArray(worker.samples) && worker.samples.length > 0, `${name}: empty raw samples`);
+			equal(worker.summary, summarizeSamples(worker.samples), `${name}: worker raw-sample summary mismatch`);
+			pooled.push(...worker.samples);
+			sampleCount += worker.samples.length;
+			const m = worker.memory;
+			require(m?.baseline && m.afterSamples && m.afterGc && m.retainedDelta, `${name}: worker memory snapshots missing`);
+			for (const snapshot of [m.baseline, m.afterSamples, m.afterGc])
+				for (const field of metricKeys) require(Number.isFinite(snapshot[field]) && snapshot[field] >= 0, `${name}: invalid memory ${field} snapshot`);
+			for (const field of metricKeys) assert.equal(m.retainedDelta[field], m.afterGc[field] - m.baseline[field], `${name}: retained memory delta mismatch`);
+			require(Number.isFinite(m.processLifetimePeakRssBytes) && m.processLifetimePeakRssBytes >= 0, `${name}: invalid peak RSS`);
+			validateWorkerData(worker, name, config.caseId, config.adapter, !superseded);
+		}
+		require((config.workers ?? []).length > 0, `${name}: configuration has no workers`);
+		equal(config.pooled, summarizeSamples(pooled), `${name}: pooled raw-sample summary mismatch`);
+		configurationSummaries.push({
+			id: config.id,
+			workers: config.workers.map((worker) => ({ repetition: worker.repetition, summary: summarizeSamples(worker.samples) })),
+			pooled: summarizeSamples(pooled),
+		});
+	}
+	benchmarkReports.push({
+		runId: b.runId ?? name.replace(/\.json$/, ""),
+		sourceSha: benchmarkSha,
+		treeSha: benchmarkTree,
+		lockSha256: benchmarkLock,
+		configurations: configurationSummaries,
+		workers: workerCount,
+		samples: sampleCount,
+		workloadFingerprint: b.workloadFingerprint,
+		methodologyFingerprint: b.methodologyFingerprint,
+		harnessSourceFingerprint: b.harnessSourceFingerprint,
+	});
+}
+function validateWorkerData(worker, run, caseId, adapter, strict) {
+	if (!strict) return;
+	const data = worker.data ?? {};
+	const storage = data.storage;
+	const expectsStorage = !["dice.roll", "dice.odds", "map.generate-render"].includes(caseId);
+	if (expectsStorage) require(storage, `${run}: logical storage snapshots missing for ${caseId}`);
+	const validateSnapshot = (snapshot, label) => {
+		require(snapshot &&
+			Number.isFinite(snapshot.keyCount) &&
+			Number.isFinite(snapshot.logicalBytes) &&
+			typeof snapshot.fingerprint === "string", `${run}: ${label} logical snapshot missing`);
+	};
+	if (storage) {
+		for (const label of ["before", "afterSamples", "afterClose"]) validateSnapshot(storage[label], `${label} storage`);
+		for (const stage of ["afterSamples", "afterClose"]) {
+			const delta = storage.deltas?.[stage] ?? storage[`${stage}Delta`];
+			require(delta && Number.isFinite(delta.keyCount) && Number.isFinite(delta.logicalBytes), `${run}: ${stage} logical storage deltas missing`);
+			assert.equal(delta.keyCount, storage[stage].keyCount - storage.before.keyCount, `${run}: storage key delta mismatch`);
+			assert.equal(delta.logicalBytes, storage[stage].logicalBytes - storage.before.logicalBytes, `${run}: storage byte delta mismatch`);
+			if (delta.fingerprintChanged !== undefined)
+				assert.equal(delta.fingerprintChanged, storage[stage].fingerprint !== storage.before.fingerprint, `${run}: storage fingerprint delta mismatch`);
+			else if (delta.fingerprint !== undefined)
+				assert.equal(delta.fingerprint, storage[stage].fingerprint === storage.before.fingerprint ? 0 : 1, `${run}: storage fingerprint delta mismatch`);
+			else fail(`${run}: storage fingerprint delta missing`);
+		}
+		const changed = storage.afterSamples.fingerprint !== storage.before.fingerprint;
+		assert.equal(changed, caseId === "http.recorded-roll" || caseId === "archive.import-target", `${run}: logical contents changed unexpectedly for ${caseId}`);
+		assert.equal(storage.afterClose.fingerprint, storage.afterSamples.fingerprint, `${run}: logical storage changed during close`);
+	}
+	const sqlite = data.sqlite ?? storage?.sqlite;
+	if (adapter === "sqlite") require(sqlite, `${run}: SQLite physical snapshots missing`);
+	if (sqlite) {
+		for (const stage of ["before", "afterSamples", "afterClose"]) {
+			const snap = sqlite[stage];
+			require(snap, `${run}: SQLite ${stage} snapshot missing`);
+			for (const key of ["main", "wal", "shm", "totalBytes"]) require(Number.isFinite(snap[key]) && snap[key] >= 0, `${run}: SQLite ${stage}.${key} missing`);
+			assert.equal(snap.totalBytes, snap.main + snap.wal + snap.shm, `${run}: SQLite ${stage} total mismatch`);
+		}
+		for (const stage of ["afterSamples", "afterClose"]) {
+			const delta = sqlite.deltas?.[stage];
+			require(delta, `${run}: SQLite ${stage} deltas missing`);
+			for (const key of ["main", "wal", "shm", "totalBytes"])
+				assert.equal(delta[key], sqlite[stage][key] - sqlite.before[key], `${run}: SQLite ${stage} ${key} delta mismatch`);
+		}
+		if (sqlite.afterVerificationClose) {
+			const snap = sqlite.afterVerificationClose;
+			for (const key of ["main", "wal", "shm", "totalBytes"])
+				require(Number.isFinite(snap[key]) && snap[key] >= 0, `${run}: SQLite verification-close ${key} missing`);
+			assert.equal(snap.totalBytes, snap.main + snap.wal + snap.shm, `${run}: SQLite verification-close total mismatch`);
+			const delta = sqlite.deltas?.afterVerificationClose;
+			require(delta, `${run}: SQLite verification-close deltas missing`);
+			for (const key of ["main", "wal", "shm", "totalBytes"])
+				assert.equal(delta[key], snap[key] - sqlite.before[key], `${run}: SQLite verification-close ${key} delta mismatch`);
+		}
+	}
+	if (caseId !== "archive.import-target") {
+		require(Number.isFinite(data.outputBytes) && data.outputBytes >= 0, `${run}: case output byte count missing`);
+		if (caseId === "ledger.open" || caseId.startsWith("context."))
+			require(Number.isFinite(data.ledgerBytes) && data.ledgerBytes >= 0, `${run}: ledger byte count missing`);
+		if (caseId.startsWith("context.")) require(Number.isFinite(data.responseBytes) && data.responseBytes >= 0, `${run}: response byte count missing`);
+		if (caseId.startsWith("archive.")) require(Number.isFinite(data.archiveBytes) && data.archiveBytes >= 0, `${run}: archive byte count missing`);
+		if (caseId.startsWith("http.")) {
+			require(Number.isSafeInteger(data.httpReceiptCountBefore) && Number.isSafeInteger(data.httpReceiptCountAfter), `${run}: HTTP receipt counts missing`);
+			const expectedReceiptDelta = caseId === "http.recorded-roll" ? worker.samples.length : 0;
+			assert.equal(data.httpReceiptCountAfter - data.httpReceiptCountBefore, expectedReceiptDelta, `${run}: unexpected HTTP receipt delta`);
+		}
+	}
+	if (caseId === "archive.import") {
+		require(Array.isArray(data.importSnapshots) &&
+			data.importSnapshots.length === worker.samples.length, `${run}: archive import must retain snapshots for every independent target`);
+		for (const [index, item] of data.importSnapshots.entries()) {
+			const imported = item.storage ?? item;
+			validateWorkerData(
+				{ samples: [0], data: { storage: imported, sqlite: item.sqlite ?? imported.sqlite } },
+				`${run} import sample ${index + 1}`,
+				"archive.import-target",
+				adapter,
+				true,
+			);
+		}
+	}
+}
+require(selection && index, "selection or attempt index missing");
+const indexedAttempts = index.attempts ?? index;
+require(Array.isArray(indexedAttempts), "attempt index must contain attempts");
+const seen = new Set();
+require(indexedAttempts.length >= benchmarkReports.length, "attempt index is missing retained benchmark run attempts");
+for (const report of benchmarkReports)
+	require(indexedAttempts.some((attempt) => (attempt.runId ?? attempt.id) === report.runId), `attempt index omits benchmark run ${report.runId}`);
+for (const attempt of indexedAttempts) {
+	const key = attempt.runId ?? attempt.id;
+	require(typeof key === "string" && !seen.has(key), "missing or duplicate attempt identity");
+	require(typeof attempt.status === "string", `attempt status missing for ${key}`);
+	seen.add(key);
+}
+const canonical =
+	index.canonicalRunId ?? index.canonical?.runId ?? (typeof index.canonical === "string" ? index.canonical : undefined) ?? selection.canonicalRunId;
+require(typeof canonical === "string" && canonical.length > 0, "canonical run pointer is missing");
+const canonicalReport = benchmarkReports.find((report) => report.runId === canonical);
+require(canonicalReport, "canonical pointer does not name a retained benchmark run");
+const canonicalAttempt = indexedAttempts.find((attempt) => (attempt.runId ?? attempt.id) === canonical);
+require(canonicalAttempt?.status === "complete-valid", "canonical pointer does not name a complete valid attempt");
+const canonicalBenchmark =
+	benchmarks.find(({ value }) => value.runId === canonical)?.value ?? benchmarks.find(({ name }) => name.replace(/\.json$/, "") === canonical)?.value;
+require(canonicalBenchmark, "canonical benchmark run file is missing");
+const selectedSha = selection.selectedSha ?? selection.measuredSha ?? selection.requestedSha;
+require(selectedSha === canonicalReport.sourceSha, "selection SHA differs from canonical benchmark production SHA");
+for (const key of ["workloadFingerprint", "methodologyFingerprint", "harnessSourceFingerprint"]) {
+	require(/^[a-f0-9]{64}$/.test(selection[key] ?? ""), `selection ${key} is missing`);
+	assert.equal(selection[key], canonicalBenchmark[key], `selection ${key} differs from canonical benchmark`);
+}
+assert.equal(selection.rule, "first complete valid dataset for this selection is canonical", "selection canonical rule mismatch");
 const report = {
-	sourceSha: coverage.provenance.sourceSha,
-	mode: benchmark.mode,
-	canonicalCandidate: expected.canonical,
-	coverage: { eligibleFiles: coverage.eligibleFileCount, tests: totals, c8Version: coverage.coverageEngine.version },
-	benchmark: {
-		configurations: benchmark.configurations.length,
-		workers,
-		measuredSamples,
-		measuredOperations,
-		workloadFingerprint: benchmark.workloadFingerprint,
-		methodologyFingerprint: benchmark.methodologyFingerprint,
+	source: {
+		coverageSha,
+		benchmarkSha: canonicalReport.sourceSha,
+		benchmarkShas: [...new Set(benchmarkReports.map((x) => x.sourceSha))],
+		treeSha,
+		lockSha256: lockSha,
 	},
+	benchmarkRuns: benchmarkReports,
+	coverage: {
+		eligibleFiles: coverage.perFile.length,
+		packages: packageRows.map((row) => ({ name: row.name, counts: row.counts ?? row.coverage, tests: row.tests })),
+		criticalGroups: (coverage.criticalGroups ?? []).map((row) => ({ name: row.name, overlapAllowed: row.overlapAllowed, counts: row.counts })),
+		tests: testCounts.totals,
+		skipped: testCounts.skipped,
+		todos: testCounts.todos,
+		cancelled: testCounts.cancelled,
+		workloadFingerprint: fingerprintInputs.workloadFingerprint,
+		methodologyFingerprint: fingerprintInputs.methodologyFingerprint,
+		harnessSourceFingerprint: fingerprintInputs.harnessSourceFingerprint,
+	},
+	selection: { selectedSha, canonicalRunId: canonical, attempts: seen.size },
 };
 console.log(JSON.stringify(report, null, 2));

@@ -172,6 +172,9 @@ async function main() {
 	const selection = selectionRequested
 		? {
 				selectedSha,
+				workloadFingerprint: hash(workload),
+				methodologyFingerprint: hash(methodology),
+				harnessSourceFingerprint: hash(harnessSources),
 				event: process.env.PORTENTS_AUDIT_SELECTION_EVENT ?? "unknown",
 				actor: process.env.PORTENTS_AUDIT_SELECTION_ACTOR ?? "unknown",
 				runId: process.env.GITHUB_RUN_ID ?? null,
