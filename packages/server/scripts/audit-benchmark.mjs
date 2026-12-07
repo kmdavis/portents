@@ -218,16 +218,33 @@ async function assertOutput(value, index) {
 		assert.deepEqual(value.files, archive.files);
 	} else if (caseId.startsWith("http.")) {
 		assert.equal(value.status, 200);
-		assert.equal(value.body.result?.totals?.[0], 1);
+		const result = value.body.result;
+		assert.equal(result?.type, "roll");
+		assert.deepEqual(result?.totals, [1]);
 		data.responseBytes = Buffer.byteLength(JSON.stringify(value.body), "utf8");
+		const ledgerKey = `campaigns/${httpFixture.campaignId}/campaigns/${httpFixture.campaignSlug}/rolls.jsonl`;
+		const ledgerText = await storage.read(ledgerKey);
+		const entries = ledgerText
+			? ledgerText
+					.split("\n")
+					.filter(Boolean)
+					.map((line) => JSON.parse(line))
+			: [];
 		if (caseId === "http.stateless-roll") {
 			assert.equal(value.body.revision, undefined);
-			assert.deepEqual(value.body.ledgerRefs ?? value.body.result?.ledgerRefs ?? [], []);
+			assert.deepEqual(result.ledger, []);
+			assert.equal(entries.length, 0, "stateless roll persisted roll ledger entries");
 		} else if (caseId === "http.replay") {
 			assert.equal(value.body.revision, 1);
-			assert.deepEqual(value.body.result, httpFixture.expectedReplay);
-			assert.deepEqual(value.body.ledgerRefs ?? value.body.result?.ledgerRefs ?? [], []);
-		} else assert.equal(value.body.revision, index + 1);
+			assert.deepEqual(result, httpFixture.expectedReplay);
+			assert.equal(entries.length, 1);
+			assert.deepEqual(result.ledger, [{ id: entries[0].id, kind: "roll" }]);
+		} else {
+			assert.equal(value.body.revision, index + 1);
+			assert.equal(result.ledger?.length, 1);
+			assert.equal(entries.length, index + 1);
+			assert.deepEqual(result.ledger, [{ id: entries[index].id, kind: "roll" }]);
+		}
 	}
 }
 async function finishSample() {
@@ -402,8 +419,8 @@ try {
 	if (caseId.startsWith("http.")) {
 		const { campaignId, campaignSlug } = httpFixture;
 		const revision = await core.readCampaignRevision(storage, `campaigns/${campaignId}`);
-		const ledger = await storage.read(`campaigns/${campaignId}/campaigns/${campaignSlug}/rolls.jsonl`);
-		const eventCount = ledger ? ledger.split("\n").filter(Boolean).length : 0;
+		const ledgerText = await storage.read(`campaigns/${campaignId}/campaigns/${campaignSlug}/rolls.jsonl`);
+		const eventCount = ledgerText ? ledgerText.split("\n").filter(Boolean).length : 0;
 		const expectedRevision = caseId === "http.stateless-roll" ? 0 : caseId === "http.replay" ? 1 : input.samples;
 		assert.equal(revision, expectedRevision);
 		assert.equal(eventCount, expectedRevision);

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { summarizeSamples } from "./benchmark-statistics.mjs";
+import { assertApprovedCensus, assertAttemptFiles, assertRequiredGroups, BENCHMARK_HARNESS_SOURCES, COVERAGE_HARNESS_SOURCES } from "./evidence-contract.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const root = path.resolve(process.env.PORTENTS_AUDIT_SOURCE_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."));
 const fail = (message) => {
 	throw new Error(message);
 };
@@ -21,6 +23,70 @@ const equal = (actual, expected, message) => assert.deepEqual(actual, expected, 
 const countsKeys = ["lineCovered", "lineTotal", "functionCovered", "functionTotal", "branchCovered", "branchTotal"];
 const metricKeys = ["rss", "heapUsed", "external", "arrayBuffers"];
 const outcomes = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+const gitObject = (sha, type) => {
+	try {
+		require(git("cat-file", "-t", sha) === type, `Git object ${sha} is not a ${type}`);
+	} catch (error) {
+		if (error.status === 128 || error.code === "ENOENT") fail(`Required Git object ${sha} is missing; fetch it with: git -C "${root}" fetch origin ${sha}`);
+		throw error;
+	}
+};
+const sourceTreeFor = (sha) => {
+	gitObject(sha, "commit");
+	const tree = git("rev-parse", `${sha}^{tree}`);
+	gitObject(tree, "tree");
+	return tree;
+};
+const lockAt = (sha) =>
+	createHash("sha256")
+		.update(execFileSync("git", ["show", `${sha}:pnpm-lock.yaml`], { cwd: root }))
+		.digest("hex");
+const gitFiles = (sha) =>
+	execFileSync("git", ["ls-tree", "-r", "-z", sha], { cwd: root })
+		.toString("utf8")
+		.split("\0")
+		.filter(Boolean)
+		.flatMap((entry) => {
+			const tab = entry.indexOf("\t");
+			const [mode, type] = entry.slice(0, tab).split(" ");
+			return type === "blob" && (mode === "100644" || mode === "100755") ? [entry.slice(tab + 1)] : [];
+		});
+const manifestRows = (sha) => {
+	const rows = gitFiles(sha)
+		.filter((file) => file === "package.json" || /^(packages\/[^/]+|site|manual)\/package\.json$/.test(file))
+		.map((file) => {
+			const manifest = JSON.parse(git("show", `${sha}:${file}`));
+			const dir = path.posix.dirname(file);
+			return {
+				name: manifest.name ?? path.posix.basename(dir),
+				dir,
+				hasTestScript: typeof manifest.scripts?.test === "string",
+			};
+		});
+	if (!rows.some((pkg) => pkg.dir === "manual")) rows.push({ name: "manual", dir: "manual", hasTestScript: false });
+	return rows;
+};
+const eligibleGitPath = (file) => {
+	const base = path.posix.basename(file);
+	if (
+		base.endsWith(".test.ts") ||
+		base.endsWith(".test.mjs") ||
+		base.endsWith(".d.ts") ||
+		/\.generated\.ts$/.test(base) ||
+		file === "packages/guidance/src/generated.ts" ||
+		/(^|\/)(test|tests|fixtures)\//.test(file)
+	)
+		return false;
+	return (
+		/^packages\/[^/]+\/src\/.+\.ts$/.test(file) ||
+		/^packages\/[^/]+\/scripts\/.+\.mjs$/.test(file) ||
+		/^site\/src\/.+\.ts$/.test(file) ||
+		file === "site/build.mjs" ||
+		/^manual\/[^/]+\.(mjs|ts)$/.test(file) ||
+		/^scripts\/.+\.mjs$/.test(file)
+	);
+};
 const evidenceDir = process.argv[2];
 if (!evidenceDir) fail("Usage: node scripts/audit/verify-evidence.mjs audit/53/<measured-sha>");
 const dir = path.resolve(evidenceDir);
@@ -44,6 +110,40 @@ require(/^[0-9a-f]{40}$/.test(coverageSha ?? ""), "invalid coverage provenance s
 require(/^[0-9a-f]{40}$/.test(treeSha ?? ""), "invalid coverage provenance tree SHA");
 require(/^[0-9a-f]{64}$/.test(lockSha ?? ""), "invalid coverage provenance lock SHA");
 require(Array.isArray(coverage.inventory) && Array.isArray(coverage.perFile), "coverage inventory and per-file rows are required");
+assert.equal(sourceTreeFor(coverageSha), treeSha, "coverage Git tree differs from claimed measured tree");
+assert.equal(lockAt(coverageSha), lockSha, "coverage lockfile hash differs from measured Git lockfile");
+const expectedInventory = gitFiles(coverageSha)
+	.filter(
+		(file) =>
+			/^(packages\/|site\/|manual\/|scripts\/)/.test(file) &&
+			/\.(ts|mjs)$/.test(file) &&
+			!file.split("/").some((part) => ["node_modules", "dist", "docs", ".tmp", "coverage"].includes(part)),
+	)
+	.map((file) => ({
+		path: file,
+		eligible: eligibleGitPath(file),
+		reason: eligibleGitPath(file)
+			? "maintained source"
+			: /\.test\.(ts|mjs)$/.test(file)
+				? "test file"
+				: /\.d\.ts$/.test(file)
+					? "declaration file"
+					: /\.generated\.ts$/.test(file) || file === "packages/guidance/src/generated.ts"
+						? "generated source"
+						: /(^|\/)(test|tests|fixtures)\//.test(file)
+							? "test fixture"
+							: "outside maintained-source patterns",
+	}));
+equal(coverage.inventory, expectedInventory, "coverage inventory differs from measured Git tree");
+const assertHarnessBlobs = (commit, sources, requiredSources, label) => {
+	equal(Object.keys(sources).sort(), [...requiredSources].sort(), `${label}: harness source set is incomplete`);
+	for (const [file, digest] of Object.entries(sources)) {
+		const content = execFileSync("git", ["show", `${commit}:${file}`], { cwd: root });
+		assert.equal(createHash("sha256").update(content).digest("hex"), digest, `${label}: harness blob hash mismatch for ${file}`);
+	}
+};
+assertHarnessBlobs(coverageSha, coverage.identities?.harnessSources ?? {}, COVERAGE_HARNESS_SOURCES, "coverage");
+require(sourceId.dirty === false, "coverage source tree must be clean");
 const allInventoryPaths = coverage.inventory.map((row) => {
 	require(typeof row.eligible === "boolean", "inventory entry must state eligibility");
 	const file = safeRel(row.path, "inventory");
@@ -96,6 +196,14 @@ const groupMatches = {
 	"Archives/runtime": (file) => ["packages/server/src/archive.ts", "packages/server/src/runtime.ts", "packages/server/src/cli.ts"].includes(file),
 	"Host delivery/config/recovery": (file) => /^(packages\/(cli|pi)\/src\/|site\/src\/)/.test(file),
 };
+assertRequiredGroups(coverage.criticalGroups);
+const expectedPackages = manifestRows(coverageSha);
+const packageIdentity = ({ name, dir, hasTestScript }) => ({ name, dir, hasTestScript });
+equal(
+	packageRows.map(packageIdentity).sort((a, b) => a.dir.localeCompare(b.dir)),
+	expectedPackages.map(packageIdentity).sort((a, b) => a.dir.localeCompare(b.dir)),
+	"coverage package identities differ from measured Git manifests",
+);
 for (const group of coverage.criticalGroups ?? []) {
 	const predicate = groupMatches[group.name];
 	require(group.overlapAllowed === true, `critical group must explicitly allow overlap: ${group.name}`);
@@ -107,6 +215,14 @@ for (const group of coverage.criticalGroups ?? []) {
 }
 const testCounts = coverage.testCounts;
 require(testCounts?.totals && Array.isArray(testCounts.packages), "native test outcome evidence is missing");
+equal(
+	testCounts.packages.map(({ package: name, cwd }) => ({ name, dir: cwd })).sort((a, b) => a.dir.localeCompare(b.dir)),
+	expectedPackages
+		.filter((pkg) => pkg.hasTestScript)
+		.map(({ name, dir }) => ({ name, dir }))
+		.sort((a, b) => a.dir.localeCompare(b.dir)),
+	"native test package identities differ from measured Git manifests",
+);
 const total = Object.fromEntries(outcomes.map((key) => [key, 0]));
 const packageTestKeys = new Set();
 let hasRootSummary = false;
@@ -200,6 +316,21 @@ for (const { name, value: b } of benchmarks) {
 	if (!superseded || runId === canonicalHint) {
 		assert.equal(treeSha, benchmarkTree, `${name}: coverage and benchmark source tree differ`);
 		assert.equal(lockSha, benchmarkLock, `${name}: coverage and benchmark lock SHA differ`);
+	}
+	if (runId === canonicalHint) {
+		gitObject(benchmarkSha, "commit");
+		assert.equal(sourceTreeFor(benchmarkSha), benchmarkTree, `${name}: benchmark Git tree mismatch`);
+		assert.equal(lockAt(benchmarkSha), benchmarkLock, `${name}: benchmark lockfile mismatch`);
+		assertHarnessBlobs(benchmarkSha, b.harnessSources ?? {}, BENCHMARK_HARNESS_SOURCES, name);
+		require(production.status === "clean", `${name}: canonical source must be clean`);
+		assertApprovedCensus(b, name);
+		require(b.mode === "baseline" && b.canonicalEligible === true, `${name}: canonical selection must be baseline-eligible`);
+		require(b.selection?.selectedSha === benchmarkSha, `${name}: selection does not bind measured source`);
+		const selectedAt = Date.parse(b.selection?.selectedAt);
+		const startedAt = Date.parse(b.startedAt ?? b.started);
+		require(Number.isFinite(selectedAt) &&
+			Number.isFinite(startedAt) &&
+			selectedAt <= startedAt, `${name}: selection timestamp must not follow benchmark start`);
 	}
 	require(b.complete === true && Array.isArray(b.configurations), `${name}: incomplete benchmark`);
 	for (const [field, inputField] of [
@@ -345,15 +476,16 @@ require(selection && index, "selection or attempt index missing");
 const indexedAttempts = index.attempts ?? index;
 require(Array.isArray(indexedAttempts), "attempt index must contain attempts");
 const seen = new Set();
-require(indexedAttempts.length >= benchmarkReports.length, "attempt index is missing retained benchmark run attempts");
-for (const report of benchmarkReports)
-	require(indexedAttempts.some((attempt) => (attempt.runId ?? attempt.id) === report.runId), `attempt index omits benchmark run ${report.runId}`);
 for (const attempt of indexedAttempts) {
 	const key = attempt.runId ?? attempt.id;
 	require(typeof key === "string" && !seen.has(key), "missing or duplicate attempt identity");
 	require(typeof attempt.status === "string", `attempt status missing for ${key}`);
 	seen.add(key);
 }
+assertAttemptFiles(
+	indexedAttempts,
+	benchmarkReports.map((report) => report.runId),
+);
 const canonical =
 	index.canonicalRunId ?? index.canonical?.runId ?? (typeof index.canonical === "string" ? index.canonical : undefined) ?? selection.canonicalRunId;
 require(typeof canonical === "string" && canonical.length > 0, "canonical run pointer is missing");
@@ -366,6 +498,24 @@ const canonicalBenchmark =
 require(canonicalBenchmark, "canonical benchmark run file is missing");
 const selectedSha = selection.selectedSha ?? selection.measuredSha ?? selection.requestedSha;
 require(selectedSha === canonicalReport.sourceSha, "selection SHA differs from canonical benchmark production SHA");
+const { canonicalRunId: selectionCanonical, ...selectionRecord } = selection;
+assert.deepEqual(canonicalBenchmark.selection, selectionRecord, "selection record differs from the canonical run");
+assert.equal(selectionCanonical, canonical, "selection canonical run pointer differs from the attempt index");
+const firstValid = benchmarks
+	.filter(({ value }) => {
+		const runId = value.runId ?? value.run_id;
+		const attempt = indexedAttempts.find((item) => (item.runId ?? item.id) === runId);
+		const production = value.provenance?.productionSource ?? value.productionSource;
+		return (
+			attempt?.status === "complete-valid" &&
+			value.complete === true &&
+			value.canonicalEligible === true &&
+			value.mode === "baseline" &&
+			(production?.sha ?? production?.sourceSha) === selectedSha
+		);
+	})
+	.sort((left, right) => Date.parse(left.value.startedAt ?? left.value.started) - Date.parse(right.value.startedAt ?? right.value.started));
+require(firstValid[0]?.value.runId === canonical, "canonical pointer is not the first complete valid dataset for this selection");
 for (const key of ["workloadFingerprint", "methodologyFingerprint", "harnessSourceFingerprint"]) {
 	require(/^[a-f0-9]{64}$/.test(selection[key] ?? ""), `selection ${key} is missing`);
 	assert.equal(selection[key], canonicalBenchmark[key], `selection ${key} differs from canonical benchmark`);
