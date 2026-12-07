@@ -17,7 +17,7 @@ jobs:
         with:
           # 22.6 is the first version that runs TypeScript by type stripping,
           # which is why there is no build step before the tests.
-          node-version: 26.x
+          node-version: 26.14.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -35,8 +35,18 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Test
-        run: pnpm test
+      - name: Test with Linux aggregate coverage
+        run: pnpm test:coverage
+      - name: Upload Linux coverage and test evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            .tmp/audit-evidence/**
+          retention-days: 30
+          if-no-files-found: error
+          include-hidden-files: true
 
       # Proves the isomorphism claim by actually bundling for a browser with no
       # polyfills, rather than trusting the static scan in isomorphism.test.ts.
@@ -72,7 +82,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 26.x
+          node-version: 26.14.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:licenses
@@ -95,7 +105,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 26.x
+          node-version: 26.14.0
           cache: pnpm
 
       - name: Verify LF checkout with autocrlf enabled

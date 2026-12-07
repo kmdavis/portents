@@ -1,0 +1,15 @@
+{
+  "sourceSha": "44e2dddb33d4047dbf118c3c3cacf59b28c133e0",
+  "mode": "historical-superseded",
+  "canonicalCandidate": false,
+  "supersededBy": "../cbd41eaf3d3a819429987a60a4edf5f0efa78de1",
+  "reason": "This prior verification mixed an earlier Windows coverage summary with an earlier benchmark. Its coverage totals are not canonical. See the final Linux coverage and benchmark evidence bundle.",
+  "historicalBenchmark": {
+    "runId": "2026-12-07T15-16-49-934Z-2425",
+    "workflowRunId": "47852012017",
+    "artifactId": "16072344976",
+    "status": "superseded",
+    "reason": "Predates complete storage snapshot instrumentation."
+  },
+  "finalEvidence": "../cbd41eaf3d3a819429987a60a4edf5f0efa78de1/README.md"
+}

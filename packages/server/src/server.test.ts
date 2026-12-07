@@ -626,6 +626,127 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("rejects an over-budget campaign roll without consuming its key or changing durable state", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
+		try {
+			const provider = new LocalCredentialProvider(storage);
+			const owner = await provider.issue("budget-roll-owner");
+			const app = createServerApp(storage);
+			const created = await postCommand(app, owner.credential, { type: "campaign.create", name: "Budget", system: "5e" }, { idempotencyKey: "budget-create" });
+			assert.equal(created.status, 200);
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const root = `campaigns/${campaignId}/campaigns/budget/`;
+			const snapshotDurableStorage = async () => Promise.all((await storage.list("")).map(async (key) => [key, await storage.read(key)] as const));
+			const before = await snapshotDurableStorage();
+			const rejected = await postCommand(
+				app,
+				owner.credential,
+				{ type: "dice.roll", campaignId, expression: `1d6${"xo1".repeat(16)}` },
+				{ expectedRevision: 0, idempotencyKey: "budget-roll" },
+			);
+			assert.equal(rejected.status, 400);
+			assert.equal(rejected.body.error?.code, "INVALID_INPUT");
+			assert.equal(rejected.body.error?.details?.reason, "DICE_BUDGET_EXCEEDED");
+			assert.deepEqual(await snapshotDurableStorage(), before);
+			const brief = await postCommand(app, owner.credential, { type: "campaign.brief", campaignId });
+			assert.equal(brief.status, 200);
+			assert.equal(brief.body.revision, 0);
+			const accepted = await postCommand(
+				app,
+				owner.credential,
+				{ type: "dice.roll", campaignId, expression: "1d1" },
+				{ expectedRevision: 0, idempotencyKey: "budget-roll" },
+			);
+			assert.equal(accepted.status, 200);
+			assert.equal(accepted.body.revision, 1);
+			assert.equal(accepted.body.result?.type, "roll");
+			if (accepted.body.result?.type !== "roll") throw new Error("dice.roll returned no roll");
+			assert.equal(accepted.body.result.totals[0], 1);
+			assert.equal((await storage.read(`${root}rolls.jsonl`))?.match(/"kind":"roll"/g)?.length, 1);
+		} finally {
+			await storage.close();
+		}
+	});
+
+	it("accepts exactly 1 MiB of UTF-8 request data and rejects streamed and declared overflow", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
+		try {
+			const provider = new LocalCredentialProvider(storage);
+			const owner = await provider.issue("byte-limit-owner");
+			const app = createServerApp(storage);
+			const makeBody = (reason: string) =>
+				JSON.stringify({
+					version: PROTOCOL_VERSION,
+					command: { type: "dice.roll", expression: "1d1", reason },
+				});
+			const base = makeBody("🧙");
+			const exact = `${base}${" ".repeat(1_048_576 - new TextEncoder().encode(base).byteLength)}`;
+			assert.equal(new TextEncoder().encode(exact).byteLength, 1_048_576);
+			const accepted = await app.request("/api/commands", {
+				method: "POST",
+				headers: { authorization: `Bearer ${owner.credential}`, "content-type": "application/json" },
+				body: exact,
+			});
+			assert.equal(accepted.status, 200);
+			const acceptedBody = (await accepted.json()) as CommandResponse;
+			assert.equal(acceptedBody.result?.type, "roll");
+			if (acceptedBody.result?.type !== "roll") throw new Error("dice.roll returned no roll");
+			assert.equal(acceptedBody.result.totals[0], 1);
+			assert.deepEqual(acceptedBody.result.ledger, []);
+
+			const bytes = new TextEncoder().encode(`${exact} `);
+			let sent = false;
+			const streamedBody = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (!sent) {
+						sent = true;
+						controller.enqueue(bytes);
+					} else controller.close();
+				},
+			});
+			const streamed = await app.fetch(
+				new Request("http://localhost/api/commands", {
+					method: "POST",
+					headers: { authorization: `Bearer ${owner.credential}`, "content-type": "application/json" },
+					body: streamedBody,
+					duplex: "half",
+				} as RequestInit),
+			);
+			assert.equal(streamed.status, 413);
+			assert.equal(((await streamed.json()) as CommandResponse).error?.code, "PAYLOAD_TOO_LARGE");
+
+			let pulled = false;
+			const declaredBody = new ReadableStream<Uint8Array>(
+				{
+					pull() {
+						pulled = true;
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+			const declared = await app.fetch(
+				new Request("http://localhost/api/commands", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${owner.credential}`,
+						"content-type": "application/json",
+						"content-length": "1048577",
+					},
+					body: declaredBody,
+					duplex: "half",
+				} as RequestInit),
+			);
+			assert.equal(declared.status, 413);
+			assert.equal(pulled, false, "declared oversize request must be rejected before reading its body");
+			const recovered = await postCommand(app, owner.credential, { type: "dice.roll", expression: "1d1" });
+			assert.equal(recovered.status, 200);
+			assert.equal(recovered.body.result?.type, "roll");
+		} finally {
+			await storage.close();
+		}
+	});
+
 	it("bounds streamed bodies, preserves auth-before-parse, and recovers without partial mutation", async () => {
 		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
 		try {
