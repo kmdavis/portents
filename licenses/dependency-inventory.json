@@ -165,18 +165,14 @@
     "base64-js@1.5.1",
     "bcp-47-match@2.0.3",
     "bcp-47@2.1.2",
-    "better-sqlite3@12.11.1",
+    "better-sqlite3@13.2.0",
     "bignumber.js@9.3.1",
-    "bindings@1.5.0",
-    "bl@4.1.0",
     "bowser@2.15.1",
     "brace-expansion@5.0.12",
     "brace-expansion@5.1.2",
     "buffer-equal-constant-time@1.0.1",
-    "buffer@5.7.1",
     "c8@11.0.0",
     "chalk@6.0.0",
-    "chownr@1.1.4",
     "cliui@8.0.1",
     "color-convert@2.0.1",
     "color-name@1.1.4",
@@ -186,33 +182,25 @@
     "data-urls@8.0.0",
     "debug@4.4.3",
     "decimal.js@10.6.0",
-    "decompress-response@6.0.0",
-    "deep-extend@0.6.0",
-    "detect-libc@2.1.2",
     "diff@8.0.4",
     "dompurify@3.5.1",
     "ecdsa-sig-formatter@1.0.11",
     "emoji-regex@8.0.0",
-    "end-of-stream@1.4.5",
     "entities@9.0.0",
     "esbuild@0.28.2",
     "escalade@3.2.0",
     "eventsource-parser@3.1.1",
-    "expand-template@2.0.3",
     "extend@3.0.2",
     "fake-indexeddb@6.2.9",
     "fast-sha256@1.3.0",
     "fetch-blob@3.2.0",
-    "file-uri-to-path@1.0.0",
     "find-up@5.0.0",
     "foreground-child@3.3.1",
     "formdata-polyfill@4.0.10",
-    "fs-constants@1.0.0",
     "gaxios@7.3.1",
     "gcp-metadata@8.1.2",
     "get-caller-file@2.0.5",
     "get-east-asian-width@1.6.0",
-    "github-from-package@0.0.0",
     "glob@14.0.6",
     "google-auth-library@10.9.1",
     "google-logging-utils@1.1.3",
@@ -226,10 +214,7 @@
     "http-proxy-agent@9.1.0",
     "https-proxy-agent@7.0.6",
     "https-proxy-agent@9.1.0",
-    "ieee754@1.2.1",
     "ignore@7.0.8",
-    "inherits@2.0.4",
-    "ini@1.3.8",
     "is-alphabetical@2.0.1",
     "is-alphanumerical@2.0.1",
     "is-decimal@2.0.1",
@@ -254,18 +239,13 @@
     "marked-cjk-friendly@0.1.2",
     "marked@18.0.11",
     "marked@18.4.0",
-    "mimic-response@3.1.0",
     "minimatch@11.0.10",
     "minimatch@11.0.8",
-    "minimist@1.2.8",
     "minipass@7.1.3",
-    "mkdirp-classic@0.5.3",
     "ms@2.1.3",
-    "napi-build-utils@2.0.0",
-    "node-abi@3.104.0",
+    "node-addon-api@8.9.2",
     "node-domexception@1.0.0",
     "node-fetch@3.3.2",
-    "once@1.4.0",
     "openai@7.59.0",
     "p-limit@3.1.0",
     "p-locate@5.0.0",
@@ -276,36 +256,25 @@
     "path-exists@4.0.0",
     "path-key@3.1.1",
     "path-scurry@3.0.3",
-    "prebuild-install@7.1.3",
     "proper-lockfile@4.1.2",
     "protobufjs@7.6.6",
     "proxy-agent-negotiate@1.1.0",
-    "pump@3.0.4",
     "punycode@2.3.1",
     "quickjs-wasi@3.6.2",
-    "rc@1.2.8",
-    "readable-stream@3.6.2",
     "require-directory@2.1.1",
     "retry@0.12.0",
     "retry@0.13.1",
     "safe-buffer@5.2.1",
     "saxes@6.0.0",
-    "semver@7.8.0",
     "semver@7.8.5",
     "shebang-command@2.0.0",
     "shebang-regex@3.0.0",
     "signal-exit@3.0.7",
     "signal-exit@4.1.0",
-    "simple-concat@1.0.1",
-    "simple-get@4.0.1",
     "standardwebhooks@1.4.1",
     "string-width@4.2.3",
-    "string_decoder@1.4.0",
     "strip-ansi@6.0.1",
-    "strip-json-comments@2.0.1",
     "supports-color@7.2.0",
-    "tar-fs@2.1.6",
-    "tar-stream@2.2.0",
     "test-exclude@8.0.0",
     "tldts-core@7.6.2",
     "tldts@7.6.2",
@@ -313,14 +282,12 @@
     "tr46@7.0.0",
     "ts-algebra@2.0.0",
     "tslib@2.9.1",
-    "tunnel-agent@0.6.0",
     "typebox@1.3.27",
     "typebox@1.4.8",
     "typescript@7.0.2",
     "undici-types@8.9.0",
     "undici@8.12.4",
     "undici@8.13.1",
-    "util-deprecate@1.0.2",
     "v8-to-istanbul@9.3.0",
     "w3c-xmlserializer@6.0.0",
     "web-streams-polyfill@3.3.3",
@@ -329,7 +296,6 @@
     "whatwg-url@17.3.0",
     "which@2.0.2",
     "wrap-ansi@7.0.0",
-    "wrappy@1.0.2",
     "ws@8.23.1",
     "xml-name-validator@5.0.0",
     "xmlchars@2.2.0",
@@ -4203,22 +4169,8 @@
       ],
       "uses": [
         {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4267,7 +4219,7 @@
     },
     {
       "name": "better-sqlite3",
-      "version": "12.11.1",
+      "version": "13.2.0",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -4313,74 +4265,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "bindings",
-      "version": "1.5.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE.md",
-          "sha256": "85fde19744c84cfacb04aed732c0392ba221231b26090d3271d2ed865bfc0792"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "bl",
-      "version": "4.1.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE.md",
-          "sha256": "9377db95383c8befacf05c6e465d969d756edf178487ca1344fdf3ba147c596f"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4455,40 +4339,6 @@
       ]
     },
     {
-      "name": "buffer",
-      "version": "5.7.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "06bafa45fdad2579ba0e43b0c9b2c6290287c99c4203c300254a462b38a307f6"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "buffer-equal-constant-time",
       "version": "1.0.1",
       "license": "BSD-3-Clause",
@@ -4542,40 +4392,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "chownr",
-      "version": "1.1.4",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -4765,108 +4581,6 @@
       ]
     },
     {
-      "name": "decompress-response",
-      "version": "6.0.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "license",
-          "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "deep-extend",
-      "version": "0.6.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "e17120ad3deff741c2ca5cbe511971ca33971a1ba6e49694c6498309bb2680b9"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "detect-libc",
-      "version": "2.1.2",
-      "license": "Apache-2.0",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "diff",
       "version": "8.0.4",
       "license": "BSD-3-Clause",
@@ -4944,40 +4658,6 @@
         {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "end-of-stream",
-      "version": "1.4.5",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "3fe8d55a98dbf260eace67c00cf9bc53edb46234e840098a0b93df3096b97fb6"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5079,40 +4759,6 @@
       ]
     },
     {
-      "name": "expand-template",
-      "version": "2.0.3",
-      "license": "(MIT OR WTFPL)",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "0967624813244bf47da346449804af853437433cbdeb8c977f1e0d4bd14e0a3b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "extend",
       "version": "3.0.2",
       "license": "MIT",
@@ -5193,40 +4839,6 @@
       ]
     },
     {
-      "name": "file-uri-to-path",
-      "version": "1.0.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "75070206e4ee2a749be52444cecc05101ca8d314c9d6d335ff914046cbf086a0"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "find-up",
       "version": "5.0.0",
       "license": "MIT",
@@ -5280,40 +4892,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "fs-constants",
-      "version": "1.0.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "2281f2db407bdbb54f069eec38128b2dee2c0c952f52b786ef1faecb81767b3c"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5394,40 +4972,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "github-from-package",
-      "version": "0.0.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "435a6722c786b0a56fbe7387028f1d9d3f3a2d0fb615bb8fee118727c3f59b7b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -5737,40 +5281,6 @@
       ]
     },
     {
-      "name": "ieee754",
-      "version": "1.2.1",
-      "license": "BSD-3-Clause",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "18d45466ba3253deae04667e267a91ea8de8548f18c1125264d1c9db28194cc1"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "ignore",
       "version": "7.0.8",
       "license": "MIT",
@@ -5784,74 +5294,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "inherits",
-      "version": "2.0.4",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "5ffe28e7ade7d8f10d85d5337a73fd793dac5c462fb9a28fbf8c5046c7fbca3b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "ini",
-      "version": "1.3.8",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6367,40 +5809,6 @@
       ]
     },
     {
-      "name": "mimic-response",
-      "version": "3.1.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "license",
-          "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "minimatch",
       "version": "11.0.10",
       "license": "BlueOak-1.0.0",
@@ -6441,40 +5849,6 @@
       ]
     },
     {
-      "name": "minimist",
-      "version": "1.2.8",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "435a6722c786b0a56fbe7387028f1d9d3f3a2d0fb615bb8fee118727c3f59b7b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "minipass",
       "version": "7.1.3",
       "license": "BlueOak-1.0.0",
@@ -6488,40 +5862,6 @@
         {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "mkdirp-classic",
-      "version": "0.5.3",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "a255b85c1a510ecfe660c4d442ecdbc1e9d07f4b4d3d7f90443f7e5570591e0a"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6549,47 +5889,13 @@
       ]
     },
     {
-      "name": "napi-build-utils",
-      "version": "2.0.0",
+      "name": "node-addon-api",
+      "version": "8.9.2",
       "license": "MIT",
       "licenseFiles": [
         {
-          "name": "LICENSE",
-          "sha256": "9c6a91d2847bd9bfd493c1ca87b9c3f96302cfd069667e6dd4a6278e69a33a31"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "node-abi",
-      "version": "3.104.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "9a508cd4122f2dc1cc39f8ab0b6950efbc49fb087a581c7177a4b8c9d5d0d6a1"
+          "name": "LICENSE.md",
+          "sha256": "89024017b88a9f2b763f79b941a4f2db3b4428edfcacdc0b23866b2da633ad0c"
         }
       ],
       "uses": [
@@ -6650,40 +5956,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "once",
-      "version": "1.4.0",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -6898,40 +6170,6 @@
       ]
     },
     {
-      "name": "prebuild-install",
-      "version": "7.1.3",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "0aa9add6a9158efad3e6649e3affd607c7e2629f6677af19f9988c8fbb0757b0"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "proper-lockfile",
       "version": "4.1.2",
       "license": "MIT",
@@ -6987,40 +6225,6 @@
       ]
     },
     {
-      "name": "pump",
-      "version": "3.0.4",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "3fe8d55a98dbf260eace67c00cf9bc53edb46234e840098a0b93df3096b97fb6"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "punycode",
       "version": "2.3.1",
       "license": "MIT",
@@ -7054,82 +6258,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "rc",
-      "version": "1.2.8",
-      "license": "(BSD-2-Clause OR MIT OR Apache-2.0)",
-      "licenseFiles": [
-        {
-          "name": "LICENSE.APACHE2",
-          "sha256": "e8734448285a2dd773d40136ed5d5e8163a70701dd540cdc796cfca232f67d55"
-        },
-        {
-          "name": "LICENSE.BSD",
-          "sha256": "65e7e4d223688c601f42959defde380f8c4aa677fa4706da3b4a53f129bd78a3"
-        },
-        {
-          "name": "LICENSE.MIT",
-          "sha256": "d72dea1a8cdf3f4dfa2f594253d0c5b37baefc76e806f5ecb0e426393edcd505"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "readable-stream",
-      "version": "3.6.2",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "ec62dc96da0099b87f4511736c87309335527fb7031639493e06c95728dc8c54"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7208,22 +6336,8 @@
       ],
       "uses": [
         {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7239,40 +6353,6 @@
         {
           "workspace": "@portents/site",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "semver",
-      "version": "7.8.0",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7401,74 +6481,6 @@
       ]
     },
     {
-      "name": "simple-concat",
-      "version": "1.0.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "d4c2065e2b936e62a4eb400efb4576edec9ca1388a9f78aa288e147275e7bc8b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "simple-get",
-      "version": "4.0.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "d4c2065e2b936e62a4eb400efb4576edec9ca1388a9f78aa288e147275e7bc8b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "standardwebhooks",
       "version": "1.4.1",
       "license": "MIT",
@@ -7504,40 +6516,6 @@
       ]
     },
     {
-      "name": "string_decoder",
-      "version": "1.4.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "11f2aafb37d06b3ee5bdaf06e9811141d0da05263c316f3d627f45c20d43261b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "strip-ansi",
       "version": "6.0.1",
       "license": "MIT",
@@ -7558,40 +6536,6 @@
       ]
     },
     {
-      "name": "strip-json-comments",
-      "version": "2.0.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "license",
-          "sha256": "6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "supports-color",
       "version": "7.2.0",
       "license": "MIT",
@@ -7605,74 +6549,6 @@
         {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "tar-fs",
-      "version": "2.1.6",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "3fe8d55a98dbf260eace67c00cf9bc53edb46234e840098a0b93df3096b97fb6"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "tar-stream",
-      "version": "2.2.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "3fe8d55a98dbf260eace67c00cf9bc53edb46234e840098a0b93df3096b97fb6"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -7813,40 +6689,6 @@
         {
           "workspace": "@portents/pi",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "tunnel-agent",
-      "version": "0.6.0",
-      "license": "Apache-2.0",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "d446a8c73d7bbe4872d6524b15ae206f9a2d7eb53f8c9cb6e6c893a43acc5276"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false
@@ -8041,40 +6883,6 @@
       ]
     },
     {
-      "name": "util-deprecate",
-      "version": "1.0.2",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "0154425673db15cdfa80ecba2c9b1f1a867f7197a006764712849bfc3a93cbb7"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
       "name": "v8-to-istanbul",
       "version": "9.3.0",
       "license": "ISC",
@@ -8235,40 +7043,6 @@
         {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "wrappy",
-      "version": "1.0.2",
-      "license": "ISC",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/cli",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/pi",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        },
-        {
-          "workspace": "@portents/server",
-          "dependencyType": "runtime",
           "direct": false,
           "optional": false,
           "peer": false

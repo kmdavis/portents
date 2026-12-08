@@ -94,7 +94,8 @@ jobs:
         run: pnpm check:installed-packages
 
   check-windows:
-    runs-on: windows-latest
+    # pnpm 10.28.0 bundles node-gyp 11.5, which cannot recognize Visual Studio 2026.
+    runs-on: windows-2022
     steps:
       # Exercise the common Windows checkout configuration before files are read.
       - name: Enable core.autocrlf for checkout
