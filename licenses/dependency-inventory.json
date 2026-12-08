@@ -129,7 +129,7 @@
     "@standard-schema/spec@1.1.0",
     "@types/better-sqlite3@7.6.13",
     "@types/istanbul-lib-coverage@2.0.6",
-    "@types/jsdom@28.0.3",
+    "@types/jsdom@30.0.0",
     "@types/node@26.6.11",
     "@types/retry@0.12.0",
     "@types/tough-cookie@4.0.5",
@@ -194,7 +194,6 @@
     "ecdsa-sig-formatter@1.0.11",
     "emoji-regex@8.0.0",
     "end-of-stream@1.4.5",
-    "entities@8.0.0",
     "entities@9.0.0",
     "esbuild@0.28.2",
     "escalade@3.2.0",
@@ -272,7 +271,6 @@
     "p-locate@5.0.0",
     "p-retry@4.6.2",
     "parse5-parser-stream@8.1.1",
-    "parse5@8.0.1",
     "parse5@8.1.1",
     "partial-json@0.1.7",
     "path-exists@4.0.0",
@@ -319,7 +317,6 @@
     "typebox@1.3.27",
     "typebox@1.4.7",
     "typescript@7.0.2",
-    "undici-types@7.29.0",
     "undici-types@8.9.0",
     "undici@8.12.4",
     "undici@8.13.1",
@@ -3001,7 +2998,7 @@
     },
     {
       "name": "@types/jsdom",
-      "version": "28.0.3",
+      "version": "30.0.0",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -4989,26 +4986,6 @@
     },
     {
       "name": "entities",
-      "version": "8.0.0",
-      "license": "BSD-2-Clause",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "entities",
       "version": "9.0.0",
       "license": "BSD-2-Clause",
       "licenseFiles": [
@@ -6795,26 +6772,6 @@
     },
     {
       "name": "parse5",
-      "version": "8.0.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "parse5",
       "version": "8.1.1",
       "license": "MIT",
       "licenseFiles": [
@@ -8026,26 +7983,6 @@
           "optional": false,
           "peer": true
         },
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "undici-types",
-      "version": "7.29.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
-        }
-      ],
-      "uses": [
         {
           "workspace": "@portents/site",
           "dependencyType": "dev",
