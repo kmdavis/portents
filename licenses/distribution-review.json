@@ -13,6 +13,18 @@
       "reviewerQualification": "Project maintainer; carried forward the Apache-2.0 selection for the same declared alternatives in the security update for PR #91 (not legal counsel).",
       "reviewedAt": "2026-12-05",
       "rationale": "PR #91 updates the exact site runtime package to 3.5.0, which declares the same MPL-2.0 OR Apache-2.0 alternatives. Retain the package's Apache-2.0 LICENSE text and applicable copyright/NOTICE material; the package includes no separate NOTICE file."
+    },
+    {
+      "name": "dompurify",
+      "version": "3.5.1",
+      "license": "(MPL-2.0 OR Apache-2.0)",
+      "scopes": ["@portents/site|runtime|direct|required|non-peer"],
+      "status": "reviewed",
+      "decision": "allow-with-notices",
+      "reviewer": "kmdavis",
+      "reviewerQualification": "Project maintainer; carried forward the Apache-2.0 selection for the same declared alternatives and unchanged published license texts (not legal counsel).",
+      "reviewedAt": "2026-12-07",
+      "rationale": "PR #95 updates the exact site runtime package to 3.5.1. It declares the same MPL-2.0 OR Apache-2.0 alternatives as 3.5.0; both published license-file hashes are unchanged. Continue the Apache-2.0 selection and retain the license text; no separate NOTICE file is included."
     }
   ],
   "temporaryExceptions": [],

@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "packageManager": "pnpm@10.28.0",
   "lockfilePackages": [
-    "@ai-sdk/anthropic@4.0.40",
-    "@ai-sdk/gateway@4.0.60",
-    "@ai-sdk/openai@4.0.45",
-    "@ai-sdk/provider-utils@5.0.28",
-    "@ai-sdk/provider@4.0.7",
+    "@ai-sdk/anthropic@4.0.114",
+    "@ai-sdk/gateway@4.0.162",
+    "@ai-sdk/openai@4.0.129",
+    "@ai-sdk/provider-utils@5.0.88",
+    "@ai-sdk/provider@4.0.40",
     "@anthropic-ai/sdk@0.129.0",
     "@aws-sdk/client-bedrock-runtime@3.1127.0",
     "@aws-sdk/core@3.981.2",
@@ -158,7 +158,7 @@
     "@workflow/serde@4.1.0",
     "agent-base@7.1.4",
     "agent-base@9.0.0",
-    "ai@7.0.74",
+    "ai@7.1.0",
     "ansi-regex@5.0.1",
     "ansi-styles@4.3.0",
     "balanced-match@4.0.4",
@@ -190,7 +190,7 @@
     "deep-extend@0.6.0",
     "detect-libc@2.1.2",
     "diff@8.0.4",
-    "dompurify@3.5.0",
+    "dompurify@3.5.1",
     "ecdsa-sig-formatter@1.0.11",
     "emoji-regex@8.0.0",
     "end-of-stream@1.4.5",
@@ -253,8 +253,8 @@
     "lru-cache@11.5.3",
     "make-dir@4.0.0",
     "marked-cjk-friendly@0.1.2",
-    "marked@18.0.10",
     "marked@18.0.11",
+    "marked@18.4.0",
     "mimic-response@3.1.0",
     "minimatch@11.0.10",
     "minimatch@11.0.8",
@@ -321,7 +321,6 @@
     "typescript@7.0.2",
     "undici-types@7.29.0",
     "undici-types@8.9.0",
-    "undici@7.30.2",
     "undici@8.12.4",
     "undici@8.13.1",
     "util-deprecate@1.0.2",
@@ -348,7 +347,7 @@
   "packages": [
     {
       "name": "@ai-sdk/anthropic",
-      "version": "4.0.40",
+      "version": "4.0.114",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -368,7 +367,7 @@
     },
     {
       "name": "@ai-sdk/gateway",
-      "version": "4.0.60",
+      "version": "4.0.162",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -388,7 +387,7 @@
     },
     {
       "name": "@ai-sdk/openai",
-      "version": "4.0.45",
+      "version": "4.0.129",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -408,7 +407,7 @@
     },
     {
       "name": "@ai-sdk/provider",
-      "version": "4.0.7",
+      "version": "4.0.40",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -428,7 +427,7 @@
     },
     {
       "name": "@ai-sdk/provider-utils",
-      "version": "5.0.28",
+      "version": "5.0.88",
       "license": "Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -4110,7 +4109,7 @@
     },
     {
       "name": "ai",
-      "version": "7.0.74",
+      "version": "7.1.0",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -4892,7 +4891,7 @@
     },
     {
       "name": "dompurify",
-      "version": "3.5.0",
+      "version": "3.5.1",
       "license": "(MPL-2.0 OR Apache-2.0)",
       "licenseFiles": [
         {
@@ -6325,26 +6324,6 @@
     },
     {
       "name": "marked",
-      "version": "18.0.10",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "runtime",
-          "direct": true,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "marked",
       "version": "18.0.11",
       "license": "MIT",
       "licenseFiles": [
@@ -6367,6 +6346,26 @@
           "direct": false,
           "optional": false,
           "peer": true
+        }
+      ]
+    },
+    {
+      "name": "marked",
+      "version": "18.4.0",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": true,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7977,26 +7976,6 @@
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": true,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "undici",
-      "version": "7.30.2",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "runtime",
-          "direct": false,
           "optional": false,
           "peer": false
         }
