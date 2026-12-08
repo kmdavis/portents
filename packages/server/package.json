@@ -44,7 +44,7 @@
     "@portents/identity": "workspace:*",
     "@portents/client": "workspace:*",
     "@portents/engine": "workspace:*",
-    "better-sqlite3": "^12.2.0",
+    "better-sqlite3": "^13.2.0",
     "hono": "^4.7.0"
   },
   "devDependencies": {
