@@ -1,7 +1,7 @@
 # Dependency license inventory and gate
 
 This is a reproducible metadata inventory, not legal approval or a guarantee of compliance. It records exact resolved package versions, the license expression declared by each installed package, workspace usage scopes, and SHA-256 hashes of root-level `LICENSE`, `LICENCE`, `COPYING`, and `NOTICE` files when present. It covers the pnpm workspace dependency graph, including runtime, development, optional, peer, direct, and transitive usages. Internal `@portents/*` package licenses and content provenance are documented separately in [content-rights.md](content-rights.md).
-The current inventory contains 341 external package identities across 14 exact license expressions: 24 are direct workspace dependencies and 317 are transitive-only. Sixty-four entries have no recognized root license/notice file; their `licenseFiles: []` records are explicit, not clearance.
+The current inventory contains 338 external package identities across 14 exact license expressions: 24 are direct workspace dependencies and 314 are transitive-only. Sixty-four entries have no recognized root license/notice file; their `licenseFiles: []` records are explicit, not clearance.
 
 ## Gate
 

@@ -20,9 +20,9 @@
     "@portents/core": "workspace:*",
     "@portents/content": "workspace:*",
     "@portents/server": "workspace:*",
-    "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@earendil-works/pi-ai": "^1.7.0",
-    "typebox": "^1.4.7",
+    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@earendil-works/pi-ai": "^1.8.0",
+    "typebox": "^1.4.8",
     "zod": "4.6.7"
   },
   "files": [],

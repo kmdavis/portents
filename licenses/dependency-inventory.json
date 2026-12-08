@@ -35,25 +35,25 @@
     "@babel/runtime@7.29.16",
     "@babel/types@7.29.17",
     "@bcoe/v8-coverage@1.0.2",
-    "@biomejs/biome@2.6.9",
-    "@biomejs/cli-android-arm64@2.6.9",
-    "@biomejs/cli-android-x64@2.6.9",
-    "@biomejs/cli-darwin-arm64@2.6.9",
-    "@biomejs/cli-darwin-x64@2.6.9",
-    "@biomejs/cli-linux-arm64-musl@2.6.9",
-    "@biomejs/cli-linux-arm64@2.6.9",
-    "@biomejs/cli-linux-x64-musl@2.6.9",
-    "@biomejs/cli-linux-x64@2.6.9",
-    "@biomejs/cli-win32-arm64@2.6.9",
-    "@biomejs/cli-win32-x64@2.6.9",
-    "@earendil-works/pi-agent-core@1.7.0",
-    "@earendil-works/pi-ai@1.7.0",
-    "@earendil-works/pi-codemode@1.7.0",
-    "@earendil-works/pi-coding-agent@1.7.0",
-    "@earendil-works/pi-mcp@1.7.0",
-    "@earendil-works/pi-schema@1.7.0",
-    "@earendil-works/pi-telemetry@1.7.0",
-    "@earendil-works/pi-tui@1.7.0",
+    "@biomejs/biome@2.6.10",
+    "@biomejs/cli-android-arm64@2.6.10",
+    "@biomejs/cli-android-x64@2.6.10",
+    "@biomejs/cli-darwin-arm64@2.6.10",
+    "@biomejs/cli-darwin-x64@2.6.10",
+    "@biomejs/cli-linux-arm64-musl@2.6.10",
+    "@biomejs/cli-linux-arm64@2.6.10",
+    "@biomejs/cli-linux-x64-musl@2.6.10",
+    "@biomejs/cli-linux-x64@2.6.10",
+    "@biomejs/cli-win32-arm64@2.6.10",
+    "@biomejs/cli-win32-x64@2.6.10",
+    "@earendil-works/pi-agent-core@1.8.0",
+    "@earendil-works/pi-ai@1.8.0",
+    "@earendil-works/pi-codemode@1.8.0",
+    "@earendil-works/pi-coding-agent@1.8.0",
+    "@earendil-works/pi-mcp@1.8.0",
+    "@earendil-works/pi-schema@1.8.0",
+    "@earendil-works/pi-telemetry@1.8.0",
+    "@earendil-works/pi-tui@1.8.0",
     "@esbuild/aix-ppc64@0.28.2",
     "@esbuild/android-arm64@0.28.2",
     "@esbuild/android-arm@0.28.2",
@@ -129,7 +129,7 @@
     "@standard-schema/spec@1.1.0",
     "@types/better-sqlite3@7.6.13",
     "@types/istanbul-lib-coverage@2.0.6",
-    "@types/jsdom@28.0.3",
+    "@types/jsdom@30.0.0",
     "@types/node@26.6.11",
     "@types/retry@0.12.0",
     "@types/tough-cookie@4.0.5",
@@ -194,14 +194,13 @@
     "ecdsa-sig-formatter@1.0.11",
     "emoji-regex@8.0.0",
     "end-of-stream@1.4.5",
-    "entities@8.0.0",
     "entities@9.0.0",
     "esbuild@0.28.2",
     "escalade@3.2.0",
     "eventsource-parser@3.1.1",
     "expand-template@2.0.3",
     "extend@3.0.2",
-    "fake-indexeddb@6.2.8",
+    "fake-indexeddb@6.2.9",
     "fast-sha256@1.3.0",
     "fetch-blob@3.2.0",
     "file-uri-to-path@1.0.0",
@@ -272,7 +271,6 @@
     "p-locate@5.0.0",
     "p-retry@4.6.2",
     "parse5-parser-stream@8.1.1",
-    "parse5@8.0.1",
     "parse5@8.1.1",
     "partial-json@0.1.7",
     "path-exists@4.0.0",
@@ -317,9 +315,8 @@
     "tslib@2.9.1",
     "tunnel-agent@0.6.0",
     "typebox@1.3.27",
-    "typebox@1.4.7",
+    "typebox@1.4.8",
     "typescript@7.0.2",
-    "undici-types@7.29.0",
     "undici-types@8.9.0",
     "undici@8.12.4",
     "undici@8.13.1",
@@ -998,7 +995,7 @@
     },
     {
       "name": "@biomejs/biome",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [
         {
@@ -1022,7 +1019,7 @@
     },
     {
       "name": "@biomejs/cli-android-arm64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1037,7 +1034,7 @@
     },
     {
       "name": "@biomejs/cli-android-x64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1052,7 +1049,7 @@
     },
     {
       "name": "@biomejs/cli-darwin-arm64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1067,7 +1064,7 @@
     },
     {
       "name": "@biomejs/cli-darwin-x64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1082,7 +1079,7 @@
     },
     {
       "name": "@biomejs/cli-linux-arm64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1097,7 +1094,7 @@
     },
     {
       "name": "@biomejs/cli-linux-arm64-musl",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1112,7 +1109,7 @@
     },
     {
       "name": "@biomejs/cli-linux-x64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1127,7 +1124,7 @@
     },
     {
       "name": "@biomejs/cli-linux-x64-musl",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1142,7 +1139,7 @@
     },
     {
       "name": "@biomejs/cli-win32-arm64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1157,7 +1154,7 @@
     },
     {
       "name": "@biomejs/cli-win32-x64",
-      "version": "2.6.9",
+      "version": "2.6.10",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [],
       "uses": [
@@ -1172,7 +1169,7 @@
     },
     {
       "name": "@earendil-works/pi-agent-core",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1187,7 +1184,7 @@
     },
     {
       "name": "@earendil-works/pi-ai",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1209,7 +1206,7 @@
     },
     {
       "name": "@earendil-works/pi-codemode",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1224,7 +1221,7 @@
     },
     {
       "name": "@earendil-works/pi-coding-agent",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1239,7 +1236,7 @@
     },
     {
       "name": "@earendil-works/pi-mcp",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1254,7 +1251,7 @@
     },
     {
       "name": "@earendil-works/pi-schema",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1269,7 +1266,7 @@
     },
     {
       "name": "@earendil-works/pi-telemetry",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -1284,7 +1281,7 @@
     },
     {
       "name": "@earendil-works/pi-tui",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT",
       "licenseFiles": [],
       "uses": [
@@ -3001,7 +2998,7 @@
     },
     {
       "name": "@types/jsdom",
-      "version": "28.0.3",
+      "version": "30.0.0",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -4989,26 +4986,6 @@
     },
     {
       "name": "entities",
-      "version": "8.0.0",
-      "license": "BSD-2-Clause",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "entities",
       "version": "9.0.0",
       "license": "BSD-2-Clause",
       "licenseFiles": [
@@ -5157,7 +5134,7 @@
     },
     {
       "name": "fake-indexeddb",
-      "version": "6.2.8",
+      "version": "6.2.9",
       "license": "Apache-2.0",
       "licenseFiles": [
         {
@@ -6795,26 +6772,6 @@
     },
     {
       "name": "parse5",
-      "version": "8.0.1",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
-        }
-      ],
-      "uses": [
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "parse5",
       "version": "8.1.1",
       "license": "MIT",
       "licenseFiles": [
@@ -7918,7 +7875,7 @@
     },
     {
       "name": "typebox",
-      "version": "1.4.7",
+      "version": "1.4.8",
       "license": "MIT",
       "licenseFiles": [
         {
@@ -8026,26 +7983,6 @@
           "optional": false,
           "peer": true
         },
-        {
-          "workspace": "@portents/site",
-          "dependencyType": "dev",
-          "direct": false,
-          "optional": false,
-          "peer": false
-        }
-      ]
-    },
-    {
-      "name": "undici-types",
-      "version": "7.29.0",
-      "license": "MIT",
-      "licenseFiles": [
-        {
-          "name": "LICENSE",
-          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
-        }
-      ],
-      "uses": [
         {
           "workspace": "@portents/site",
           "dependencyType": "dev",
