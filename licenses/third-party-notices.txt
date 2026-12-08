@@ -4,7 +4,7 @@ Generated from the pinned pnpm dependency graph. SPDX expressions and file hashe
 The inventory is intentionally conservative: it lists the site's declared runtime dependency closure, which may include packages tree-shaken from the browser bundle.
 
 ==============================================================================
-@ai-sdk/anthropic@4.0.40
+@ai-sdk/anthropic@4.0.114
 Declared SPDX expression: Apache-2.0
 Used by: direct
 --- LICENSE (SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529) ---
@@ -23,7 +23,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-@ai-sdk/gateway@4.0.60
+@ai-sdk/gateway@4.0.162
 Declared SPDX expression: Apache-2.0
 Used by: transitive
 --- LICENSE (SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529) ---
@@ -42,7 +42,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-@ai-sdk/openai@4.0.45
+@ai-sdk/openai@4.0.129
 Declared SPDX expression: Apache-2.0
 Used by: direct
 --- LICENSE (SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529) ---
@@ -61,7 +61,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-@ai-sdk/provider@4.0.7
+@ai-sdk/provider@4.0.40
 Declared SPDX expression: Apache-2.0
 Used by: transitive
 --- LICENSE (SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529) ---
@@ -80,7 +80,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-@ai-sdk/provider-utils@5.0.28
+@ai-sdk/provider-utils@5.0.88
 Declared SPDX expression: Apache-2.0
 Used by: transitive
 No root LICENSE/LICENCE/COPYING/NOTICE file was present in the installed package; review upstream notice obligations before distribution.
@@ -358,7 +358,7 @@ Apache License 2.0
 See the LICENSE file in the root of this repository.
 
 ==============================================================================
-ai@7.0.74
+ai@7.1.0
 Declared SPDX expression: Apache-2.0
 Used by: direct
 --- LICENSE (SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529) ---
@@ -377,7 +377,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-dompurify@3.5.0
+dompurify@3.5.1
 Declared SPDX expression: (MPL-2.0 OR Apache-2.0)
 Used by: direct
 --- LICENSE (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) ---
@@ -1187,7 +1187,7 @@ modification. This license may not be modified without the express written
 permission of its copyright owner.
 
 ==============================================================================
-marked@18.0.10
+marked@18.4.0
 Declared SPDX expression: MIT
 Used by: direct
 --- LICENSE (SHA-256 8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c) ---
@@ -1235,33 +1235,6 @@ Redistribution and use in source and binary forms, with or without modification,
 * Neither the name “Markdown” nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 This software is provided by the copyright holders and contributors “as is” and any express or implied warranties, including, but not limited to, the implied warranties of merchantability and fitness for a particular purpose are disclaimed. In no event shall the copyright owner or contributors be liable for any direct, indirect, incidental, special, exemplary, or consequential damages (including, but not limited to, procurement of substitute goods or services; loss of use, data, or profits; or business interruption) however caused and on any theory of liability, whether in contract, strict liability, or tort (including negligence or otherwise) arising in any way out of the use of this software, even if advised of the possibility of such damage.
-
-==============================================================================
-undici@7.30.2
-Declared SPDX expression: MIT
-Used by: transitive
---- LICENSE (SHA-256 a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27) ---
-MIT License
-
-Copyright (c) Matteo Collina and Undici contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 zod@4.6.7
