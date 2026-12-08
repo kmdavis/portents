@@ -27,7 +27,7 @@
     "licenses:update": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --update"
   },
   "devDependencies": {
-    "@babel/parser": "^7.29.17",
+    "@babel/parser": "^8.1.5",
     "@biomejs/biome": "2.6.10",
     "@portents/content": "workspace:*",
     "@portents/content-generic": "workspace:*",
