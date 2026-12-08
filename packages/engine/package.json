@@ -46,7 +46,7 @@
     "@portents/client": "workspace:*",
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "@portents/guidance": "workspace:*"
   }
 }
