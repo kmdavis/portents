@@ -1,27 +1,38 @@
 import {
-	isRollEventKind,
 	appendToSection,
 	createPile,
 	formatCard,
 	formatResourceList,
+	isRollEventKind,
+	isVisibleInProjection,
+	queryResourceRecords,
 	moveActor,
+	parseTile,
 	pileMatchesDeck,
 	pileStatus,
-	parseTile,
+	recomputeVisibility,
 	recentlyDrawn,
+	renderAscii,
 	setSection,
 	stringifySheet,
+	type Actor,
 	type Campaign,
 	type MapView,
+	type ResourceAudience,
 	type Scalar,
+	type TileSource,
 } from "@portents/core";
 import {
+	isProtocolActor,
 	ProtocolValidationError,
 	PROTOCOL_VERSION,
 	normalizeProtocolError,
 	parseCommandRequest,
 	type CommandResult,
 	type LedgerReference,
+	type PlayerViewMapFeature,
+	type PlayerViewResult,
+	type PlayerViewRoll,
 } from "@portents/client/protocol";
 import type { GameSession } from "./session.ts";
 
@@ -37,13 +48,249 @@ export interface ExecuteCommandOptions {
 }
 
 const text = (value: string): CommandResult => ({ type: "text", text: value });
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function scalarFields(value: unknown): Record<string, Scalar> {
+	const record = asRecord(value);
+	if (!record) return {};
+	return Object.fromEntries(
+		Object.entries(record).filter(([, item]) => typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))),
+	) as Record<string, Scalar>;
+}
+
+function audienceList(value: unknown): readonly ResourceAudience[] | undefined {
+	if (typeof value === "string") return [value as ResourceAudience];
+	return Array.isArray(value) && value.every((item) => typeof item === "string") ? (value as ResourceAudience[]) : undefined;
+}
+
+function storedActors(value: unknown): Actor[] {
+	if (typeof value !== "string") return [];
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed) && parsed.every(isProtocolActor) ? (parsed as Actor[]) : [];
+	} catch {
+		return [];
+	}
+}
+
+function storedFeatures(value: unknown): unknown[] {
+	if (typeof value !== "string") return [];
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+export function projectPlayerRollResult(value: unknown): PlayerViewRoll["result"] | undefined {
+	const result = asRecord(value);
+	if (
+		!result ||
+		!Array.isArray(result.lines) ||
+		result.lines.length === 0 ||
+		!result.lines.every((line) => typeof line === "string") ||
+		!Array.isArray(result.totals) ||
+		result.totals.length !== result.lines.length ||
+		!result.totals.every((total) => typeof total === "number" && Number.isFinite(total)) ||
+		!Array.isArray(result.ledger) ||
+		result.ledger.length !== result.lines.length
+	) {
+		return undefined;
+	}
+	const ledger: LedgerReference[] = [];
+	for (const ledgerEntryValue of result.ledger) {
+		const entry = asRecord(ledgerEntryValue);
+		if (!entry || typeof entry.id !== "string" || typeof entry.kind !== "string" || !isRollEventKind(entry.kind)) return undefined;
+		ledger.push({ id: entry.id, kind: entry.kind });
+	}
+	return {
+		lines: result.lines as string[],
+		totals: result.totals as number[],
+		ledger,
+	};
+}
+
+function projectMapFeature(value: unknown, width: number, height: number, visible: ReadonlySet<number>): PlayerViewMapFeature | undefined {
+	const feature = asRecord(value);
+	if (!feature) return undefined;
+	const audience = feature.audience === undefined ? undefined : typeof feature.audience === "string" ? [feature.audience as ResourceAudience] : [];
+	if (
+		!isVisibleInProjection(audience, "player", ["all"]) ||
+		typeof feature.id !== "string" ||
+		typeof feature.name !== "string" ||
+		typeof feature.body !== "string" ||
+		!Number.isInteger(feature.x) ||
+		!Number.isInteger(feature.y) ||
+		(feature.x as number) < 0 ||
+		(feature.y as number) < 0 ||
+		(feature.x as number) >= width ||
+		(feature.y as number) >= height
+	) {
+		return undefined;
+	}
+	const index = (feature.y as number) * width + (feature.x as number);
+	if (!visible.has(index)) return undefined;
+	return {
+		id: feature.id,
+		name: feature.name,
+		x: feature.x as number,
+		y: feature.y as number,
+		body: feature.body,
+	};
+}
+
+async function projectPlayerView(campaign: Campaign): Promise<PlayerViewResult> {
+	const characters: PlayerViewResult["characters"][number][] = [];
+	for (const name of await campaign.listCharacters()) {
+		const sheet = await campaign.readCharacter(name);
+		if (!sheet || !isVisibleInProjection(audienceList(sheet.data.audience), "player") || typeof sheet.data.name !== "string") continue;
+		const status = scalarFields(sheet.data.status);
+		const abilities = scalarFields(sheet.data.abilities);
+		characters.push({
+			name: sheet.data.name,
+			...(typeof sheet.data.concept === "string" ? { concept: sheet.data.concept } : {}),
+			status,
+			abilities,
+			sheet: stringifySheet({
+				data: {
+					name: sheet.data.name,
+					...(typeof sheet.data.concept === "string" ? { concept: sheet.data.concept } : {}),
+					status,
+					abilities,
+				},
+				body: sheet.body,
+			}),
+		});
+	}
+
+	const scene = campaign.scene;
+	const visibleScene =
+		scene && isVisibleInProjection(scene.audience ? [scene.audience] : undefined, "player")
+			? {
+					summary: scene.summary,
+					...(scene.location === undefined ? {} : { location: scene.location }),
+					...(scene.time === undefined ? {} : { time: scene.time }),
+					...(scene.tension === undefined ? {} : { tension: scene.tension }),
+				}
+			: undefined;
+	const clocks = campaign.clocks
+		.filter((clock) => isVisibleInProjection(clock.audience ? [clock.audience] : undefined, "player"))
+		.map(({ name, filled, segments, note }) => ({ name, filled, segments, ...(note === undefined ? {} : { note }) }));
+	const journal = (await campaign.journalEntries(50))
+		.filter((entry) => isVisibleInProjection([entry.audience], "player"))
+		.map(({ heading, body }) => ({ heading, body }));
+	const resources = (await campaign.allResources())
+		.filter(({ resource }) => resource.kind !== "map" && isVisibleInProjection(resource.audience, "player"))
+		.sort((left, right) => (left.resource.id < right.resource.id ? -1 : left.resource.id > right.resource.id ? 1 : 0))
+		.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
+
+	const maps: PlayerViewResult["maps"][number][] = [];
+	for (const { resource } of await campaign.allResources("map")) {
+		if (!isVisibleInProjection(resource.audience, "player")) continue;
+		const tileSource: TileSource = { id: resource.id, name: resource.name, art: resource.body.split("\n") };
+		let tile;
+		try {
+			tile = parseTile(tileSource);
+		} catch {
+			continue;
+		}
+		const metadata = resource.metadata ?? {};
+		const rawDiscovery = metadata.explored;
+		const discovered =
+			Array.isArray(rawDiscovery) &&
+			rawDiscovery.every(
+				(index) =>
+					typeof index === "number" &&
+					Number.isSafeInteger(index) &&
+					index >= 0 &&
+					index < tile.width * tile.height &&
+					tile.cells[Math.floor(index / tile.width)]?.[index % tile.width] !== "void",
+			)
+				? [...new Set(rawDiscovery as number[])].sort((left, right) => left - right)
+				: [];
+		const actors = storedActors(metadata.actors).filter(
+			(actor) =>
+				Number.isInteger(actor.x) &&
+				Number.isInteger(actor.y) &&
+				actor.x >= 0 &&
+				actor.y >= 0 &&
+				actor.x < tile.width &&
+				actor.y < tile.height &&
+				tile.cells[actor.y]?.[actor.x] !== "void",
+		);
+		const isPartyActor = (actor: Actor) => actor.kind === "pc" || actor.kind === "ally";
+		const visibilityActors = actors.map((actor) => (isPartyActor(actor) ? actor : { ...actor, sees: false }));
+		const sightRadius =
+			typeof metadata.sightRadius === "number" && Number.isFinite(metadata.sightRadius) && metadata.sightRadius >= 0 ? metadata.sightRadius : 0;
+		const initial: MapView = { map: tile, explored: new Set(discovered), visible: new Set(), actors: visibilityActors, sightRadius };
+		const current = recomputeVisibility(initial);
+		const visible = [...current.visible].sort((left, right) => left - right);
+		const visibleSet = new Set(visible);
+		const terrainKnown = new Set([...discovered, ...visible]);
+		const maskedAscii = renderAscii(tile)
+			.split("\n")
+			.map((row, y) => [...row].map((glyph, x) => (terrainKnown.has(y * tile.width + x) ? glyph : " ")).join(""));
+		const playerTile: TileSource = { id: resource.id, name: resource.name, art: maskedAscii };
+		const party = actors
+			.filter((actor) => isPartyActor(actor) || visibleSet.has(actor.y * tile.width + actor.x))
+			.map((actor) => ({
+				id: actor.id,
+				name: actor.name,
+				x: actor.x,
+				y: actor.y,
+				kind: actor.kind,
+				...(actor.glyph === undefined ? {} : { glyph: actor.glyph }),
+				...(actor.colour === undefined ? {} : { colour: actor.colour }),
+			}));
+		maps.push({
+			id: resource.id,
+			name: resource.name,
+			tile: playerTile,
+			discovered,
+			explored: discovered.filter((index) => !visibleSet.has(index)),
+			visible,
+			actors: party,
+			features: storedFeatures(metadata.features)
+				.map((feature) => projectMapFeature(feature, tile.width, tile.height, visibleSet))
+				.filter((feature): feature is PlayerViewMapFeature => feature !== undefined),
+		});
+	}
+
+	const rolls: Array<PlayerViewResult["rolls"][number]> = [];
+	for (const action of await campaign.listRollActions()) {
+		if (action.audience !== "player" || action.status === "declined") continue;
+		const result = projectPlayerRollResult(action.result);
+		rolls.push({
+			requestId: action.id,
+			expression: action.expression,
+			reason: action.reason,
+			...(action.dc === undefined ? {} : { dc: action.dc }),
+			status: action.status,
+			...(result === undefined ? {} : { result }),
+		});
+	}
+
+	return {
+		type: "player-view",
+		campaign: { name: campaign.name, system: campaign.systemLine },
+		characters,
+		...(visibleScene ? { scene: visibleScene } : {}),
+		clocks,
+		journal,
+		resources,
+		maps,
+		rolls,
+	};
+}
 
 function fail(error: unknown): never {
 	throw normalizeProtocolError(error);
 }
 
 /** Validate and execute one versioned command against the local session facade. */
-export async function executeCommand(session: GameSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
+async function executeCommandRaw(session: GameSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
 	const request = parseCommandRequest(input);
 	if (request.version !== PROTOCOL_VERSION) {
 		throw new ProtocolValidationError("Unsupported protocol version", "UNSUPPORTED_VERSION");
@@ -117,7 +364,7 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 				};
 			}
 			case "campaign.journal":
-				await (await getCampaign(command.campaignId)).journal(command.heading, command.body);
+				await (await getCampaign(command.campaignId)).journal(command.heading, command.body, command.audience);
 				return { type: "empty" };
 			case "campaign.scene":
 				await (await getCampaign(command.campaignId)).setScene({
@@ -125,6 +372,7 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 					...(command.location === undefined ? {} : { location: command.location }),
 					...(command.time === undefined ? {} : { time: command.time }),
 					...(command.tension === undefined ? {} : { tension: command.tension }),
+					...(command.audience === undefined ? {} : { audience: command.audience }),
 				});
 				return { type: "empty" };
 			case "campaign.world": {
@@ -143,8 +391,20 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 				await (await getCampaign(command.campaignId)).setSystem(command.system);
 				return { type: "empty" };
 			case "campaign.clock": {
-				const clock = await (await getCampaign(command.campaignId)).setClock(command.name, command.filled ?? 0, command.segments, command.body);
-				return { type: "clock", name: clock.name, filled: clock.filled, segments: clock.segments, ...(clock.note === undefined ? {} : { note: clock.note }) };
+				const clock = await (await getCampaign(command.campaignId)).setClock(
+					command.name,
+					command.filled ?? 0,
+					command.segments,
+					command.body,
+					command.audience,
+				);
+				return {
+					type: "clock",
+					name: clock.name,
+					filled: clock.filled,
+					segments: clock.segments,
+					...(clock.note === undefined ? {} : { note: clock.note }),
+				};
 			}
 			case "dice.roll": {
 				const campaign = command.campaignId === undefined ? undefined : await getCampaign(command.campaignId);
@@ -191,11 +451,53 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 			}
 			case "campaign.map.save": {
 				const campaign = await getCampaign(command.campaignId);
+				const oldMap = (await campaign.listResources("map")).find(({ resource }) => resource.name.toLowerCase() === command.name.trim().toLowerCase());
+				const unchanged = oldMap?.resource.body === command.map.ascii;
+				const oldMetadata = unchanged ? (oldMap?.resource.metadata ?? {}) : {};
+				const source: TileSource = { id: `campaign/${campaign.slug}/map`, name: command.name, art: command.map.ascii.split("\n") };
+				const tile = parseTile(source);
+				const validCell = (index: number) =>
+					Number.isSafeInteger(index) &&
+					index >= 0 &&
+					index < tile.width * tile.height &&
+					tile.cells[Math.floor(index / tile.width)]?.[index % tile.width] !== "void";
+				if (command.map.explored?.some((index) => !validCell(index))) {
+					throw new ProtocolValidationError("Map discovery indexes are outside traversable terrain");
+				}
+				if (
+					command.map.actors?.some(
+						(actor) => actor.x < 0 || actor.y < 0 || actor.x >= tile.width || actor.y >= tile.height || tile.cells[actor.y]?.[actor.x] === "void",
+					) ||
+					new Set(command.map.actors?.map((actor) => actor.id) ?? []).size !== (command.map.actors?.length ?? 0)
+				) {
+					throw new ProtocolValidationError("Map actors must have unique IDs and valid terrain positions");
+				}
+				if (
+					command.map.features?.some(
+						(feature) => feature.x < 0 || feature.y < 0 || feature.x >= tile.width || feature.y >= tile.height || tile.cells[feature.y]?.[feature.x] === "void",
+					)
+				) {
+					throw new ProtocolValidationError("Map features must be on valid terrain positions");
+				}
+				const metadata = {
+					...oldMetadata,
+					svg: command.map.svg,
+					seed: command.map.seed,
+					...(command.map.explored === undefined ? {} : { explored: [...command.map.explored] }),
+					...(command.map.actors === undefined ? {} : { actors: JSON.stringify(command.map.actors) }),
+					...(command.map.features === undefined ? {} : { features: JSON.stringify(command.map.features) }),
+					...(command.map.sightRadius === undefined
+						? unchanged && typeof oldMetadata.sightRadius === "number"
+							? { sightRadius: oldMetadata.sightRadius }
+							: {}
+						: { sightRadius: command.map.sightRadius }),
+				};
 				const saved = await campaign.rememberResource({
 					kind: "map",
 					name: command.name,
 					body: command.map.ascii,
-					metadata: { svg: command.map.svg, seed: command.map.seed },
+					...(command.map.audience === undefined ? {} : { audience: [command.map.audience] }),
+					metadata,
 				});
 				const rows = command.map.ascii.split("\n");
 				const cols = rows.reduce((maximum, row) => Math.max(maximum, row.length), 0);
@@ -329,6 +631,13 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 				await campaign.writeRollAction({ ...action, status: "completed", result });
 				return { type: "roll", ...result };
 			}
+			case "campaign.roll.visibility": {
+				const campaign = await getCampaign(command.campaignId);
+				const action = await campaign.readRollAction(command.requestId);
+				if (!action) throw new ProtocolValidationError("Roll request was not found", "NOT_FOUND");
+				await campaign.writeRollAction({ ...action, audience: command.audience });
+				return { type: "empty" };
+			}
 			case "campaign.roll.acknowledge": {
 				const campaign = await getCampaign(command.campaignId);
 				const action = await campaign.readRollAction(command.requestId);
@@ -353,6 +662,10 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 				await campaign.setPendingRoll(undefined);
 				return { type: "empty" };
 			}
+			case "campaign.playerView": {
+				const campaign = await getCampaign(command.campaignId);
+				return await projectPlayerView(campaign);
+			}
 			case "campaign.context": {
 				const campaign = await getCampaign(command.campaignId);
 				const gm = command.audience === "gm";
@@ -366,12 +679,7 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 				const characters: { name: string; status: Record<string, Scalar>; sheet?: string }[] = [];
 				for (const name of await campaign.listCharacters()) {
 					const sheet = await campaign.readCharacter(name);
-					if (
-						!sheet ||
-						typeof sheet.data.name !== "string" ||
-						(!gm && sheet.data.audience !== "all" && !(Array.isArray(sheet.data.audience) && sheet.data.audience.includes("all")))
-					)
-						continue;
+					if (!sheet || typeof sheet.data.name !== "string" || (!gm && !isVisibleInProjection(audienceList(sheet.data.audience), "player"))) continue;
 					const rawStatus = sheet.data.status;
 					const status =
 						rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
@@ -383,12 +691,14 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 							: {};
 					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
-				const resources = (await campaign.queryResources({ audience: gm ? "gm" : "all", limit: 100 })).map(({ resource }) => ({
+				const records = (await campaign.allResources()).filter(({ resource }) => gm || resource.kind !== "map");
+				const resources = queryResourceRecords(records, { audience: gm ? "gm" : "all", limit: 100 }).map(({ resource }) => ({
 					id: resource.id,
 					kind: resource.kind,
 					name: resource.name,
 					body: resource.body,
 				}));
+				const actionResult = latestAction ? (gm ? latestAction.result : projectPlayerRollResult(latestAction.result)) : undefined;
 				return {
 					type: "context",
 					campaign: {
@@ -409,11 +719,20 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 									reason: latestAction.reason,
 									...(latestAction.dc === undefined ? {} : { dc: latestAction.dc }),
 									status: latestAction.status,
-									...(latestAction.result ? { result: latestAction.result } : {}),
+									...(actionResult === undefined ? {} : { result: actionResult }),
 								},
 							}
 						: {}),
-					...(gm && campaign.scene ? { scene: campaign.scene as unknown as Readonly<Record<string, string>> } : {}),
+					...(gm && campaign.scene
+						? {
+								scene: {
+									summary: campaign.scene.summary,
+									...(campaign.scene.location === undefined ? {} : { location: campaign.scene.location }),
+									...(campaign.scene.time === undefined ? {} : { time: campaign.scene.time }),
+									...(campaign.scene.tension === undefined ? {} : { tension: campaign.scene.tension }),
+								},
+							}
+						: {}),
 					characters,
 					clocks: gm ? campaign.clocks.map(({ name, filled, segments }) => ({ name, filled, segments })) : [],
 					...(gm && campaign.pendingRoll
@@ -455,10 +774,17 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 						...(command.concept === undefined ? {} : { concept: command.concept }),
 						...(command.status === undefined ? {} : { status: command.status }),
 						...(command.abilities === undefined ? {} : { abilities: command.abilities }),
+						...(command.audience === undefined ? {} : { meta: { audience: command.audience } }),
 					},
 					command.main === undefined ? {} : { active: command.main },
 				);
 				return text(stringifySheet(sheet));
+			}
+			case "sheet.visibility": {
+				const campaign = await getCampaign(command.campaignId);
+				const sheet = await campaign.requireCharacter(command.character);
+				await campaign.writeCharacter({ ...sheet, data: { ...sheet.data, audience: command.audience } });
+				return { type: "empty" };
 			}
 			case "sheet.setMain":
 				await (await getCampaign(command.campaignId)).setActiveCharacter(command.character);
@@ -508,4 +834,28 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 	} catch (error) {
 		fail(error);
 	}
+}
+/** Enforce output projection in every shared-executor caller, not only HTTP. */
+export async function executeCommand(session: GameSession, input: unknown, options: ExecuteCommandOptions = {}): Promise<CommandResult> {
+	const request = parseCommandRequest(input);
+	if (request.projection !== "player") return executeCommandRaw(session, request, options);
+
+	const result = await executeCommandRaw(session, request, options);
+	if (
+		request.command.type === "campaign.playerView" ||
+		(request.command.type === "campaign.context" && request.command.audience === "player") ||
+		result.type === "empty"
+	) {
+		return result;
+	}
+	if (request.command.type === "campaign.roll.resolve" && result.type === "roll") {
+		const slug = options.campaignIdentity?.toSlug(request.command.campaignId) ?? request.command.campaignId;
+		const campaign = await session.loadCampaign(slug);
+		const action = await campaign.readRollAction(request.command.requestId);
+		if (action?.audience === "player" && (action.status === "completed" || action.status === "acknowledged") && action.result !== undefined) {
+			const safeResult = projectPlayerRollResult(result);
+			if (safeResult !== undefined) return { type: "roll", ...safeResult };
+		}
+	}
+	return { type: "redacted" };
 }

@@ -6,4 +6,9 @@ export {
 	type TextOutcome,
 	GameSession,
 } from "./session.ts";
-export { executeCommand, type CampaignIdentityMap, type ExecuteCommandOptions } from "./commands.ts";
+export {
+	executeCommand,
+	projectPlayerRollResult,
+	type CampaignIdentityMap,
+	type ExecuteCommandOptions,
+} from "./commands.ts";

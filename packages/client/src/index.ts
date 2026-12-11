@@ -1,6 +1,13 @@
 export {
 	type CommandResponse,
 	type CommandResult,
+	type PlayerViewCharacter,
+	type PlayerViewMap,
+	type PlayerViewMapFeature,
+	type PlayerViewResource,
+	type PlayerViewResult,
+	type PlayerViewRoll,
+	type RedactedResult,
 	type CommandResultMap,
 	type CommandRequest,
 	type ResultFor,

@@ -25,6 +25,34 @@ describe("shared gameplay commands", () => {
 		assert.deepEqual(result.ledger, []);
 		assert.equal(campaign.ledger.recent(10).length, 0);
 	});
+	it("applies player projection in the shared executor and checks current roll audience", async () => {
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "shared-player-projection" });
+		const campaign = await session.createCampaign("Projection", "generic");
+		const projected = (command: Record<string, unknown>) => ({ ...request(command), projection: "player" });
+
+		assert.deepEqual(await executeCommand(session, projected({ type: "campaign.context", campaignId: campaign.slug, audience: "gm" })), { type: "redacted" });
+		assert.equal((await executeCommand(session, projected({ type: "campaign.context", campaignId: campaign.slug, audience: "player" }))).type, "context");
+
+		for (const [requestId, audience] of [
+			["public_roll", "player"],
+			["private_roll", "gm"],
+		] as const) {
+			await executeCommand(
+				session,
+				request({
+					type: "campaign.roll.request",
+					campaignId: campaign.slug,
+					requestId,
+					expression: "1d6",
+					reason: requestId,
+					audience,
+				}),
+			);
+			const result = await executeCommand(session, projected({ type: "campaign.roll.resolve", campaignId: campaign.slug, requestId }));
+			assert.equal(result.type, audience === "player" ? "roll" : "redacted");
+			await executeCommand(session, request({ type: "campaign.roll.acknowledge", campaignId: campaign.slug, requestId }));
+		}
+	});
 
 	it("records an explicitly campaign-scoped command and returns its canonical ledger reference", async () => {
 		const session = new GameSession({ storage: new MemoryStorage(), seed: "recorded-command" });

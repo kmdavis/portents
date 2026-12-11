@@ -333,6 +333,20 @@ describe("the scene", () => {
 		const { campaign } = await fresh();
 		await assert.rejects(() => campaign.setScene({ summary: "  " }), /needs a summary/);
 	});
+	it("persists explicit player audience without changing legacy defaults", async () => {
+		const { d, campaign } = await fresh();
+		await campaign.setScene({ summary: "The ferry is moving.", audience: "all" });
+		await campaign.setClock("Ferry", 1, 4, undefined, "all");
+		const reopened = await Campaign.open(d, "the-bell-of-wrenfield");
+		assert.equal(reopened.scene?.audience, "all");
+		assert.equal(reopened.clocks[0]?.audience, "all");
+
+		const legacyText = "---\nname: Legacy\nslug: legacy\nsystem: generic\nscene:\n  summary: Old scene\nclocks:\n  Tide: 2/6\n---\n\n# Legacy\n";
+		await d.storage.write(campaignKeys("legacy").overview, legacyText);
+		const legacy = await Campaign.open(d, "legacy");
+		assert.equal(legacy.scene?.audience, undefined);
+		assert.equal(legacy.clocks[0]?.audience, undefined);
+	});
 });
 
 describe("clocks", () => {
@@ -595,6 +609,23 @@ describe("the journal", () => {
 		assert.doesNotMatch(recent, /## One/);
 	});
 
+	it("parses audience markers and keeps legacy journal entries private", async () => {
+		const { d, campaign } = await fresh();
+		await d.storage.write(campaign.keys.journal, "# Journal\n\n## Legacy\n\n_2026-03-01 10:00_\n\nLEGACY_SECRET\n");
+		const reopened = await Campaign.open(d, campaign.slug);
+		const publicBody = "Known to players.\n<!-- portents:journal-audience:all:v1 -->";
+		const spoofedPrivateBody = "<!-- portents:journal-audience:all:v1 -->\nGM_SECRET";
+		await reopened.journal("Public", publicBody, "all");
+		await reopened.journal("Private", spoofedPrivateBody, "gm");
+		assert.deepEqual(
+			(await reopened.journalEntries()).map(({ heading, body, audience }) => ({ heading, body, audience })),
+			[
+				{ heading: "Legacy", body: "LEGACY_SECRET", audience: "gm" },
+				{ heading: "Public", body: publicBody, audience: "all" },
+				{ heading: "Private", body: spoofedPrivateBody, audience: "gm" },
+			],
+		);
+	});
 	it("needs a heading", async () => {
 		const { campaign } = await fresh();
 		await assert.rejects(() => campaign.journal(" ", "x"), /needs a heading/);

@@ -40,7 +40,7 @@ export const PROTOCOL_VERSION = 2 as const;
 export type CampaignCommand =
 	| { readonly type: "campaign.open" | "campaign.load" | "campaign.close" | "campaign.brief"; readonly campaignId: string }
 	| { readonly type: "campaign.metadata"; readonly campaignId: string }
-	| { readonly type: "campaign.journal"; readonly campaignId: string; readonly heading: string; readonly body: string }
+	| { readonly type: "campaign.journal"; readonly campaignId: string; readonly heading: string; readonly body: string; readonly audience?: "gm" | "all" }
 	| {
 			readonly type: "campaign.scene";
 			readonly campaignId: string;
@@ -48,6 +48,7 @@ export type CampaignCommand =
 			readonly location?: string;
 			readonly time?: string;
 			readonly tension?: string;
+			readonly audience?: "gm" | "all";
 	  }
 	| { readonly type: "campaign.world"; readonly campaignId: string; readonly section?: WorldSection; readonly body?: string }
 	| { readonly type: "campaign.setting"; readonly campaignId: string; readonly setting?: string }
@@ -59,6 +60,7 @@ export type CampaignCommand =
 			readonly filled?: number;
 			readonly segments?: number;
 			readonly body?: string;
+			readonly audience?: "gm" | "all";
 	  }
 	| { readonly type: "campaign.list" }
 	| {
@@ -96,7 +98,23 @@ export type Command =
 			readonly type: "campaign.map.save";
 			readonly campaignId: string;
 			readonly name: string;
-			readonly map: { readonly ascii: string; readonly svg: string; readonly seed: string };
+			readonly map: {
+				readonly ascii: string;
+				readonly svg: string;
+				readonly seed: string;
+				readonly audience?: "gm" | "all";
+				readonly explored?: readonly number[];
+				readonly actors?: readonly Actor[];
+				readonly sightRadius?: number;
+				readonly features?: readonly {
+					readonly id: string;
+					readonly name: string;
+					readonly x: number;
+					readonly y: number;
+					readonly body: string;
+					readonly audience?: "gm" | "all";
+				}[];
+			};
 	  }
 	| { readonly type: "table.list" }
 	| { readonly type: "table.roll"; readonly tableId: string; readonly campaignId?: string }
@@ -129,7 +147,9 @@ export type Command =
 			readonly concept?: string;
 			readonly status?: Readonly<Record<string, string>>;
 			readonly abilities?: Readonly<Record<string, string>>;
+			readonly audience?: "gm" | "all";
 	  }
+	| { readonly type: "sheet.visibility"; readonly campaignId: string; readonly character: string; readonly audience: "gm" | "all" }
 	| { readonly type: "sheet.setMain"; readonly campaignId: string; readonly character: string }
 	| { readonly type: "sheet.read"; readonly campaignId: string; readonly character?: string }
 	| { readonly type: "sheet.patchStatus"; readonly campaignId: string; readonly character?: string; readonly status: Readonly<Record<string, string>> }
@@ -155,16 +175,74 @@ export type Command =
 			readonly audience?: "gm" | "player";
 	  }
 	| { readonly type: "campaign.roll.resolve"; readonly campaignId: string; readonly requestId: string }
+	| { readonly type: "campaign.roll.visibility"; readonly campaignId: string; readonly requestId: string; readonly audience: "gm" | "player" }
 	| { readonly type: "campaign.roll.acknowledge"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.roll.decline"; readonly campaignId: string; readonly requestId: string }
 	| { readonly type: "campaign.context"; readonly campaignId: string; readonly audience: "gm" | "player" }
+	| { readonly type: "campaign.playerView"; readonly campaignId: string }
 	| { readonly type: "ledger.verify"; readonly campaignId: string; readonly id: string };
 
 export interface CommandRequest {
 	readonly version: number;
 	readonly command: Command;
+	/** Output policy only; never grants authorization or participant membership. */
+	readonly projection?: "player";
 	readonly expectedRevision?: number;
 	readonly idempotencyKey?: string;
+}
+export interface PlayerViewCharacter {
+	readonly name: string;
+	readonly concept?: string;
+	readonly status: Readonly<Record<string, Scalar>>;
+	readonly abilities: Readonly<Record<string, Scalar>>;
+	readonly sheet?: string;
+}
+export interface PlayerViewResource {
+	readonly id: string;
+	readonly kind: string;
+	readonly name: string;
+	readonly body: string;
+}
+export interface PlayerViewMapFeature {
+	readonly id: string;
+	readonly name: string;
+	readonly x: number;
+	readonly y: number;
+	readonly body: string;
+}
+export interface PlayerViewMap {
+	readonly id: string;
+	readonly name: string;
+	readonly tile: TileSource;
+	/** Persisted terrain-discovery indexes. */
+	readonly discovered: readonly number[];
+	/** Remembered terrain indexes, excluding cells currently visible. */
+	readonly explored: readonly number[];
+	readonly visible: readonly number[];
+	readonly actors: readonly Actor[];
+	readonly features: readonly PlayerViewMapFeature[];
+}
+export interface PlayerViewRoll {
+	readonly requestId: string;
+	readonly expression: string;
+	readonly reason: string;
+	readonly dc?: number;
+	readonly status: "pending" | "completed" | "acknowledged";
+	readonly result?: { readonly lines: readonly string[]; readonly totals: readonly number[]; readonly ledger: readonly LedgerReference[] };
+}
+export interface PlayerViewResult {
+	readonly type: "player-view";
+	readonly campaign: { readonly name: string; readonly system: string };
+	readonly characters: readonly PlayerViewCharacter[];
+	readonly scene?: { readonly summary: string; readonly location?: string; readonly time?: string; readonly tension?: string };
+	readonly clocks: readonly { readonly name: string; readonly filled: number; readonly segments: number; readonly note?: string }[];
+	readonly journal: readonly { readonly heading: string; readonly body: string }[];
+	readonly resources: readonly PlayerViewResource[];
+	readonly maps: readonly PlayerViewMap[];
+	readonly rolls: readonly PlayerViewRoll[];
+}
+export interface RedactedResult {
+	readonly type: "redacted";
 }
 export interface LedgerReference {
 	readonly id: string;
@@ -250,7 +328,9 @@ export type CommandResult =
 			readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[];
 			readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[];
 	  }
-	| { readonly type: "empty" };
+	| { readonly type: "empty" }
+	| PlayerViewResult
+	| RedactedResult;
 type TextResult = Extract<CommandResult, { readonly type: "text" }>;
 type EmptyResult = Extract<CommandResult, { readonly type: "empty" }>;
 type CampaignsResult = Extract<CommandResult, { readonly type: "campaigns" }>;
@@ -278,9 +358,11 @@ export interface CommandResultMap {
 	"campaign.map.save": RememberedResult;
 	"campaign.roll.request": EmptyResult;
 	"campaign.roll.resolve": RollResult;
+	"campaign.roll.visibility": EmptyResult;
 	"campaign.roll.acknowledge": EmptyResult;
 	"campaign.roll.decline": EmptyResult;
 	"campaign.context": Extract<CommandResult, { readonly type: "context" }>;
+	"campaign.playerView": PlayerViewResult;
 	"dice.roll": RollResult;
 	"dice.odds": TextResult;
 	"deck.list": CatalogResult;
@@ -298,6 +380,7 @@ export interface CommandResultMap {
 	"sheet.patchStatus": TextResult;
 	"sheet.setSection": EmptyResult;
 	"sheet.appendSection": EmptyResult;
+	"sheet.visibility": EmptyResult;
 	recall: TextResult;
 	remember: RememberedResult;
 	"guidance.get": TextResult;
@@ -507,19 +590,21 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.close": ["campaignId"],
 	"campaign.brief": ["campaignId"],
 	"campaign.metadata": ["campaignId"],
-	"campaign.journal": ["campaignId", "heading", "body"],
-	"campaign.scene": ["campaignId", "summary", "location", "time", "tension"],
+	"campaign.journal": ["campaignId", "heading", "body", "audience"],
+	"campaign.scene": ["campaignId", "summary", "location", "time", "tension", "audience"],
 	"campaign.world": ["campaignId", "section", "body"],
 	"campaign.setting": ["campaignId", "setting"],
 	"campaign.system": ["campaignId", "system"],
-	"campaign.clock": ["campaignId", "name", "filled", "segments", "body"],
+	"campaign.clock": ["campaignId", "name", "filled", "segments", "body", "audience"],
 	"campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
 	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience", "kind", "actor"],
 	"campaign.roll.resolve": ["campaignId", "requestId"],
+	"campaign.roll.visibility": ["campaignId", "requestId", "audience"],
 	"campaign.roll.acknowledge": ["campaignId", "requestId"],
 	"campaign.roll.decline": ["campaignId", "requestId"],
 	"campaign.context": ["campaignId", "audience"],
+	"campaign.playerView": ["campaignId"],
 	"campaign.map.save": ["campaignId", "name", "map"],
 	"dice.roll": ["expression", "dc", "reason", "kind", "actor", "campaignId"],
 	"dice.odds": ["expression", "dc"],
@@ -532,8 +617,9 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"map.generate": ["rooms", "seed"],
 	"map.moveActor": ["tile", "actors", "explored", "sightRadius", "actorId", "x", "y"],
 	"sheet.list": ["campaignId"],
-	"sheet.create": ["campaignId", "character", "main", "concept", "status", "abilities"],
+	"sheet.create": ["campaignId", "character", "main", "concept", "status", "abilities", "audience"],
 	"sheet.setMain": ["campaignId", "character"],
+	"sheet.visibility": ["campaignId", "character", "audience"],
 	"sheet.read": ["campaignId", "character"],
 	"sheet.patchStatus": ["campaignId", "character", "status"],
 	"sheet.setSection": ["campaignId", "character", "section", "body"],
@@ -558,9 +644,11 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"campaign.create": ["name", "system"],
 	"campaign.roll.request": ["campaignId", "requestId", "expression", "reason"],
 	"campaign.roll.resolve": ["campaignId", "requestId"],
+	"campaign.roll.visibility": ["campaignId", "requestId", "audience"],
 	"campaign.roll.acknowledge": ["campaignId", "requestId"],
 	"campaign.roll.decline": ["campaignId", "requestId"],
 	"campaign.context": ["campaignId", "audience"],
+	"campaign.playerView": ["campaignId"],
 	"campaign.map.save": ["campaignId", "name", "map"],
 	"dice.roll": ["expression"],
 	"dice.odds": ["expression"],
@@ -572,6 +660,7 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"sheet.list": ["campaignId"],
 	"sheet.create": ["campaignId", "character"],
 	"sheet.setMain": ["campaignId", "character"],
+	"sheet.visibility": ["campaignId", "character", "audience"],
 	"sheet.read": ["campaignId"],
 	"sheet.patchStatus": ["campaignId", "status"],
 	"sheet.setSection": ["campaignId", "section", "body"],
@@ -622,8 +711,11 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (!isProtocolRecord(value) || !Number.isInteger(value.version) || !isProtocolRecord(value.command)) {
 		throw new ProtocolValidationError("Expected a versioned command request");
 	}
-	if (Object.keys(value).some((key) => key !== "version" && key !== "command" && key !== "expectedRevision" && key !== "idempotencyKey")) {
+	if (Object.keys(value).some((key) => !["version", "command", "projection", "expectedRevision", "idempotencyKey"].includes(key))) {
 		throw new ProtocolValidationError("Request contains an unknown field");
+	}
+	if (Object.hasOwn(value, "projection") && value.projection !== "player") {
+		throw new ProtocolValidationError("projection must be player");
 	}
 	if (
 		Object.hasOwn(value, "expectedRevision") &&
@@ -661,12 +753,31 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (
 		Object.hasOwn(c, "map") &&
 		(!isProtocolRecord(c.map) ||
-			Object.keys(c.map).some((key) => !["ascii", "svg", "seed"].includes(key)) ||
+			Object.keys(c.map).some((key) => !["ascii", "svg", "seed", "audience", "explored", "actors", "sightRadius", "features"].includes(key)) ||
 			!string(c.map.ascii) ||
 			!string(c.map.svg) ||
-			!string(c.map.seed))
+			!string(c.map.seed) ||
+			(c.map.audience !== undefined && !oneOf(["gm", "all"], c.map.audience)) ||
+			(c.map.explored !== undefined && !numberArray(c.map.explored)) ||
+			(c.map.actors !== undefined && (!Array.isArray(c.map.actors) || !c.map.actors.every(isProtocolActor))) ||
+			(c.map.sightRadius !== undefined && (!finite(c.map.sightRadius) || c.map.sightRadius < 0)) ||
+			(c.map.features !== undefined &&
+				(!Array.isArray(c.map.features) ||
+					!c.map.features.every(
+						(feature) =>
+							isProtocolRecord(feature) &&
+							Object.keys(feature).every((key) => ["id", "name", "x", "y", "body", "audience"].includes(key)) &&
+							string(feature.id) &&
+							feature.id.length > 0 &&
+							string(feature.name) &&
+							feature.name.length > 0 &&
+							Number.isInteger(feature.x) &&
+							Number.isInteger(feature.y) &&
+							string(feature.body) &&
+							(feature.audience === undefined || oneOf(["gm", "all"], feature.audience)),
+					))))
 	) {
-		throw new ProtocolValidationError("map must include ASCII rendering, SVG asset and seed strings");
+		throw new ProtocolValidationError("map must include valid ASCII, SVG and seed data");
 	}
 	if ((type === "dice.roll" || type === "campaign.roll.request") && c.kind !== undefined && (typeof c.kind !== "string" || !isRollEventKind(c.kind))) {
 		throw new ProtocolValidationError("Roll kind is unsupported");
@@ -676,6 +787,16 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	}
 	if ((type === "dice.roll" || type === "dice.odds") && typeof c.expression === "string") {
 		validateDiceExpression(c.expression, type === "dice.roll" ? "roll" : "analysis");
+	}
+	if (
+		["campaign.journal", "campaign.scene", "campaign.clock", "sheet.create", "sheet.visibility"].includes(type) &&
+		c.audience !== undefined &&
+		!oneOf(["gm", "all"], c.audience)
+	) {
+		throw new ProtocolValidationError("Visibility audience must be all or gm");
+	}
+	if (type === "campaign.roll.visibility" && !oneOf(["gm", "player"], c.audience)) {
+		throw new ProtocolValidationError("Roll audience must be gm or player");
 	}
 	if (type === "campaign.roll.request") {
 		if (c.audience !== undefined && !oneOf(["gm", "player"], c.audience)) {

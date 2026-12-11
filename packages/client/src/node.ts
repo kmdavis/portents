@@ -2,13 +2,10 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ProtocolCommandError, type CommandClientOptions } from "./client.ts";
+import { ProtocolCommandError, type CommandClient, type CommandClientOptions } from "./client.ts";
 import { createHttpCommandClient } from "./http-client.ts";
-import { ProtocolValidationError, type Command, type ResultFor } from "./protocol.ts";
-export interface ConfiguredCommandClient {
-	execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>>;
-	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }>;
-}
+import { ProtocolValidationError, type Command } from "./protocol.ts";
+export interface ConfiguredCommandClient extends CommandClient {}
 
 interface LocalClientConfig {
 	readonly mode: "local";
@@ -113,13 +110,11 @@ function configuredClient(config: EndpointClientConfig): ConfiguredCommandClient
 			throw new Error(`Cannot connect to the configured Portents server. ${recovery}`, { cause: error });
 		}
 	}
+	const execute = <C extends Command>(command: C, options?: CommandClientOptions) => request(() => client.execute(command, options));
+	const executeWithRevision = <C extends Command>(command: C, options?: CommandClientOptions) => request(() => client.executeWithRevision(command, options));
 	return {
-		execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
-			return request(() => client.execute(command, options));
-		},
-		executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ readonly result: ResultFor<C>; readonly revision?: number }> {
-			return request(() => client.executeWithRevision(command, options));
-		},
+		execute: execute as ConfiguredCommandClient["execute"],
+		executeWithRevision: executeWithRevision as ConfiguredCommandClient["executeWithRevision"],
 	};
 }
 

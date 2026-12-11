@@ -36,7 +36,7 @@ import {
 } from "@portents/identity";
 import { commonContent } from "@portents/content";
 import { Hono } from "hono";
-import { executeCommand, GameSession, type CampaignIdentityMap } from "@portents/engine";
+import { executeCommand, GameSession, projectPlayerRollResult, type CampaignIdentityMap } from "@portents/engine";
 import { parseCommandResponse } from "@portents/client";
 import {
 	normalizeProtocolError,
@@ -249,7 +249,9 @@ function campaignMutation(command: Command): boolean {
 		case "campaign.roll.resolve":
 		case "campaign.roll.decline":
 		case "campaign.roll.acknowledge":
+		case "campaign.roll.visibility":
 		case "sheet.create":
+		case "sheet.visibility":
 		case "sheet.setMain":
 		case "sheet.patchStatus":
 		case "sheet.setSection":
@@ -386,8 +388,14 @@ async function executeCampaignRead(
 		await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(transaction));
 		const slug = await campaignSlug(transaction, id);
 		const revision = await readCampaignRevision(transaction, root);
-		const session = serverSession(campaignStorage(transaction, root, true), registry);
-		const result = await executeCommand(session, request, { campaignIdentity: identityMap(id, slug) });
+		const playerSafeRead =
+			request.command.type === "campaign.playerView" || (request.command.type === "campaign.context" && request.command.audience === "player");
+		const result =
+			request.projection === "player" && !playerSafeRead
+				? { type: "redacted" as const }
+				: await executeCommand(serverSession(campaignStorage(transaction, root, true), registry), request, {
+						campaignIdentity: identityMap(id, slug),
+					});
 		return { result, revision };
 	});
 }
@@ -415,10 +423,40 @@ async function executeCampaignMutation(
 		},
 		execute: async (transaction) => {
 			const session = serverSession(campaignStorage(transaction, root), registry);
-			return (await executeCommand(session, request, { campaignIdentity: identityMap(id, slug) })) as unknown as JsonValue;
+			const executionRequest =
+				request.projection === undefined
+					? request
+					: {
+							version: request.version,
+							command: request.command,
+							...(request.expectedRevision === undefined ? {} : { expectedRevision: request.expectedRevision }),
+							...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
+						};
+			return (await executeCommand(session, executionRequest, { campaignIdentity: identityMap(id, slug) })) as unknown as JsonValue;
 		},
 	});
-	return { result: receipt.result as CommandResult, revision: receipt.revision };
+	let result = receipt.result as CommandResult;
+	if (request.projection === "player") {
+		if (result.type === "empty") {
+			// Empty mutation results contain no resource-derived data.
+		} else if (request.command.type === "campaign.roll.resolve" && result.type === "roll") {
+			const requestId = request.command.requestId;
+			result = await storage.transaction(async (transaction) => {
+				await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(transaction));
+				const currentSlug = await campaignSlug(transaction, id);
+				const campaign = await serverSession(campaignStorage(transaction, root, true), registry).loadCampaign(currentSlug);
+				const action = await campaign.readRollAction(requestId);
+				if (action?.audience !== "player" || (action.status !== "completed" && action.status !== "acknowledged") || action.result === undefined) {
+					return { type: "redacted" };
+				}
+				const safeResult = projectPlayerRollResult(result);
+				return safeResult === undefined ? { type: "redacted" } : { type: "roll", ...safeResult };
+			});
+		} else {
+			result = { type: "redacted" };
+		}
+	}
+	return { result, revision: receipt.revision };
 }
 
 async function executeAuthenticatedCommand(
@@ -428,10 +466,13 @@ async function executeAuthenticatedCommand(
 	registry?: ContentRegistry,
 ): Promise<ServerCommandOutcome> {
 	const command = request.command;
-	if (command.type === "campaign.create") return createCampaign(storage, principal, request, registry);
+	if (command.type === "campaign.create") {
+		const created = await createCampaign(storage, principal, request, registry);
+		return request.projection === "player" ? { ...created, result: { type: "redacted" } } : created;
+	}
 	if (command.type === "campaign.list") {
 		validateMetadata(request, "read");
-		return listCampaigns(storage, principal, registry);
+		return request.projection === "player" ? { result: { type: "redacted" } } : listCampaigns(storage, principal, registry);
 	}
 	if ("campaignId" in command && command.campaignId !== undefined) {
 		return campaignMutation(command)
@@ -439,6 +480,7 @@ async function executeAuthenticatedCommand(
 			: executeCampaignRead(storage, principal, request, command.campaignId, registry);
 	}
 	validateMetadata(request, "read");
+	if (request.projection === "player") return { result: { type: "redacted" } };
 	const session = serverSession(new MemoryStorage(), registry);
 	return { result: await executeCommand(session, request) };
 }
@@ -779,6 +821,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 	};
 	app.post("/api/commands", async (context) => {
 		let admitted = false;
+		let playerProjection = false;
 		try {
 			if (!tryAdmitRequest()) {
 				return context.json(
@@ -794,6 +837,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const request = parseCommandRequest(await readRequestBody(context.req.raw));
+			playerProjection = request.projection === "player" || request.command.type === "campaign.playerView";
 			enforceCommandBounds(request);
 			const outcome = await executeAuthenticatedCommand(storage, principal, request, registry);
 			return context.json({
@@ -802,6 +846,12 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 				...(outcome.revision === undefined ? {} : { revision: outcome.revision }),
 			} satisfies CommandResponse);
 		} catch (error) {
+			if (playerProjection) {
+				return context.json(
+					{ version: PROTOCOL_VERSION, error: { code: "NOT_FOUND", message: "The requested resource is unavailable" } } satisfies CommandResponse,
+					404,
+				);
+			}
 			if (error instanceof PayloadTooLargeError) {
 				return context.json(
 					{ version: PROTOCOL_VERSION, error: { code: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${MAX_REQUEST_BYTES} bytes` } },

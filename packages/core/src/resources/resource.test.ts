@@ -11,10 +11,12 @@ import {
 	parseResourceDocument,
 	queryResourceRecords,
 	resourceAudience,
+	isVisibleInProjection,
 	resourceProblems,
 	stringifyResourceDocument,
 	settingProblems,
 	type ResourceDocument,
+	type VisibilityProjection,
 } from "./resource.ts";
 
 const resource = (overrides: Partial<ResourceDocument> = {}): ResourceDocument => ({
@@ -141,9 +143,14 @@ describe("deterministic resource query", () => {
 		const records = [
 			packRecord(resource({ id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", audience: ["gm"] })),
 			packRecord(resource({ id: "portents/greywater/place/shrine", kind: "place", name: "Shrine", audience: ["all"] })),
+			packRecord(resource({ id: "portents/greywater/npc/alice-secret", kind: "npc", name: "Alice-only", audience: ["participant/alice"] })),
 		];
 		assert.deepEqual(
 			queryResourceRecords(records, { kind: "place", audience: "participant/alice", limit: 1 }).map((record) => record.resource.name),
+			["Shrine"],
+		);
+		assert.deepEqual(
+			queryResourceRecords(records, { audience: "participant/alice" }).map((record) => record.resource.name),
 			["Shrine"],
 		);
 		assert.equal(queryResourceRecords(records, { settingId: "other/setting" }).length, 0);
@@ -206,6 +213,16 @@ describe("resource contract", () => {
 	it("defaults missing visibility to GM-only", () => {
 		assert.deepEqual(resourceAudience(resource({ audience: undefined })), ["gm"]);
 		assert.deepEqual(resourceAudience(resource({ audience: ["all"] })), ["all"]);
+	});
+	it("composes visibility by intersection and fails closed for unknown or participant policies", () => {
+		assert.equal(isVisibleInProjection(undefined, "player"), false);
+		assert.equal(isVisibleInProjection(["all"], "player"), true);
+		assert.equal(isVisibleInProjection(undefined, "player", ["all"]), true);
+		assert.equal(isVisibleInProjection(["all"], "player", ["gm"]), false);
+		assert.equal(isVisibleInProjection(["participant/alice"], "player"), false);
+		assert.equal(isVisibleInProjection(["all", "unknown" as "gm"], "player"), false);
+		assert.equal(isVisibleInProjection(["all"], "unexpected" as VisibilityProjection), false);
+		assert.equal(isVisibleInProjection(undefined, "gm"), true);
 	});
 
 	it("accepts participant-specific visibility", () => {

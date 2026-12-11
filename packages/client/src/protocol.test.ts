@@ -611,4 +611,31 @@ describe("typed gameplay protocol", () => {
 			ProtocolValidationError,
 		);
 	});
+	it("keeps the requested projection separate from authorization and validates visibility inputs", async () => {
+		const playerView = {
+			version: PROTOCOL_VERSION,
+			projection: "player",
+			command: { type: "campaign.playerView", campaignId: "owner-campaign" },
+		};
+		assert.deepEqual(parseCommandRequest(playerView), playerView);
+		assert.throws(() => parseCommandRequest({ ...playerView, projection: "participant/alice" }), ProtocolValidationError);
+		assert.throws(() => parseCommandRequest({ ...playerView, participantId: "alice" }), ProtocolValidationError);
+		assert.throws(
+			() =>
+				parseCommandRequest({
+					version: PROTOCOL_VERSION,
+					command: { type: "campaign.scene", campaignId: "owner-campaign", summary: "Scene", audience: "participant/alice" },
+				}),
+			ProtocolValidationError,
+		);
+		const client = createCommandClient(async () => ({ version: PROTOCOL_VERSION, result: { type: "redacted" } }));
+		assert.deepEqual(await client.execute({ type: "campaign.playerView", campaignId: "owner-campaign" }, { projection: "player" }), {
+			type: "redacted",
+		});
+		const projectionOptions = { expectedRevision: 1, idempotencyKey: "projected-clock", projection: "player" } as const;
+		const projectedClock = await client.execute({ type: "campaign.clock", campaignId: "owner-campaign", name: "Threat" }, projectionOptions);
+		assert.equal(projectedClock.type, "redacted");
+		const rollVisibility = { type: "campaign.roll.visibility", campaignId: "owner-campaign", requestId: "roll_1", audience: "player" };
+		assert.deepEqual(parseCommandRequest({ version: PROTOCOL_VERSION, command: rollVisibility }).command, rollVisibility);
+	});
 });
