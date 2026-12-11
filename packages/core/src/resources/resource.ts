@@ -174,9 +174,6 @@ export function resourceProblems(resource: ResourceDocument): string[] {
 			problems.push(`invalid audience ${JSON.stringify(audience)}`);
 		}
 	}
-	if ((resource.audience ?? []).includes("all") && (resource.audience?.length ?? 0) > 1) {
-		problems.push('audience "all" cannot be combined with narrower audiences');
-	}
 	if (resource.supersedes && !isNamespacedId(resource.supersedes)) {
 		problems.push(`supersedes must be a namespaced resource id, got ${JSON.stringify(resource.supersedes)}`);
 	}
@@ -285,8 +282,9 @@ function normalized(value: string): string {
 /** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
-	const audiences = resourceAudience(resource);
-	if (viewer === "all" || viewer.startsWith("participant/")) return audiences.includes("all");
+	if (viewer === "all" || viewer.startsWith("participant/")) {
+		return isVisibleInProjection(resourceAudience(resource), "player");
+	}
 	return false;
 }
 export type VisibilityProjection = "gm" | "player";

@@ -579,7 +579,7 @@ describe("remote server transport", () => {
 					loseAckResponses--;
 					throw new Error("simulated lost acknowledgement response");
 				}
-				return result;
+				return result as ResultFor<C>;
 			},
 			executeWithRevision: httpClient.executeWithRevision,
 		};
@@ -866,7 +866,7 @@ describe("remote server transport", () => {
 					loseAckResponses--;
 					throw new Error("simulated lost acknowledgement response");
 				}
-				return result;
+				return result as ResultFor<C>;
 			},
 			executeWithRevision: httpClient.executeWithRevision,
 		};
@@ -1477,16 +1477,16 @@ describe("extension", async () => {
 			assert.match((entry.data as { text: string }).text, /Harness Test/);
 		});
 
-		it("/draw writes a ledger entry, like the tool does", async () => {
-			// The command bypassed the tool's append, so a card the player drew
-			// themselves never reached the audit log and the counter ran ahead.
-			const before = (await call("portents_deck", { action: "recent", deck: "npc-sparks" })).length;
+		it("/draw persists its player-facing pile state without reading hidden ledger details", async () => {
+			const before = await call("portents_deck", { action: "recent", deck: "npc-sparks" });
 			await h.commands.get("draw")!.handler("npc-sparks", ctx);
+			const after = await call("portents_deck", { action: "recent", deck: "npc-sparks" });
+			assert.notEqual(after, before);
 			h.entries.length = 0;
 			await h.commands.get("portents-status")!.handler("", ctx);
-			const status = (h.entries.find((e) => e.customType === "portents-status")!.data as { text: string }).text;
-			assert.match(status, /`c-\d+`/, `no card entry in the ledger:\n${status}`);
-			void before;
+			const status = (h.entries.find((entry) => entry.customType === "portents-status")!.data as { text: string }).text;
+			assert.match(status, /Rolls:/);
+			assert.doesNotMatch(status, /`c-\d+`/);
 		});
 
 		it("/draw completes deck ids", () => {

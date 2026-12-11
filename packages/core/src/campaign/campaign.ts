@@ -70,6 +70,61 @@ import {
 export const WORLD_SECTIONS = ["NPCs", "Places", "Threads", "Factions"] as const;
 const JOURNAL_AUDIENCE_MARKER = "<!-- portents:journal-audience:all:v1 -->";
 const JOURNAL_AUDIENCE_ESCAPE = `\\${JOURNAL_AUDIENCE_MARKER}`;
+const JOURNAL_INDEX_VERSION = 1;
+interface JournalIndexEntry {
+	readonly start: number;
+	readonly end: number;
+	readonly heading: string;
+	readonly body: string;
+	readonly audience: "gm" | "all";
+}
+
+interface JournalIndex {
+	readonly version: number;
+	readonly entries: readonly JournalIndexEntry[];
+}
+
+function parseJournalIndex(text: string | undefined): JournalIndexEntry[] {
+	if (text === undefined) return [];
+	try {
+		const index = JSON.parse(text) as JournalIndex;
+		if (
+			index.version !== JOURNAL_INDEX_VERSION ||
+			!Array.isArray(index.entries) ||
+			index.entries.some(
+				(entry) =>
+					!Number.isSafeInteger(entry.start) ||
+					!Number.isSafeInteger(entry.end) ||
+					entry.start < 0 ||
+					entry.end < entry.start ||
+					typeof entry.heading !== "string" ||
+					typeof entry.body !== "string" ||
+					(entry.audience !== "gm" && entry.audience !== "all"),
+			)
+		) {
+			return [];
+		}
+		return [...index.entries];
+	} catch {
+		return [];
+	}
+}
+function legacyJournalEntries(text: string): JournalEntry[] {
+	return text
+		.split(/^## /m)
+		.slice(1)
+		.map((section): JournalEntry => {
+			const newline = section.indexOf("\n");
+			const heading = (newline < 0 ? section : section.slice(0, newline)).trim();
+			const body = newline < 0 ? "" : section.slice(newline + 1).replace(/^\s*_[^_\r\n]+_\s*(?:\r?\n|$)\s*/, "");
+			return {
+				heading,
+				body: body.trim().replaceAll(JOURNAL_AUDIENCE_ESCAPE, JOURNAL_AUDIENCE_MARKER),
+				audience: "gm",
+			};
+		});
+}
+
 export type WorldSection = (typeof WORLD_SECTIONS)[number];
 
 export class CampaignError extends Error {
@@ -118,6 +173,7 @@ export function campaignKeys(slug: string) {
 	const dir = `${CAMPAIGN_ROOT}/${slug}`;
 	return {
 		dir,
+		journalIndex: `${dir}/journal-index.json`,
 		overview: `${dir}/campaign.md`,
 		journal: `${dir}/journal.md`,
 		world: `${dir}/world.md`,
@@ -776,9 +832,19 @@ export class Campaign {
 	async journal(heading: string, body: string, audience: "gm" | "all" = "gm"): Promise<void> {
 		if (!heading.trim()) throw new CampaignError("A journal entry needs a heading");
 		const stamp = this.#deps.clock.iso().replace("T", " ").slice(0, 16);
-		const marker = audience === "all" ? `${JOURNAL_AUDIENCE_MARKER}\n\n` : "";
-		const safeBody = body.trim().replaceAll(JOURNAL_AUDIENCE_MARKER, JOURNAL_AUDIENCE_ESCAPE);
-		await this.#deps.storage.append(this.#keys.journal, `\n## ${heading.trim()}\n\n_${stamp}_\n\n${marker}${safeBody}\n`);
+		const entry = `\n## ${heading.trim()}\n\n_${stamp}_\n\n${body.trim()}\n`;
+		const journal = (await this.#deps.storage.read(this.#keys.journal)) ?? "";
+		const entries = parseJournalIndex(await this.#deps.storage.read(this.#keys.journalIndex));
+		const start = journal.length;
+		await this.#deps.storage.append(this.#keys.journal, entry);
+		entries.push({
+			start,
+			end: start + entry.length,
+			heading: heading.trim(),
+			body: body.trim(),
+			audience,
+		});
+		await this.#deps.storage.write(this.#keys.journalIndex, JSON.stringify({ version: JOURNAL_INDEX_VERSION, entries }));
 		await this.#save();
 	}
 
@@ -793,19 +859,18 @@ export class Campaign {
 
 	async journalEntries(count = 10): Promise<JournalEntry[]> {
 		if (!Number.isSafeInteger(count) || count < 1) return [];
-		const sections = (await this.readJournal()).split(/^## /m).slice(1);
-		return sections
-			.map((section): JournalEntry => {
-				const newline = section.indexOf("\n");
-				const heading = (newline < 0 ? section : section.slice(0, newline)).trim();
-				let body = newline < 0 ? "" : section.slice(newline + 1).replace(/^\s*_[^_\r\n]+_\s*(?:\r?\n|$)\s*/, "");
-				const audience = body.trimStart().startsWith(JOURNAL_AUDIENCE_MARKER) ? "all" : "gm";
-				if (audience === "all") body = body.trimStart().slice(JOURNAL_AUDIENCE_MARKER.length);
-				body = body.replaceAll(JOURNAL_AUDIENCE_ESCAPE, JOURNAL_AUDIENCE_MARKER);
-				return { heading, body: body.trim(), audience };
-			})
-			.filter((entry) => entry.heading.length > 0)
-			.slice(-count);
+		const journal = await this.readJournal();
+		const indexed = parseJournalIndex(await this.#deps.storage.read(this.#keys.journalIndex));
+		const result: JournalEntry[] = [];
+		let cursor = 0;
+		for (const entry of indexed) {
+			if (entry.start < cursor || entry.end > journal.length) continue;
+			result.push(...legacyJournalEntries(journal.slice(cursor, entry.start)));
+			result.push({ heading: entry.heading, body: entry.body, audience: entry.audience });
+			cursor = entry.end;
+		}
+		result.push(...legacyJournalEntries(journal.slice(cursor)));
+		return result.filter((entry) => entry.heading.length > 0).slice(-count);
 	}
 
 	// ── World ──────────────────────────────────────────────────────────────

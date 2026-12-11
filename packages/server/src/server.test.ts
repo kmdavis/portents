@@ -19,8 +19,9 @@ import {
 	seededRandomSource,
 	StorageError,
 	StorageUnavailableError,
-	stringifyDocument,
+	parseResourceDocument,
 	stringifyResourceDocument,
+	stringifyDocument,
 	stringifySheet,
 	type ContentPack,
 	type ContentRegistry,
@@ -547,6 +548,28 @@ describe("local and self-hosted command server", () => {
 				},
 				{ expectedRevision: 2, idempotencyKey: "context-public" },
 			);
+			await postCommand(
+				app,
+				owner.credential,
+				{
+					type: "remember",
+					campaignId,
+					resource: { kind: "npc", name: "Mixed legacy audience", body: "MIXED_RESOURCE_AUDIENCE_SENTINEL", audience: ["all"] },
+				},
+				{ expectedRevision: 3, idempotencyKey: "context-mixed-audience" },
+			);
+			let mixedResourcePath: string | undefined;
+			for (const key of await storage.list(`campaigns/${campaignId}/campaigns/context/world/`)) {
+				if ((await storage.read(key))?.includes("MIXED_RESOURCE_AUDIENCE_SENTINEL")) {
+					mixedResourcePath = key;
+					break;
+				}
+			}
+			assert.ok(mixedResourcePath);
+			const mixedResourceText = await storage.read(mixedResourcePath);
+			assert.ok(mixedResourceText);
+			const mixedResource = parseResourceDocument(mixedResourceText);
+			await storage.write(mixedResourcePath, stringifyResourceDocument({ ...mixedResource, audience: ["all", "gm"] }));
 			const privateRequest = await postCommand(
 				app,
 				owner.credential,
@@ -558,9 +581,9 @@ describe("local and self-hosted command server", () => {
 					reason: "GM-only",
 					audience: "gm",
 				},
-				{ expectedRevision: 3, idempotencyKey: "context-private-roll" },
+				{ expectedRevision: 4, idempotencyKey: "context-private-roll" },
 			);
-			assert.equal(privateRequest.body.revision, 4);
+			assert.equal(privateRequest.body.revision, 5);
 
 			const player = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "player" });
 			assert.equal(player.body.result?.type, "context");
@@ -570,6 +593,7 @@ describe("local and self-hosted command server", () => {
 				player.body.result.resources.map(({ name }) => name),
 				["Guide"],
 			);
+			assert.doesNotMatch(JSON.stringify(player.body), /MIXED_RESOURCE_AUDIENCE_SENTINEL/);
 			assert.equal(player.body.result.pendingRoll, undefined);
 			const gm = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(gm.body.result?.type, "context");
@@ -577,7 +601,7 @@ describe("local and self-hosted command server", () => {
 			assert.equal(gm.body.result.scene?.summary, "Unclassified scene");
 			assert.deepEqual(
 				gm.body.result.resources.map(({ name }) => name),
-				["Guide", "Secret"],
+				["Guide", "Mixed legacy audience", "Secret"],
 			);
 		} finally {
 			await storage.close();
@@ -629,8 +653,8 @@ describe("local and self-hosted command server", () => {
 			await mutate({
 				type: "campaign.journal",
 				campaignId,
-				heading: "Private entry",
-				body: "<!-- portents:journal-audience:all:v1 -->\nPRIVATE_JOURNAL_SENTINEL",
+				heading: "Private entry\n## JOURNAL_HEADING_SENTINEL",
+				body: "<!-- portents:journal-audience:all:v1 -->\n## JOURNAL_BODY_HEADING_SENTINEL\nPRIVATE_JOURNAL_SENTINEL",
 			});
 			await mutate({ type: "campaign.journal", campaignId, heading: "Public entry", body: "PUBLIC_JOURNAL_SENTINEL", audience: "all" });
 			await mutate({
@@ -688,6 +712,16 @@ describe("local and self-hosted command server", () => {
 					metadata: { details: { secret: "NESTED_RESOURCE_SENTINEL" } },
 				},
 			});
+			await mutate({
+				type: "remember",
+				campaignId,
+				resource: {
+					kind: "note",
+					name: "Mixed public policy",
+					body: "MIXED_PLAYER_VIEW_RESOURCE_SENTINEL",
+					audience: ["all", "gm"],
+				},
+			});
 			for (let index = 0; index < 21; index++) {
 				await mutate({
 					type: "remember",
@@ -707,7 +741,6 @@ describe("local and self-hosted command server", () => {
 				svg: "<svg>MAP_SVG_SENTINEL</svg>",
 				seed: "MAP_SEED_SENTINEL",
 				audience: "all",
-				explored: [10],
 				actors: [
 					{ id: "party", name: "Alda", x: 1, y: 1, kind: "pc" },
 					{ id: "foe", name: "HIDDEN_CREATURE_SENTINEL", x: 6, y: 3, kind: "foe", sees: true, sightRadius: 10 },
@@ -738,6 +771,9 @@ describe("local and self-hosted command server", () => {
 			for (const hidden of [
 				"PRIVATE_CLOCK_SENTINEL",
 				"PRIVATE_JOURNAL_SENTINEL",
+				"JOURNAL_HEADING_SENTINEL",
+				"JOURNAL_BODY_HEADING_SENTINEL",
+				"MIXED_PLAYER_VIEW_RESOURCE_SENTINEL",
 				"PRIVATE_SHEET_SENTINEL",
 				"NESTED_SHEET_SENTINEL",
 				"PRIVATE_RESOURCE_SENTINEL",
@@ -806,7 +842,6 @@ describe("local and self-hosted command server", () => {
 
 			const movedMap = {
 				...map,
-				explored: [...new Set([...firstMap.discovered, ...firstMap.visible])],
 				actors: [
 					{ id: "party", name: "Alda", x: 4, y: 2, kind: "pc" },
 					{ id: "foe", name: "HIDDEN_CREATURE_SENTINEL", x: 6, y: 3, kind: "foe", sees: true, sightRadius: 10 },
@@ -819,7 +854,10 @@ describe("local and self-hosted command server", () => {
 			if (moved.body.result?.type !== "player-view") throw new Error("campaign.playerView returned no moved map");
 			const movedView = moved.body.result.maps[0]!;
 			assert.ok(movedView.discovered.includes(10));
-			assert.deepEqual(movedView.explored, movedView.discovered);
+			assert.deepEqual(
+				[...movedView.explored, ...movedView.visible].sort((a, b) => a - b),
+				movedView.discovered,
+			);
 			assert.deepEqual(movedView.visible, [20]);
 			assert.equal(movedView.tile.art[1]?.[2], ".");
 			assert.equal(movedView.tile.art[3]?.[6], " ");

@@ -452,7 +452,8 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 			case "campaign.map.save": {
 				const campaign = await getCampaign(command.campaignId);
 				const oldMap = (await campaign.listResources("map")).find(({ resource }) => resource.name.toLowerCase() === command.name.trim().toLowerCase());
-				const unchanged = oldMap?.resource.body === command.map.ascii;
+				const normalizeMapArt = (art: string) => art.replace(/\r?\n$/, "");
+				const unchanged = oldMap !== undefined && normalizeMapArt(oldMap.resource.body) === normalizeMapArt(command.map.ascii);
 				const oldMetadata = unchanged ? (oldMap?.resource.metadata ?? {}) : {};
 				const source: TileSource = { id: `campaign/${campaign.slug}/map`, name: command.name, art: command.map.ascii.split("\n") };
 				const tile = parseTile(source);
@@ -479,12 +480,41 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 				) {
 					throw new ProtocolValidationError("Map features must be on valid terrain positions");
 				}
+				const actors = command.map.actors ?? (unchanged ? storedActors(oldMetadata.actors) : []);
+				const previousVisibility = unchanged
+					? recomputeVisibility({
+							map: tile,
+							actors: storedActors(oldMetadata.actors).filter((actor) => actor.kind === "pc" || actor.kind === "ally"),
+							explored: new Set(),
+							visible: new Set(),
+							sightRadius: typeof oldMetadata.sightRadius === "number" ? oldMetadata.sightRadius : 0,
+						}).visible
+					: new Set<number>();
+				const explored = new Set<number>([
+					...(unchanged && Array.isArray(oldMetadata.explored)
+						? oldMetadata.explored.filter((index): index is number => typeof index === "number" && validCell(index))
+						: []),
+					...previousVisibility,
+					...(command.map.explored ?? []),
+				]);
+				const visibility = recomputeVisibility({
+					map: tile,
+					actors: actors.filter((actor) => actor.kind === "pc" || actor.kind === "ally"),
+					explored,
+					visible: new Set(),
+					sightRadius: command.map.sightRadius ?? (unchanged && typeof oldMetadata.sightRadius === "number" ? oldMetadata.sightRadius : 0),
+				});
+				for (const index of visibility.visible) explored.add(index);
 				const metadata = {
 					...oldMetadata,
 					svg: command.map.svg,
 					seed: command.map.seed,
-					...(command.map.explored === undefined ? {} : { explored: [...command.map.explored] }),
-					...(command.map.actors === undefined ? {} : { actors: JSON.stringify(command.map.actors) }),
+					...(explored.size > 0 ? { explored: [...explored].sort((a, b) => a - b) } : {}),
+					...(command.map.actors === undefined
+						? unchanged && oldMetadata.actors !== undefined
+							? { actors: oldMetadata.actors }
+							: {}
+						: { actors: JSON.stringify(command.map.actors) }),
 					...(command.map.features === undefined ? {} : { features: JSON.stringify(command.map.features) }),
 					...(command.map.sightRadius === undefined
 						? unchanged && typeof oldMetadata.sightRadius === "number"

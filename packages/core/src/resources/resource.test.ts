@@ -12,6 +12,7 @@ import {
 	queryResourceRecords,
 	resourceAudience,
 	isVisibleInProjection,
+	resourceVisibleTo,
 	resourceProblems,
 	stringifyResourceDocument,
 	settingProblems,
@@ -154,6 +155,22 @@ describe("deterministic resource query", () => {
 			["Shrine"],
 		);
 		assert.equal(queryResourceRecords(records, { settingId: "other/setting" }).length, 0);
+		assert.deepEqual(
+			queryResourceRecords(
+				[
+					packRecord(resource({ id: "portents/greywater/npc/mixed", kind: "npc", name: "Mixed", audience: ["all", "gm"] })),
+					packRecord(resource({ id: "portents/greywater/npc/participant", kind: "npc", name: "Participant", audience: ["gm", "participant/alice"] })),
+				],
+				{ audience: "participant/alice" },
+			),
+			[],
+		);
+		assert.deepEqual(
+			queryResourceRecords([packRecord(resource({ id: "portents/greywater/npc/mixed", kind: "npc", name: "Mixed", audience: ["all", "gm"] }))], {
+				audience: "gm",
+			}).map((record) => record.resource.name),
+			["Mixed"],
+		);
 	});
 
 	it("puts campaign developments before pack canon at an equal rank", () => {
@@ -229,8 +246,13 @@ describe("resource contract", () => {
 		assert.deepEqual(resourceProblems(resource({ audience: ["gm", "participant/alice"] })), []);
 	});
 
-	it("rejects all combined with a narrower audience", () => {
-		assert.ok(resourceProblems(resource({ audience: ["all", "gm"] })).some((problem) => problem.includes("cannot be combined")));
+	it("loads mixed legacy audiences without granting player visibility", () => {
+		const mixed = resource({ id: "portents/greywater/npc/mixed", kind: "npc", audience: ["all", "gm"] });
+		const loaded = parseResourceDocument(stringifyResourceDocument(mixed));
+		assert.deepEqual(loaded, { ...mixed, body: `${mixed.body}\n` });
+		assert.equal(isVisibleInProjection(loaded.audience, "player"), false);
+		assert.equal(isVisibleInProjection(loaded.audience, "gm"), true);
+		assert.equal(resourceVisibleTo(loaded, "all"), false);
 	});
 
 	it("rejects malformed links, visibility, and supersedes ids", () => {

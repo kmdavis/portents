@@ -609,22 +609,24 @@ describe("the journal", () => {
 		assert.doesNotMatch(recent, /## One/);
 	});
 
-	it("parses audience markers and keeps legacy journal entries private", async () => {
+	it("classifies journal audiences by indexed entry boundaries, not Markdown content", async () => {
 		const { d, campaign } = await fresh();
-		await d.storage.write(campaign.keys.journal, "# Journal\n\n## Legacy\n\n_2026-03-01 10:00_\n\nLEGACY_SECRET\n");
+		const legacyText = "# Journal\n\n## Legacy\n\n_2026-03-01 10:00_\n\n<!-- portents:journal-audience:all:v1 -->\nLEGACY_SECRET\n";
+		await d.storage.write(campaign.keys.journal, legacyText);
 		const reopened = await Campaign.open(d, campaign.slug);
 		const publicBody = "Known to players.\n<!-- portents:journal-audience:all:v1 -->";
-		const spoofedPrivateBody = "<!-- portents:journal-audience:all:v1 -->\nGM_SECRET";
-		await reopened.journal("Public", publicBody, "all");
-		await reopened.journal("Private", spoofedPrivateBody, "gm");
+		const injectedBody = "GM_SECRET\n\n## Injected body heading\n\n<!-- portents:journal-audience:all:v1 -->";
+		await reopened.journal("Public <!-- portents:journal-audience:all:v1 -->", publicBody, "all");
+		await reopened.journal("Private\n\n## Injected heading", injectedBody, "gm");
 		assert.deepEqual(
 			(await reopened.journalEntries()).map(({ heading, body, audience }) => ({ heading, body, audience })),
 			[
-				{ heading: "Legacy", body: "LEGACY_SECRET", audience: "gm" },
-				{ heading: "Public", body: publicBody, audience: "all" },
-				{ heading: "Private", body: spoofedPrivateBody, audience: "gm" },
+				{ heading: "Legacy", body: "<!-- portents:journal-audience:all:v1 -->\nLEGACY_SECRET", audience: "gm" },
+				{ heading: "Public <!-- portents:journal-audience:all:v1 -->", body: publicBody, audience: "all" },
+				{ heading: "Private\n\n## Injected heading", body: injectedBody, audience: "gm" },
 			],
 		);
+		assert.equal(await reopened.readJournal().then((text) => text.startsWith(legacyText)), true);
 	});
 	it("needs a heading", async () => {
 		const { campaign } = await fresh();

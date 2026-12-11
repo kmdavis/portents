@@ -290,6 +290,48 @@ describe("shared gameplay commands", () => {
 		assert.equal(context.campaign.settingId, campaign.settingId);
 		assert.ok(context.recentLedger.some(({ kind, result }) => kind === "map" && result === "seed seed-1"));
 	});
+	it("persists map discovery across saves without explored and resets it when map art changes", async () => {
+		const storage = new MemoryStorage();
+		const session = new GameSession({ storage, seed: "map-discovery-save" });
+		const campaign = await session.createCampaign("Discovery", "generic");
+		const ascii = "#####\n#...#\n#...#\n#...#\n#####";
+		const save = (actors: readonly { id: string; name: string; kind: "pc"; x: number; y: number }[], art = ascii) =>
+			executeCommand(
+				session,
+				request({
+					type: "campaign.map.save",
+					campaignId: campaign.slug,
+					name: "Cavern",
+					map: { ascii: art, svg: "<svg/>", seed: "map-seed", actors, sightRadius: 1 },
+				}),
+			);
+		const firstActor = { id: "hero", name: "Hero", kind: "pc" as const, x: 1, y: 1 };
+		await save([firstActor]);
+		const movedActor = { ...firstActor, x: 3 };
+		await save([movedActor]);
+		const reopened = new GameSession({ storage, seed: "map-discovery-reopened" });
+		const reopenedCampaign = await reopened.openCampaign(campaign.slug);
+		const map = (await reopenedCampaign.listResources("map"))[0]?.resource;
+		assert.ok(map);
+		assert.ok(map.metadata);
+		assert.ok(Array.isArray(map.metadata.explored));
+		assert.ok((map.metadata.explored as number[]).includes(6));
+		assert.ok((map.metadata.explored as number[]).includes(8));
+
+		await executeCommand(
+			session,
+			request({
+				type: "campaign.map.save",
+				campaignId: campaign.slug,
+				name: "Cavern",
+				map: { ascii: "###\n#.#\n###", svg: "<svg/>", seed: "new-map", actors: [{ ...firstActor, x: 1, y: 1 }], sightRadius: 0 },
+			}),
+		);
+		const reset = (await campaign.listResources("map"))[0]?.resource;
+		assert.ok(reset);
+		assert.ok(reset.metadata);
+		assert.deepEqual(reset.metadata.explored, [4]);
+	});
 	it("isolates overlapping commands scoped to different campaigns", async () => {
 		const session = new GameSession({ storage: new MemoryStorage(), seed: "overlapping-campaigns" });
 		const first = await session.createCampaign("First", "generic");
