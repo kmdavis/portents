@@ -1,4 +1,11 @@
-export { createServerApp, type ServerCommandOutcome } from "./app.ts";
+export { createServerApp } from "./app.ts";
+export {
+	createCommandApplication,
+	type CommandApplication,
+	type CommandApplicationOptions,
+	type FederatedProvidersByResource,
+	type ServerCommandOutcome,
+} from "./command-application.ts";
 export {
 	backupServer,
 	DEFAULT_DATA_DIRECTORY,

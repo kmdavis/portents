@@ -6,6 +6,7 @@ import { serve } from "@hono/node-server";
 import { assertValidKey, type ContentRegistry } from "@portents/core";
 import { LocalCredentialProvider } from "@portents/identity";
 import { createServerApp } from "./app.ts";
+import type { FederatedProvidersByResource } from "./command-application.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
 export const DEFAULT_SERVER_HOST = "127.0.0.1";
@@ -22,6 +23,7 @@ export interface ServerRuntimeOptions {
 	readonly webOrigins?: readonly string[];
 	/** Trusted server-side content registry for this process. */
 	readonly registry?: ContentRegistry;
+	readonly federatedProviders?: FederatedProvidersByResource;
 }
 
 export interface LocalInstallResult {
@@ -236,7 +238,7 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 		const host = configuredHost(options.host, installation.host);
 		const port = configuredPort(options.port, installation.port, options.port === 0);
 		const activeServer = serve({
-			fetch: browserCommandFetch(createServerApp(storage, { registry: options.registry }).fetch, webOrigins),
+			fetch: browserCommandFetch(createServerApp(storage, { registry: options.registry, federatedProviders: options.federatedProviders }).fetch, webOrigins),
 			hostname: host,
 			port,
 		});
