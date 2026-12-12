@@ -121,35 +121,22 @@ describe("campaign archive codec", () => {
 			entries: Array<Record<string, unknown>>;
 		};
 		const entry = index.entries[0]!;
-		const malformed = replaceArchiveFile(
-			archive,
-			"journal-index.json",
-			JSON.stringify({ version: 1, entries: [{ ...entry, audience: "participant" }] }),
-		);
+		const malformed = replaceArchiveFile(archive, "journal-index.json", JSON.stringify({ version: 1, entries: [{ ...entry, audience: "participant" }] }));
 		assert.throws(
 			() => parseCampaignArchive(malformed),
 			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
 		);
-		const mismatchedBody = replaceArchiveFile(
-			archive,
-			"journal-index.json",
-			JSON.stringify({ version: 1, entries: [{ ...entry, body: "Different body" }] }),
-		);
+		const mismatchedBody = replaceArchiveFile(archive, "journal-index.json", JSON.stringify({ version: 1, entries: [{ ...entry, body: "Different body" }] }));
 		assert.throws(
 			() => parseCampaignArchive(mismatchedBody),
 			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
 		);
-		const mismatchedRange = replaceArchiveFile(
-			archive,
-			"journal-index.json",
-			JSON.stringify({ version: 1, entries: [{ ...entry, start: 1 }] }),
-		);
+		const mismatchedRange = replaceArchiveFile(archive, "journal-index.json", JSON.stringify({ version: 1, entries: [{ ...entry, start: 1 }] }));
 		assert.throws(
 			() => parseCampaignArchive(mismatchedRange),
 			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
 		);
 	});
-
 
 	it("rejects tampered file and archive checksums", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
