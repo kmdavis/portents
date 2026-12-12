@@ -1,4 +1,4 @@
-export { createServerApp } from "./app.ts";
+export { createServerApp, type ServerApp } from "./app.ts";
 export {
 	createCommandApplication,
 	type CommandApplication,

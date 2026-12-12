@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { assertValidKey, type ContentRegistry } from "@portents/core";
 import { LocalCredentialProvider } from "@portents/identity";
-import { createServerApp } from "./app.ts";
+import { createServerApp, type ServerApp } from "./app.ts";
 import type { FederatedProvidersByResource } from "./command-application.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
@@ -233,12 +233,14 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 	const storage = new SqliteStorage(databasePath);
 	await protectSQLiteFiles(databasePath);
 	let server: ReturnType<typeof serve> | undefined;
+	let app: ServerApp | undefined;
 	try {
 		const installation = await assertInstalled(storage);
 		const host = configuredHost(options.host, installation.host);
 		const port = configuredPort(options.port, installation.port, options.port === 0);
+		app = createServerApp(storage, { registry: options.registry, federatedProviders: options.federatedProviders });
 		const activeServer = serve({
-			fetch: browserCommandFetch(createServerApp(storage, { registry: options.registry, federatedProviders: options.federatedProviders }).fetch, webOrigins),
+			fetch: browserCommandFetch(app.fetch, webOrigins),
 			hostname: host,
 			port,
 		});
@@ -259,25 +261,36 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 		}
 		const address = activeServer.address();
 		if (!address || typeof address === "string") throw new Error("Could not determine the listening server address");
-		let closed = false;
+		let closePromise: Promise<void> | undefined;
 		return {
 			host,
 			port: address.port,
-			async close() {
-				if (closed) return;
-				closed = true;
-				try {
-					await new Promise<void>((resolveClose, rejectClose) => {
-						activeServer.close((error) => (error ? rejectClose(error) : resolveClose()));
-					});
-				} finally {
-					await storage.close();
-				}
+			close() {
+				if (closePromise) return closePromise;
+				closePromise = (async () => {
+					try {
+						const listenerClosed = new Promise<void>((resolveClose, rejectClose) => {
+							activeServer.close((error) => (error ? rejectClose(error) : resolveClose()));
+						});
+						await Promise.all([listenerClosed, app!.close()]);
+					} finally {
+						await storage.close();
+					}
+				})();
+				return closePromise;
 			},
 		};
 	} catch (error) {
-		if (server?.listening) await new Promise<void>((resolveClose) => server!.close(() => resolveClose()));
-		await storage.close();
+		try {
+			if (server?.listening) {
+				const listenerClosed = new Promise<void>((resolveClose) => server!.close(() => resolveClose()));
+				await Promise.all([listenerClosed, app?.close()]);
+			} else {
+				await app?.close();
+			}
+		} finally {
+			await storage.close();
+		}
 		throw error;
 	}
 }
