@@ -12,7 +12,7 @@ import {
 	exportCampaignArchive,
 	MAX_ARCHIVE_BYTES,
 	parseCampaignArchive,
-	type CampaignArchiveV1,
+	type CampaignArchive,
 } from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
@@ -43,7 +43,20 @@ async function source(): Promise<MemoryStorage> {
 	for (const [key, value] of Object.entries(sourceFiles)) await storage.write(key, value);
 	return storage;
 }
-function altered(archive: CampaignArchiveV1, patch: Record<string, unknown>): unknown {
+async function indexedSource(): Promise<MemoryStorage> {
+	const storage = await source();
+	const journal = "\n## Shared\n\n_2026-03-01 10:00_\n\nPublic body\n";
+	await storage.write("campaigns/old-slug/journal.md", journal);
+	await storage.write(
+		"campaigns/old-slug/journal-index.json",
+		JSON.stringify({
+			version: 1,
+			entries: [{ start: 0, end: journal.length, heading: "Shared", body: "Public body", audience: "all" }],
+		}),
+	);
+	return storage;
+}
+function altered(archive: CampaignArchive, patch: Record<string, unknown>): unknown {
 	return { ...archive, ...patch };
 }
 function digest(value: string): string {
@@ -61,7 +74,7 @@ function canonicalForTest(value: unknown): string {
 	}
 	throw new TypeError("Not JSON");
 }
-function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: string): CampaignArchiveV1 {
+function replaceArchiveFile(archive: CampaignArchive, path: string, contents: string): CampaignArchive {
 	const files = archive.files.map((file) => (file.path === path ? { ...file, contents, sha256: digest(contents) } : file));
 	const payload = {
 		format: archive.format,
@@ -70,13 +83,14 @@ function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: 
 		packVersions: archive.packVersions,
 		files,
 	};
-	return { ...payload, sha256: digest(canonicalForTest(payload)) };
+	return { ...payload, sha256: digest(canonicalForTest(payload)) } as CampaignArchive;
 }
 
 describe("campaign archive codec", () => {
 	it("round-trips between memory and SQLite storage adapters", async () => {
 		const memory = await source();
 		const archive = await exportCampaignArchive(memory, "old-slug", packRefs);
+		assert.equal(archive.version, 1);
 		assert.ok(Buffer.byteLength(JSON.stringify(archive), "utf8") <= MAX_ARCHIVE_BYTES);
 		const sqlite = new SqliteStorage(tempDatabase());
 		try {
@@ -90,6 +104,52 @@ describe("campaign archive codec", () => {
 			await sqlite.close();
 		}
 	});
+	it("round-trips indexed journals in archive v2", async () => {
+		const archive = await exportCampaignArchive(await indexedSource(), "old-slug", packRefs);
+		assert.equal(archive.version, 2);
+		assert.ok(archive.files.some((file) => file.path === "journal-index.json"));
+		const target = new MemoryStorage();
+		await importCampaignArchive(archive, target);
+		assert.equal(await target.read("campaigns/old-slug/journal-index.json"), archive.files.find((file) => file.path === "journal-index.json")!.contents);
+		assert.deepEqual(await exportCampaignArchive(target, "old-slug", packRefs), archive);
+	});
+
+	it("rejects malformed or inconsistent v2 journal indexes", async () => {
+		const archive = await exportCampaignArchive(await indexedSource(), "old-slug", packRefs);
+		const index = JSON.parse(archive.files.find((file) => file.path === "journal-index.json")!.contents) as {
+			version: number;
+			entries: Array<Record<string, unknown>>;
+		};
+		const entry = index.entries[0]!;
+		const malformed = replaceArchiveFile(
+			archive,
+			"journal-index.json",
+			JSON.stringify({ version: 1, entries: [{ ...entry, audience: "participant" }] }),
+		);
+		assert.throws(
+			() => parseCampaignArchive(malformed),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
+		const mismatchedBody = replaceArchiveFile(
+			archive,
+			"journal-index.json",
+			JSON.stringify({ version: 1, entries: [{ ...entry, body: "Different body" }] }),
+		);
+		assert.throws(
+			() => parseCampaignArchive(mismatchedBody),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
+		const mismatchedRange = replaceArchiveFile(
+			archive,
+			"journal-index.json",
+			JSON.stringify({ version: 1, entries: [{ ...entry, start: 1 }] }),
+		);
+		assert.throws(
+			() => parseCampaignArchive(mismatchedRange),
+			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
+		);
+	});
+
 
 	it("rejects tampered file and archive checksums", async () => {
 		const archive = await exportCampaignArchive(await source(), "old-slug", packRefs);
@@ -117,7 +177,7 @@ describe("campaign archive codec", () => {
 			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
 		);
 		assert.throws(
-			() => parseCampaignArchive(altered(archive, { version: 2 })),
+			() => parseCampaignArchive(altered(archive, { version: 3 })),
 			(error) => error instanceof CampaignArchiveError && error.code === "INVALID_ARCHIVE",
 		);
 	});

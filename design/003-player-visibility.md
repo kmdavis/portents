@@ -4,7 +4,7 @@ Player disclosure is a projection of authorized campaign state, not an authoriza
 
 ## Audience composition
 
-- A resource or sheet with no audience classification is GM-only. Legacy scenes and clocks without an audience, and legacy journal entries without the explicit player marker, are also GM-only.
+- A resource or sheet with no audience classification is GM-only. Legacy scenes and clocks without an audience, and legacy journal text without a validated journal index, are also GM-only.
 - `all` is the only audience currently usable by a player projection. `participant/<id>` remains private because the identity model has no trusted campaign membership. A caller-supplied ID is never a viewer identity.
 - Visibility composes by intersection: a child must be visible under both its parent policy and its own policy. A missing child policy inherits the parent; a missing root policy defaults to GM-only. A child cannot widen a private parent. Unknown or malformed values fail closed.
 - The player result is assembled from explicit field allowlists. Resource links, arbitrary metadata, campaign counters, GM summaries, and ledger listings are omitted. A resource body or entire character sheet is atomic: it is included only when its root resource is explicitly `all`. Unknown structured fields are not projected. Resource references and links are omitted rather than followed or resolved.
@@ -22,4 +22,4 @@ The server checks current ownership inside the mutation transaction before repla
 
 ## Compatibility and export
 
-Visibility annotations use existing campaign and resource files: resource frontmatter, sheet frontmatter, campaign frontmatter, map-resource metadata, durable-roll action files, and an explicit journal-entry marker. Missing annotations remain private without rewriting legacy content. These changes do not require archive v2; archive v1 import/export and exact file round trips remain supported. Full campaign archive export stays an explicitly authorized owner operation.
+Visibility annotations use existing campaign and resource files: resource frontmatter, sheet frontmatter, campaign frontmatter, map-resource metadata, durable-roll action files, and the versioned `journal-index.json` entry metadata. Index ranges are UTF-16 offsets into `journal.md`; archives v2 validate the index structure, audiences, ranges, and matching journal text. Archives v1 remain importable without an index, preserving conservative legacy journal visibility; exports use v2 when the index file is present and v1 otherwise. Full campaign archive export stays an explicitly authorized owner operation.

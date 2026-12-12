@@ -12,14 +12,25 @@ export class CampaignArchiveError extends Error {
 }
 export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 
-export interface CampaignArchiveV1 {
+interface CampaignArchiveFields {
 	readonly format: "portents-campaign-archive";
-	readonly version: 1;
 	readonly campaignSlug: string;
 	readonly packVersions: readonly { readonly id: string; readonly version: string }[];
 	readonly files: readonly { readonly path: string; readonly contents: string; readonly sha256: string }[];
 	readonly sha256: string;
 }
+
+export interface CampaignArchiveV1 extends CampaignArchiveFields {
+	readonly version: 1;
+}
+
+export interface CampaignArchiveV2 extends CampaignArchiveFields {
+	readonly version: 2;
+}
+
+export type CampaignArchive = CampaignArchiveV1 | CampaignArchiveV2;
+
+type ArchiveVersion = CampaignArchive["version"];
 
 type FileEntry = CampaignArchiveV1["files"][number];
 type PackVersion = CampaignArchiveV1["packVersions"][number];
@@ -136,10 +147,10 @@ function canonicalSha256(value: unknown): string {
 	return hash.digest("hex");
 }
 
-function archiveJsonBaseBytes(campaignSlug: string, packVersions: readonly PackVersion[]): number {
+function archiveJsonBaseBytes(campaignSlug: string, packVersions: readonly PackVersion[], version: ArchiveVersion): number {
 	const empty = JSON.stringify({
 		format: "portents-campaign-archive",
-		version: 1,
+		version,
 		campaignSlug,
 		packVersions,
 		files: [],
@@ -184,7 +195,7 @@ function assertPackVersions(value: unknown): asserts value is readonly PackVersi
 		previous = entry.id;
 	}
 }
-function assertCampaignPath(path: unknown): asserts path is string {
+function assertCampaignPath(path: unknown, version: ArchiveVersion): asserts path is string {
 	if (typeof path !== "string") throw new TypeError("Invalid campaign file path");
 	try {
 		assertValidKey(path);
@@ -192,6 +203,7 @@ function assertCampaignPath(path: unknown): asserts path is string {
 		throw new TypeError("Invalid campaign file path");
 	}
 	if (["campaign.md", "journal.md", "world.md", "rolls.jsonl", "piles.json"].includes(path)) return;
+	if (version === 2 && path === "journal-index.json") return;
 	if (/^actions\/[A-Za-z0-9_-]{1,128}\.json$/.test(path)) return;
 	if (/^characters\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(path) || /^maps\/[a-z0-9]+(?:-[a-z0-9]+)*\.txt$/.test(path)) return;
 	if (path.startsWith("world/")) {
@@ -204,10 +216,15 @@ function assertCampaignPath(path: unknown): asserts path is string {
 	}
 	throw new TypeError(`Unsupported campaign archive path: ${path}`);
 }
-function assertEntries(value: unknown, campaignSlug: string, packVersions: readonly PackVersion[]): asserts value is readonly FileEntry[] {
+function assertEntries(
+	value: unknown,
+	campaignSlug: string,
+	packVersions: readonly PackVersion[],
+	version: ArchiveVersion,
+): asserts value is readonly FileEntry[] {
 	if (!Array.isArray(value) || value.length === 0) throw new TypeError("Archive must contain files");
 	let previous = "";
-	let totalBytes = archiveJsonBaseBytes(campaignSlug, packVersions);
+	let totalBytes = archiveJsonBaseBytes(campaignSlug, packVersions, version);
 	for (const [index, entry] of value.entries()) {
 		if (
 			!isRecord(entry) ||
@@ -218,7 +235,7 @@ function assertEntries(value: unknown, campaignSlug: string, packVersions: reado
 			!SHA.test(entry.sha256)
 		)
 			throw new TypeError("Invalid archive file entry");
-		assertCampaignPath(entry.path);
+		assertCampaignPath(entry.path, version);
 		if (entry.path <= previous) throw new TypeError("Archive files must be unique and sorted by path");
 		previous = entry.path;
 		totalBytes += fileEntryJsonBytes(entry.path, entry.contents, entry.sha256) + (index === 0 ? 0 : 1);
@@ -227,13 +244,72 @@ function assertEntries(value: unknown, campaignSlug: string, packVersions: reado
 	}
 	if (!value.some((entry) => entry.path === "campaign.md")) throw new TypeError("Archive is missing campaign.md");
 }
-function validateArchive(value: unknown): asserts value is CampaignArchiveV1 {
+
+function assertJournalIndex(files: readonly FileEntry[]): void {
+	const journal = files.find((file) => file.path === "journal.md")?.contents;
+	const indexText = files.find((file) => file.path === "journal-index.json")?.contents;
+	if (journal === undefined || indexText === undefined) throw new TypeError("Version 2 archive requires journal.md and journal-index.json");
+
+	let index: unknown;
+	try {
+		index = JSON.parse(indexText);
+	} catch {
+		throw new TypeError("Invalid journal index JSON");
+	}
+	if (!isRecord(index) || !exactKeys(index, ["version", "entries"]) || index.version !== 1 || !Array.isArray(index.entries)) {
+		throw new TypeError("Invalid journal index shape");
+	}
+
+	let previousEnd = 0;
+	let hasEntry = false;
+	for (const candidate of index.entries) {
+		if (!isRecord(candidate) || !exactKeys(candidate, ["start", "end", "heading", "body", "audience"])) {
+			throw new TypeError("Invalid journal index entry shape");
+		}
+		const { start, end, heading, body, audience } = candidate;
+		if (
+			typeof start !== "number" ||
+			!Number.isSafeInteger(start) ||
+			typeof end !== "number" ||
+			!Number.isSafeInteger(end) ||
+			typeof heading !== "string" ||
+			heading.length === 0 ||
+			heading !== heading.trim() ||
+			typeof body !== "string" ||
+			body !== body.trim() ||
+			(audience !== "gm" && audience !== "all")
+		) {
+			throw new TypeError("Invalid journal index entry");
+		}
+		if (start < 0 || end <= start || end > journal.length || (hasEntry && start !== previousEnd)) {
+			throw new TypeError("Invalid journal index ranges");
+		}
+
+		const segment = journal.slice(start, end);
+		const prefix = `\n## ${heading}\n\n_`;
+		const suffix = `_\n\n${body}\n`;
+		if (!segment.startsWith(prefix) || !segment.endsWith(suffix)) throw new TypeError("Journal index range does not match journal content");
+		const timestamp = segment.slice(prefix.length, segment.length - suffix.length);
+		if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(timestamp)) throw new TypeError("Invalid journal index timestamp");
+		previousEnd = end;
+		hasEntry = true;
+	}
+	if ((hasEntry && previousEnd !== journal.length) || (!hasEntry && journal.length !== 0)) {
+		throw new TypeError("Journal index ranges do not cover the journal tail");
+	}
+}
+
+function validateArchive(value: unknown): asserts value is CampaignArchive {
 	if (!isRecord(value)) throw new TypeError("Invalid campaign archive fields");
 	if (!exactKeys(value, ["format", "version", "campaignSlug", "packVersions", "files", "sha256"])) throw new TypeError("Invalid campaign archive fields");
-	if (value.format !== "portents-campaign-archive" || value.version !== 1) throw new TypeError("Unsupported campaign archive version");
+	if (value.format !== "portents-campaign-archive" || (value.version !== 1 && value.version !== 2)) {
+		throw new TypeError("Unsupported campaign archive version");
+	}
 	assertSlug(value.campaignSlug);
 	assertPackVersions(value.packVersions);
-	assertEntries(value.files, value.campaignSlug, value.packVersions);
+	const files = value.files;
+	assertEntries(files, value.campaignSlug, value.packVersions, value.version);
+	if (value.version === 2) assertJournalIndex(files);
 	if (
 		typeof value.sha256 !== "string" ||
 		!SHA.test(value.sha256) ||
@@ -242,12 +318,12 @@ function validateArchive(value: unknown): asserts value is CampaignArchiveV1 {
 			version: value.version,
 			campaignSlug: value.campaignSlug,
 			packVersions: value.packVersions,
-			files: value.files,
+			files,
 		}) !== value.sha256
 	)
 		throw new TypeError("Archive checksum mismatch");
 }
-function assertArchive(value: unknown): asserts value is CampaignArchiveV1 {
+function assertArchive(value: unknown): asserts value is CampaignArchive {
 	try {
 		validateArchive(value);
 	} catch (error) {
@@ -260,17 +336,18 @@ export async function exportCampaignArchive(
 	storage: Storage,
 	campaignSlug: string,
 	packVersions: readonly { id: string; version: string }[],
-): Promise<CampaignArchiveV1> {
+): Promise<CampaignArchive> {
 	assertSlug(campaignSlug);
 	const refs = [...packVersions].map(({ id, version }) => ({ id, version })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	assertPackVersions(refs);
 	const prefix = `${CAMPAIGN_ROOT}/${campaignSlug}/`;
 	const keys = await storage.list(prefix);
+	const version: ArchiveVersion = keys.includes(`${prefix}journal-index.json`) ? 2 : 1;
 	const files: FileEntry[] = [];
-	let totalBytes = archiveJsonBaseBytes(campaignSlug, refs);
+	let totalBytes = archiveJsonBaseBytes(campaignSlug, refs, version);
 	for (const key of keys) {
 		const path = key.slice(prefix.length);
-		assertCampaignPath(path);
+		assertCampaignPath(path, version);
 		const contents = await storage.read(key);
 		if (contents === undefined) throw new TypeError(`Campaign file disappeared during export: ${path}`);
 		totalBytes += fileEntryJsonBytes(path, contents, "0".repeat(64)) + (files.length === 0 ? 0 : 1);
@@ -279,20 +356,21 @@ export async function exportCampaignArchive(
 	}
 	files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (!files.some((file) => file.path === "campaign.md")) throw new CampaignArchiveError("INVALID_ARCHIVE", "Campaign is missing campaign.md");
-	const payload = { format: "portents-campaign-archive" as const, version: 1 as const, campaignSlug, packVersions: refs, files };
-	const archive: CampaignArchiveV1 = { ...payload, sha256: canonicalSha256(payload) };
-	return archive;
+	if (version === 2) assertJournalIndex(files);
+	const payload = { format: "portents-campaign-archive" as const, version, campaignSlug, packVersions: refs, files };
+	return { ...payload, sha256: canonicalSha256(payload) } as CampaignArchive;
 }
-export function parseCampaignArchive(value: unknown): CampaignArchiveV1 {
+export function parseCampaignArchive(value: unknown): CampaignArchive {
 	assertArchive(value);
 	return value;
 }
+
 /**
  * Import into an empty campaign namespace. Call with transaction-scoped storage
  * when writes must be atomic; otherwise a failed write can leave partial files,
  * and the empty-target check is not atomic against concurrent writers.
  */
-export async function importCampaignArchive(archive: CampaignArchiveV1, storage: Storage): Promise<void> {
+export async function importCampaignArchive(archive: CampaignArchive, storage: Storage): Promise<void> {
 	parseCampaignArchive(archive);
 	const prefix = `${CAMPAIGN_ROOT}/${archive.campaignSlug}/`;
 	const existing = await storage.list(prefix);

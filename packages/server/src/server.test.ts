@@ -27,7 +27,7 @@ import {
 	type ContentRegistry,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
+import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchive } from "./archive.ts";
 import { createHttpCommandClient, parseCommandResponse } from "@portents/client";
 import { PROTOCOL_VERSION, type Command, type CommandResponse } from "@portents/client/protocol";
 import { GameSession } from "@portents/engine";
@@ -111,7 +111,7 @@ function archiveCanonicalJson(value: unknown): string {
 	throw new TypeError("Not JSON");
 }
 
-function replaceCampaignDocument(archive: CampaignArchiveV1, contents: string): CampaignArchiveV1 {
+function replaceCampaignDocument(archive: CampaignArchive, contents: string): CampaignArchive {
 	const files = archive.files.map((file) => (file.path === "campaign.md" ? { ...file, contents, sha256: archiveDigest(contents) } : file));
 	const payload = {
 		format: archive.format,
@@ -120,9 +120,9 @@ function replaceCampaignDocument(archive: CampaignArchiveV1, contents: string): 
 		packVersions: archive.packVersions,
 		files,
 	};
-	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
+	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) } as CampaignArchive;
 }
-function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: string): CampaignArchiveV1 {
+function replaceArchiveFile(archive: CampaignArchive, path: string, contents: string): CampaignArchive {
 	const files = [...archive.files.filter((file) => file.path !== path), { path, contents, sha256: archiveDigest(contents) }].sort((left, right) =>
 		left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
 	);
@@ -133,7 +133,7 @@ function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: 
 		packVersions: archive.packVersions,
 		files,
 	};
-	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
+	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) } as CampaignArchive;
 }
 
 async function availablePort(): Promise<number> {
@@ -1662,6 +1662,7 @@ describe("local and self-hosted command server", () => {
 			const sourceOwner = await provider.issue("archive-source-owner");
 			const customRecipient = await provider.issue("archive-custom-recipient");
 			const recipient = await provider.issue("archive-recipient");
+			const journalRecipient = await provider.issue("archive-journal-recipient");
 			const app = createServerApp(storage);
 
 			const unauthenticatedExport = await app.request("/api/campaigns/anything/archive");
@@ -1772,6 +1773,20 @@ describe("local and self-hosted command server", () => {
 			});
 			await storage.write(`${root}/piles.json`, `${JSON.stringify({ [deck.id]: pile }, null, "\t")}\n`);
 
+			const privateJournalWrite = await postCommand(
+				app,
+				sourceOwner.credential,
+				{ type: "campaign.journal", campaignId: sourceId, heading: "PRIVATE_ARCHIVE_JOURNAL_HEADING", body: "PRIVATE_ARCHIVE_JOURNAL_SENTINEL" },
+				{ expectedRevision: 0, idempotencyKey: "archive-private-journal" },
+			);
+			assert.equal(privateJournalWrite.status, 200);
+			const publicJournalWrite = await postCommand(
+				app,
+				sourceOwner.credential,
+				{ type: "campaign.journal", campaignId: sourceId, heading: "Public archive journal", body: "PUBLIC_ARCHIVE_JOURNAL_SENTINEL", audience: "all" },
+				{ expectedRevision: 1, idempotencyKey: "archive-public-journal" },
+			);
+			assert.equal(publicJournalWrite.status, 200);
 			const forbiddenExport = await app.request(`/api/campaigns/${sourceId}/archive`, {
 				headers: { authorization: `Bearer ${recipient.credential}` },
 			});
@@ -1790,13 +1805,37 @@ describe("local and self-hosted command server", () => {
 				);
 			assert.match(archive.files.find((file) => file.path === "campaign.md")!.contents, /pendingRoll/);
 			assert.doesNotMatch(JSON.stringify(archive), /credentials|idempotency|server\/owners/i);
+			assert.equal(archive.version, 2);
+			assert.ok(archive.files.some((file) => file.path === "journal-index.json"));
+			const journalRoundTripResponse = await app.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${journalRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-v2-journal-round-trip",
+				},
+				body: JSON.stringify(archive),
+			});
+			assert.equal(journalRoundTripResponse.status, 201, JSON.stringify(await journalRoundTripResponse.clone().json()));
+			const journalRoundTripCampaign = (await journalRoundTripResponse.json()) as { campaignId: string };
+			const journalPlayerProjection = await postCommand(
+				app,
+				journalRecipient.credential,
+				{ type: "campaign.playerView", campaignId: journalRoundTripCampaign.campaignId },
+				{ projection: "player" },
+			);
+			assert.equal(journalPlayerProjection.body.result?.type, "player-view");
+			const journalPlayerProjectionText = JSON.stringify(journalPlayerProjection.body);
+			assert.ok(journalPlayerProjectionText.includes("PUBLIC_ARCHIVE_JOURNAL_SENTINEL"));
+			assert.ok(!journalPlayerProjectionText.includes("PRIVATE_ARCHIVE_JOURNAL_SENTINEL"));
+			assert.ok(!journalPlayerProjectionText.includes("PRIVATE_ARCHIVE_JOURNAL_HEADING"));
 			const legacyPackVersions = commonContent.map(contentPackVersion).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 			const legacyPayload = {
 				format: archive.format,
 				version: 1,
 				campaignSlug: archive.campaignSlug,
 				packVersions: legacyPackVersions,
-				files: archive.files,
+				files: archive.files.filter((file) => file.path !== "journal-index.json"),
 			};
 			const legacyArchive = parseCampaignArchive({
 				...legacyPayload,
@@ -1908,7 +1947,15 @@ describe("local and self-hosted command server", () => {
 				body: JSON.stringify(orderedArchive),
 			});
 			assert.equal(reorderedImport.status, 400);
-			await storage.write(`${root}/journal.md`, "# Changed after export\n");
+			const changedJournal = "\n## Changed after export\n\n_2025-01-01 00:00_\n\nChanged source body.\n";
+			await storage.write(`${root}/journal.md`, changedJournal);
+			await storage.write(
+				`${root}/journal-index.json`,
+				JSON.stringify({
+					version: 1,
+					entries: [{ start: 0, end: changedJournal.length, heading: "Changed after export", body: "Changed source body.", audience: "gm" }],
+				}),
+			);
 
 			const importRequest = async (credential: string, key: string, value: unknown) =>
 				app.request("/api/campaigns/import", {

@@ -56,7 +56,7 @@ import {
 	MAX_ARCHIVE_BYTES,
 	parseCampaignArchive,
 	contentPackVersion,
-	type CampaignArchiveV1,
+	type CampaignArchive,
 } from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
@@ -522,7 +522,7 @@ function requireArchiveIdempotencyKey(value: string | undefined): string {
 }
 
 function requireCompatibleArchivePacks(
-	archive: CampaignArchiveV1,
+	archive: CampaignArchive,
 	packVersions: readonly { readonly id: string; readonly version: string }[],
 	legacyPackVersions: readonly { readonly id: string; readonly version: string }[],
 ): void {
@@ -752,7 +752,7 @@ async function validateCampaignArchiveData(storage: Storage, slug: string, regis
 async function importArchiveForPrincipal(
 	storage: SqliteStorage,
 	principal: Principal,
-	archive: CampaignArchiveV1,
+	archive: CampaignArchive,
 	idempotencyKey: string,
 	registry?: ContentRegistry,
 ): Promise<{ readonly campaignId: string; readonly replayed: boolean }> {
@@ -912,7 +912,7 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const idempotencyKey = requireArchiveIdempotencyKey(context.req.header("idempotency-key"));
-			let archive: CampaignArchiveV1;
+			let archive: CampaignArchive;
 			try {
 				archive = parseCampaignArchive(await readRequestBody(context.req.raw, MAX_ARCHIVE_BYTES));
 			} catch (error) {
