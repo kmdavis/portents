@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createRequestAdmission, type RequestScope } from "./request-admission.ts";
 import {
 	defaultRandomSource,
 	assertValidKey,
@@ -24,7 +25,7 @@ import {
 	type Principal,
 } from "@portents/identity";
 import { commonContent } from "@portents/content";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { GameSession } from "@portents/engine";
 import { PROTOCOL_VERSION, ProtocolValidationError, type CommandResponse } from "@portents/client/protocol";
 import {
@@ -83,11 +84,14 @@ function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly {
 const MAX_REQUEST_BYTES = 1024 * 1024;
 class PayloadTooLargeError extends Error {}
 
-async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
+async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES, scope?: RequestScope): Promise<unknown> {
 	const declaredLength = request.headers.get("content-length");
 	if (declaredLength !== null && Number(declaredLength) > maxBytes) throw new PayloadTooLargeError();
 	if (!request.body) throw new ProtocolValidationError("Request body must be valid JSON");
 	const reader = request.body.getReader();
+	const abortReader = () => { void reader.cancel(scope?.signal.reason); };
+	if (scope?.signal.aborted) abortReader();
+	else scope?.signal.addEventListener("abort", abortReader, { once: true });
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	try {
@@ -102,6 +106,7 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): 
 			chunks.push(value);
 		}
 	} finally {
+		scope?.signal.removeEventListener("abort", abortReader);
 		reader.releaseLock();
 	}
 	const bytes = new Uint8Array(size);
@@ -400,44 +405,34 @@ async function importArchiveForPrincipal(
 }
 
 /** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
-export function createServerApp(storage: SqliteStorage, options: CommandApplicationOptions = {}): Hono {
-	const app = new Hono();
+export type ServerApp = Hono & { close(): Promise<void> };
+
+/** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
+export function createServerApp(storage: SqliteStorage, options: CommandApplicationOptions = {}): ServerApp {
+	const app = new Hono() as ServerApp;
 	const registry = options.registry ?? createRegistry(commonContent);
 	const commandApplication = createCommandApplication(storage, { ...options, registry });
 	const archivePackVersions = archiveVersionsForRegistry(registry);
 	const legacyArchivePackVersions = legacyArchiveVersionsForRegistry(registry);
-	let admittedRequests = 0;
-	let admittedArchiveTransfers = 0;
-	const maxAdmittedRequests = 64;
-	const maxAdmittedArchiveTransfers = 1;
-	// Credential lookup also uses the serialized storage queue, so admission must precede authentication.
-	const tryAdmitRequest = (archiveTransfer = false): boolean => {
-		if (admittedRequests >= maxAdmittedRequests || (archiveTransfer && admittedArchiveTransfers >= maxAdmittedArchiveTransfers)) return false;
-		admittedRequests++;
-		if (archiveTransfer) admittedArchiveTransfers++;
-		return true;
-	};
-	const releaseAdmission = (archiveTransfer = false): void => {
-		admittedRequests--;
-		if (archiveTransfer) admittedArchiveTransfers--;
-	};
+	const admission = createRequestAdmission();
+	app.close = () => admission.close();
+	const busy = (context: Context) => context.json(
+		{ version: PROTOCOL_VERSION, error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" } } satisfies CommandResponse,
+		503,
+	);
 	app.post("/api/commands", async (context) => {
-		let admitted = false;
+		const scope = admission.admit(context.req.raw);
+		if (!scope) return busy(context);
 		try {
-			if (!tryAdmitRequest()) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
-			}
-			admitted = true;
-			const principal = await commandApplication.authenticate(context.req.header("authorization"), "api");
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
-			const response = await commandApplication.execute(principal, await readRequestBody(context.req.raw));
+			const input = await scope.track(readRequestBody(context.req.raw, MAX_REQUEST_BYTES, scope));
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const response = await scope.track(commandApplication.execute(principal, input));
 			return context.json(response, response.error ? protocolErrorStatus(response.error.code) : 200);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError) {
@@ -449,29 +444,24 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission();
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.get("/api/campaigns/:campaignId/archive", async (context) => {
-		let admitted = false;
+		const scope = admission.admit(context.req.raw, true);
+		if (!scope) return busy(context);
 		try {
-			if (!tryAdmitRequest(true)) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
-			}
-			admitted = true;
-			const principal = await commandApplication.authenticate(context.req.header("authorization"), "api");
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const campaignId = requireOpaqueSegment(context.req.param("campaignId"), "Campaign ID");
-			const archive = await storage.transaction(async (transaction) => {
+			const archive = await scope.track(storage.transaction(async (transaction) => {
 				await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
 				const slug = await campaignSlug(transaction, campaignId);
 				return exportCampaignArchive(campaignStorage(transaction, campaignRoot(campaignId), true), slug, archivePackVersions);
-			});
+			}));
 			return context.json(archive);
 		} catch (error) {
 			if (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE") {
@@ -480,29 +470,24 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission(true);
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.post("/api/campaigns/import", async (context) => {
-		let admitted = false;
+		const scope = admission.admit(context.req.raw, true);
+		if (!scope) return busy(context);
 		try {
-			if (!tryAdmitRequest(true)) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
-			}
-			admitted = true;
-			const principal = await commandApplication.authenticate(context.req.header("authorization"), "api");
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const idempotencyKey = requireArchiveIdempotencyKey(context.req.header("idempotency-key"));
 			let archive: CampaignArchive;
 			try {
-				archive = parseCampaignArchive(await readRequestBody(context.req.raw, MAX_ARCHIVE_BYTES));
+				archive = parseCampaignArchive(await scope.track(readRequestBody(context.req.raw, MAX_ARCHIVE_BYTES, scope)));
 			} catch (error) {
 				if (error instanceof CampaignArchiveError) {
 					if (error.code === "ARCHIVE_TOO_LARGE") throw error;
@@ -511,7 +496,7 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 				throw error;
 			}
 			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
-			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry);
+			const imported = await scope.track(importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry));
 			return context.json({ campaignId: imported.campaignId, slug: archive.campaignSlug }, imported.replayed ? 200 : 201);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError || (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE")) {
@@ -520,7 +505,8 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission(true);
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.onError((error, context) => {
