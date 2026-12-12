@@ -252,6 +252,20 @@ async function executeCampaignRead(
 	});
 }
 
+function isPlayerRollLifecycleCommand(command: Command): command is Extract<Command, { type: "campaign.roll.resolve" | "campaign.roll.decline" | "campaign.roll.acknowledge" }> {
+	return command.type === "campaign.roll.resolve" || command.type === "campaign.roll.decline" || command.type === "campaign.roll.acknowledge";
+}
+
+async function requirePlayerRollActionPolicy(
+	session: GameSession,
+	slug: string,
+	command: Extract<Command, { type: "campaign.roll.resolve" | "campaign.roll.decline" | "campaign.roll.acknowledge" }>,
+): Promise<void> {
+	const campaign = await session.loadCampaign(slug);
+	const action = await campaign.readRollAction(command.requestId);
+	if (action?.audience !== "player") throw new ResourceUnavailableError();
+}
+
 async function executeCampaignMutation(
 	storage: TransactionalStorage,
 	principal: Principal,
@@ -275,6 +289,9 @@ async function executeCampaignMutation(
 		},
 		execute: async (transaction) => {
 			const session = serverSession(campaignStorage(transaction, root), registry);
+			if (request.projection === "player" && isPlayerRollLifecycleCommand(request.command)) {
+				await requirePlayerRollActionPolicy(session, slug, request.command);
+			}
 			const executionRequest =
 				request.projection === undefined
 					? request
