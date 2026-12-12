@@ -37,6 +37,7 @@ import {
 	parse,
 	parseTileSet,
 	type RandomSource,
+	parseTile,
 	renderAsciiView,
 	renderSvg,
 	rollExpression,
@@ -416,6 +417,38 @@ async function cmdCampaign(argv: readonly string[], injected?: ConfiguredCommand
 			return flags.json ? json({ ...campaign, revision }) : ok(`Created campaign ${campaign.name} (${campaign.id}).`);
 		}, injected);
 	}
+	if (action === "view") {
+		const { positional, flags } = parseArgs(rest, { boolean: ["json"] });
+		const campaignId = positional[0];
+		if (positional.length !== 1 || !campaignId) throw new UsageError("campaign view needs a campaign ID");
+		return withCommandClient(async (client) => {
+			const view = await client.execute({ type: "campaign.playerView", campaignId }, { projection: "player" });
+			if (view.type === "redacted") throw new Error("The server did not provide a player-visible campaign view.");
+			if (view.type !== "player-view") throw new Error("Campaign player view returned an unexpected result");
+			if (flags.json) return json(view);
+			const lines = [
+				`${bold(view.campaign.name)} — ${view.campaign.system}`,
+				...view.characters.map((character) => `Character: ${character.name}${character.concept ? ` — ${character.concept}` : ""}`),
+				...(view.scene ? [`Scene: ${[view.scene.summary, view.scene.location, view.scene.time, view.scene.tension].filter(Boolean).join(" · ")}`] : []),
+				...view.clocks.map((clock) => `Clock: ${clock.name} ${clock.filled}/${clock.segments}`),
+				...view.rolls.flatMap((roll) =>
+					(roll.result?.ledger ?? []).map((entry, index) => `Roll ${entry.id}: ${roll.result?.lines[index] ?? "recorded"} (${roll.reason})`),
+				),
+				...view.journal.map((entry) => `Journal — ${entry.heading}\n${entry.body}`),
+				...view.resources.map((resource) => `${resource.kind}: ${resource.name}\n${resource.body}`),
+				...view.maps.flatMap((map) => {
+					const tile = parseTile(map.tile);
+					const visible = new Set(map.visible);
+					const explored = new Set([...map.discovered, ...map.explored].filter((cell) => !visible.has(cell)));
+					return [
+						`Map: ${map.name}\n${renderAsciiView({ map: tile, visible, explored, actors: map.actors, sightRadius: undefined })}`,
+						...map.features.map((feature) => `${feature.name}: ${feature.body}`),
+					];
+				}),
+			];
+			return ok(lines.join("\n"));
+		}, injected);
+	}
 	if (action === "roll") {
 		const { positional, flags } = parseArgs(rest, {
 			value: ["dc", "reason", "idempotency-key", "expected-revision"],
@@ -479,6 +512,7 @@ ${table([
 	["deck [id]", "Draw a card. No id lists the decks."],
 	["oracle [question]", "Ask the dice about the world."],
 	["campaign list", "List campaigns on the authenticated server."],
+	["campaign view <id>", "Show the server's player-visible campaign view."],
 	["campaign create <name>", "Create a campaign on the authenticated server."],
 	["campaign roll <id> <expr>", "Roll and record a campaign action."],
 	["config save [--local]", "Save remote credentials, or recover an existing local installation."],

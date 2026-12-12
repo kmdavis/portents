@@ -174,9 +174,6 @@ export function resourceProblems(resource: ResourceDocument): string[] {
 			problems.push(`invalid audience ${JSON.stringify(audience)}`);
 		}
 	}
-	if ((resource.audience ?? []).includes("all") && (resource.audience?.length ?? 0) > 1) {
-		problems.push('audience "all" cannot be combined with narrower audiences');
-	}
 	if (resource.supersedes && !isNamespacedId(resource.supersedes)) {
 		problems.push(`supersedes must be a namespaced resource id, got ${JSON.stringify(resource.supersedes)}`);
 	}
@@ -282,10 +279,32 @@ function normalized(value: string): string {
 		.toLowerCase();
 }
 
+/** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
-	const audiences = resourceAudience(resource);
-	return audiences.includes("all") || audiences.includes(viewer);
+	if (viewer === "all" || viewer.startsWith("participant/")) {
+		return isVisibleInProjection(resourceAudience(resource), "player");
+	}
+	return false;
+}
+export type VisibilityProjection = "gm" | "player";
+
+/**
+ * Visibility is inherited downward and never widened by a child. Missing
+ * root policy is private; missing child policy inherits its parent. Player
+ * projection recognizes only an explicit `all` policy. Unknown values and
+ * participant scopes fail closed until trusted membership exists.
+ */
+export function isVisibleInProjection(
+	audience: readonly ResourceAudience[] | undefined,
+	projection: VisibilityProjection,
+	inheritedAudience?: readonly ResourceAudience[],
+): boolean {
+	if (projection === "gm") return true;
+	if (projection !== "player") return false;
+	const root = inheritedAudience ?? audience ?? ["gm"];
+	const effective = audience ?? root;
+	return root.length > 0 && root.every((value) => value === "all") && effective.length > 0 && effective.every((value) => value === "all");
 }
 
 function matchRank(resource: ResourceDocument, text: string): number | undefined {

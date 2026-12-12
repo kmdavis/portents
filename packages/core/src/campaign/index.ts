@@ -4,6 +4,7 @@ export {
 	type CampaignClock,
 	type CampaignDeps,
 	type DurableRollAction,
+	type JournalEntry,
 	CampaignError,
 	EntityNotFoundError,
 	assertCampaignResourcePath,

@@ -12,6 +12,7 @@ import {
 	type CommandResponse,
 	type CommandResult,
 	type ResultFor,
+	type RedactedResult,
 	type ProtocolErrorCode,
 	type ProtocolError,
 } from "./protocol.ts";
@@ -189,6 +190,111 @@ function isRecentLedger(value: unknown): boolean {
 				(entry.result === undefined || typeof entry.result === "string") &&
 				Object.keys(entry).every((key) => ["id", "kind", "reason", "result"].includes(key)),
 		)
+	);
+}
+function scalarRecord(value: unknown): boolean {
+	return (
+		isProtocolRecord(value) &&
+		Object.values(value).every((item) => typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)))
+	);
+}
+
+function isPlayerViewRoll(value: unknown): boolean {
+	return (
+		isProtocolRecord(value) &&
+		typeof value.requestId === "string" &&
+		/^[A-Za-z0-9_-]{1,128}$/.test(value.requestId) &&
+		typeof value.expression === "string" &&
+		typeof value.reason === "string" &&
+		(value.dc === undefined || (typeof value.dc === "number" && Number.isFinite(value.dc))) &&
+		(value.status === "pending" || value.status === "completed" || value.status === "acknowledged") &&
+		(value.result === undefined || isRollFields(value.result, expectedRepeatCount(value.expression), false)) &&
+		(value.status === "pending") === (value.result === undefined) &&
+		Object.keys(value).every((key) => ["requestId", "expression", "reason", "dc", "status", "result"].includes(key))
+	);
+}
+
+function isPlayerViewResult(value: Record<string, unknown>): boolean {
+	return (
+		value.type === "player-view" &&
+		isProtocolRecord(value.campaign) &&
+		typeof value.campaign.name === "string" &&
+		typeof value.campaign.system === "string" &&
+		Object.keys(value.campaign).every((key) => key === "name" || key === "system") &&
+		Array.isArray(value.characters) &&
+		value.characters.every(
+			(character) =>
+				isProtocolRecord(character) &&
+				typeof character.name === "string" &&
+				(character.concept === undefined || typeof character.concept === "string") &&
+				scalarRecord(character.status) &&
+				scalarRecord(character.abilities) &&
+				(character.sheet === undefined || typeof character.sheet === "string") &&
+				Object.keys(character).every((key) => ["name", "concept", "status", "abilities", "sheet"].includes(key)),
+		) &&
+		(value.scene === undefined ||
+			(isProtocolRecord(value.scene) &&
+				typeof value.scene.summary === "string" &&
+				(value.scene.location === undefined || typeof value.scene.location === "string") &&
+				(value.scene.time === undefined || typeof value.scene.time === "string") &&
+				(value.scene.tension === undefined || typeof value.scene.tension === "string") &&
+				Object.keys(value.scene).every((key) => ["summary", "location", "time", "tension"].includes(key)))) &&
+		Array.isArray(value.clocks) &&
+		value.clocks.every(
+			(clock) =>
+				isProtocolRecord(clock) &&
+				typeof clock.name === "string" &&
+				Number.isSafeInteger(clock.filled) &&
+				Number.isSafeInteger(clock.segments) &&
+				(clock.note === undefined || typeof clock.note === "string") &&
+				Object.keys(clock).every((key) => ["name", "filled", "segments", "note"].includes(key)),
+		) &&
+		Array.isArray(value.journal) &&
+		value.journal.every(
+			(entry) =>
+				isProtocolRecord(entry) &&
+				typeof entry.heading === "string" &&
+				typeof entry.body === "string" &&
+				Object.keys(entry).every((key) => key === "heading" || key === "body"),
+		) &&
+		Array.isArray(value.resources) &&
+		value.resources.every(
+			(resource) =>
+				isProtocolRecord(resource) &&
+				typeof resource.id === "string" &&
+				typeof resource.kind === "string" &&
+				typeof resource.name === "string" &&
+				typeof resource.body === "string" &&
+				Object.keys(resource).every((key) => ["id", "kind", "name", "body"].includes(key)),
+		) &&
+		Array.isArray(value.maps) &&
+		value.maps.every(
+			(map) =>
+				isProtocolRecord(map) &&
+				typeof map.id === "string" &&
+				typeof map.name === "string" &&
+				isProtocolTileSource(map.tile) &&
+				isIndexArray(map.discovered) &&
+				isIndexArray(map.explored) &&
+				isIndexArray(map.visible) &&
+				Array.isArray(map.actors) &&
+				map.actors.every(isProtocolActor) &&
+				Array.isArray(map.features) &&
+				map.features.every(
+					(feature) =>
+						isProtocolRecord(feature) &&
+						typeof feature.id === "string" &&
+						typeof feature.name === "string" &&
+						Number.isInteger(feature.x) &&
+						Number.isInteger(feature.y) &&
+						typeof feature.body === "string" &&
+						Object.keys(feature).every((key) => ["id", "name", "x", "y", "body"].includes(key)),
+				) &&
+				Object.keys(map).every((key) => ["id", "name", "tile", "discovered", "explored", "visible", "actors", "features"].includes(key)),
+		) &&
+		Array.isArray(value.rolls) &&
+		value.rolls.every(isPlayerViewRoll) &&
+		Object.keys(value).every((key) => ["type", "campaign", "characters", "scene", "clocks", "journal", "resources", "maps", "rolls"].includes(key))
 	);
 }
 
@@ -385,6 +491,10 @@ function isResult(value: unknown): value is CommandResult {
 				(value.audience !== "player" ||
 					(value.scene === undefined && value.recentJournal === undefined && value.clocks.length === 0 && value.recentLedger.length === 0))
 			);
+		case "player-view":
+			return isPlayerViewResult(value);
+		case "redacted":
+			return Object.keys(value).length === 1;
 		case "empty":
 			return Object.keys(value).length === 1;
 		default:
@@ -427,6 +537,7 @@ export function parseCommandResponse(value: unknown): CommandResponse {
 function expectedResultTypes(command: Command): readonly CommandResult["type"][] {
 	switch (command.type) {
 		case "campaign.roll.request":
+		case "campaign.roll.visibility":
 		case "campaign.roll.acknowledge":
 		case "campaign.roll.decline":
 			return ["empty"];
@@ -434,6 +545,8 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 			return ["roll"];
 		case "campaign.context":
 			return ["context"];
+		case "campaign.playerView":
+			return ["player-view"];
 		case "campaign.open":
 		case "campaign.load":
 		case "campaign.brief":
@@ -458,6 +571,7 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 		case "campaign.setting":
 		case "campaign.system":
 		case "sheet.setMain":
+		case "sheet.visibility":
 		case "sheet.setSection":
 		case "sheet.appendSection":
 			return ["empty"];
@@ -507,11 +621,27 @@ function rollResultMatchesCommand(command: Command, result: Extract<CommandResul
 export interface CommandClientOptions {
 	readonly expectedRevision?: number;
 	readonly idempotencyKey?: string;
+	readonly projection?: "player";
+}
+
+export interface CommandClient {
+	execute<C extends Command>(command: C, options?: Omit<CommandClientOptions, "projection"> & { readonly projection?: never }): Promise<ResultFor<C>>;
+	execute<C extends Command>(command: C, options: CommandClientOptions & { readonly projection: "player" }): Promise<ResultFor<C> | RedactedResult>;
+	execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C> | RedactedResult>;
+	executeWithRevision<C extends Command>(
+		command: C,
+		options?: Omit<CommandClientOptions, "projection"> & { readonly projection?: never },
+	): Promise<{ result: ResultFor<C>; revision?: number }>;
+	executeWithRevision<C extends Command>(
+		command: C,
+		options: CommandClientOptions & { readonly projection: "player" },
+	): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
+	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
 }
 
 /** A typed client over a transport that accepts a JSON request body. */
-export function createCommandClient(transport: (body: string) => Promise<unknown>) {
-	async function send<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C>; revision?: number }> {
+export function createCommandClient(transport: (body: string) => Promise<unknown>): CommandClient {
+	async function send<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }> {
 		const response = parseCommandResponse(
 			await transport(
 				serializeCommandRequest({
@@ -526,20 +656,20 @@ export function createCommandClient(transport: (body: string) => Promise<unknown
 		if (command.type === "campaign.context" && response.result.type === "context" && response.result.audience !== command.audience) {
 			throw new ProtocolValidationError("Response context audience does not match the command");
 		}
-		if (!expectedResultTypes(command).includes(response.result.type)) {
+		if (response.result.type === "redacted") {
+			if (options?.projection !== "player") throw new ProtocolValidationError("Redacted results require the player projection");
+		} else if (!expectedResultTypes(command).includes(response.result.type)) {
 			throw new ProtocolValidationError("Response result does not match the command type");
 		}
 		if (response.result.type === "roll" && !rollResultMatchesCommand(command, response.result)) {
 			throw new ProtocolValidationError("Roll response does not match the command");
 		}
-		return { result: response.result as ResultFor<C>, ...(response.revision === undefined ? {} : { revision: response.revision }) };
+		return { result: response.result as ResultFor<C> | RedactedResult, ...(response.revision === undefined ? {} : { revision: response.revision }) };
 	}
+	const execute = async (command: Command, options?: CommandClientOptions) => (await send(command, options)).result;
+	const executeWithRevision = async (command: Command, options?: CommandClientOptions) => send(command, options);
 	return {
-		async execute<C extends Command>(command: C, options?: CommandClientOptions): Promise<ResultFor<C>> {
-			return (await send(command, options)).result;
-		},
-		executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C>; revision?: number }> {
-			return send(command, options);
-		},
+		execute: execute as CommandClient["execute"],
+		executeWithRevision: executeWithRevision as CommandClient["executeWithRevision"],
 	};
 }

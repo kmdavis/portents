@@ -68,6 +68,63 @@ import {
 } from "./editions.ts";
 
 export const WORLD_SECTIONS = ["NPCs", "Places", "Threads", "Factions"] as const;
+const JOURNAL_AUDIENCE_MARKER = "<!-- portents:journal-audience:all:v1 -->";
+const JOURNAL_AUDIENCE_ESCAPE = `\\${JOURNAL_AUDIENCE_MARKER}`;
+const JOURNAL_INDEX_VERSION = 1;
+interface JournalIndexEntry {
+	readonly start: number;
+	readonly end: number;
+	readonly heading: string;
+	readonly body: string;
+	readonly audience: "gm" | "all";
+}
+
+interface JournalIndex {
+	readonly version: number;
+	readonly entries: readonly JournalIndexEntry[];
+}
+
+function parseJournalIndex(text: string | undefined): JournalIndexEntry[] {
+	if (text === undefined) return [];
+	try {
+		const index = JSON.parse(text) as JournalIndex;
+		if (
+			index.version !== JOURNAL_INDEX_VERSION ||
+			!Array.isArray(index.entries) ||
+			index.entries.some(
+				(entry) =>
+					!Number.isSafeInteger(entry.start) ||
+					!Number.isSafeInteger(entry.end) ||
+					entry.start < 0 ||
+					entry.end < entry.start ||
+					typeof entry.heading !== "string" ||
+					typeof entry.body !== "string" ||
+					(entry.audience !== "gm" && entry.audience !== "all"),
+			)
+		) {
+			return [];
+		}
+		return [...index.entries];
+	} catch {
+		return [];
+	}
+}
+function legacyJournalEntries(text: string): JournalEntry[] {
+	return text
+		.split(/^## /m)
+		.slice(1)
+		.map((section): JournalEntry => {
+			const newline = section.indexOf("\n");
+			const heading = (newline < 0 ? section : section.slice(0, newline)).trim();
+			const body = newline < 0 ? "" : section.slice(newline + 1).replace(/^\s*_[^_\r\n]+_\s*(?:\r?\n|$)\s*/, "");
+			return {
+				heading,
+				body: body.trim().replaceAll(JOURNAL_AUDIENCE_ESCAPE, JOURNAL_AUDIENCE_MARKER),
+				audience: "gm",
+			};
+		});
+}
+
 export type WorldSection = (typeof WORLD_SECTIONS)[number];
 
 export class CampaignError extends Error {
@@ -116,6 +173,7 @@ export function campaignKeys(slug: string) {
 	const dir = `${CAMPAIGN_ROOT}/${slug}`;
 	return {
 		dir,
+		journalIndex: `${dir}/journal-index.json`,
 		overview: `${dir}/campaign.md`,
 		journal: `${dir}/journal.md`,
 		world: `${dir}/world.md`,
@@ -158,6 +216,8 @@ export interface Scene {
 	readonly time?: string;
 	/** Freeform: "calm", "tense", "combat round 3". */
 	readonly tension?: string;
+	/** Missing legacy policy is GM-only. */
+	readonly audience?: "gm" | "all";
 }
 
 export interface CampaignClock {
@@ -165,8 +225,14 @@ export interface CampaignClock {
 	readonly filled: number;
 	readonly segments: number;
 	readonly note?: string;
+	/** Missing legacy policy is GM-only. */
+	readonly audience?: "gm" | "all";
 }
-
+export interface JournalEntry {
+	readonly heading: string;
+	readonly body: string;
+	readonly audience: "gm" | "all";
+}
 export interface PendingRoll {
 	readonly id?: string;
 	readonly expression: string;
@@ -268,7 +334,7 @@ function progressBar(filled: number, segments: number): string {
  * Clocks are stored as `name: "3/6 note"` so a whole clock is one readable line
  * in frontmatter, and a person can advance one by hand without counting commas.
  */
-function parseClockValue(name: string, value: Scalar): CampaignClock {
+function parseClockValue(name: string, value: Scalar, audience: unknown): CampaignClock {
 	const text = String(value);
 	const match = text.match(/^\s*(\d+)\s*\/\s*(\d+)\s*(.*)$/);
 	if (!match) {
@@ -280,6 +346,7 @@ function parseClockValue(name: string, value: Scalar): CampaignClock {
 		filled: Number.parseInt(match[1], 10),
 		segments: Number.parseInt(match[2], 10),
 		...(note ? { note } : {}),
+		...(audience === "all" ? { audience: "all" } : {}),
 	};
 }
 
@@ -475,11 +542,13 @@ export class Campaign {
 			...(stored.location ? { location: String(stored.location) } : {}),
 			...(stored.time ? { time: String(stored.time) } : {}),
 			...(stored.tension ? { tension: String(stored.tension) } : {}),
+			...(stored.audience === "all" ? { audience: "all" } : {}),
 		};
 	}
 
 	get clocks(): CampaignClock[] {
-		return Object.entries(asMap(this.#data.clocks)).map(([name, value]) => parseClockValue(name, value));
+		const audiences = asMap(this.#data.clockAudience);
+		return Object.entries(asMap(this.#data.clocks)).map(([name, value]) => parseClockValue(name, value, audiences[name]));
 	}
 
 	get pendingRoll(): PendingRoll | undefined {
@@ -550,6 +619,7 @@ export class Campaign {
 
 	async setScene(scene: Scene): Promise<void> {
 		if (!scene.summary.trim()) throw new CampaignError("A scene needs a summary");
+		const existing = this.scene;
 		this.#data = {
 			...this.#data,
 			scene: {
@@ -557,29 +627,33 @@ export class Campaign {
 				...(scene.location ? { location: scene.location } : {}),
 				...(scene.time ? { time: scene.time } : {}),
 				...(scene.tension ? { tension: scene.tension } : {}),
+				audience: scene.audience ?? existing?.audience ?? "gm",
 			},
 		};
 		await this.#save();
 	}
 
 	/** Create or update a clock. `filled` may exceed nothing: it is clamped to the range. */
-	async setClock(name: string, filled: number, segments?: number, note?: string): Promise<CampaignClock> {
+	async setClock(name: string, filled: number, segments?: number, note?: string, audience?: "gm" | "all"): Promise<CampaignClock> {
 		const trimmed = name.trim();
 		if (!trimmed) throw new CampaignError("A clock needs a name");
 		const existing = this.clocks.find((clock) => clock.name.toLowerCase() === trimmed.toLowerCase());
 		const total = segments ?? existing?.segments;
 		if (total === undefined) throw new CampaignError(`New clock ${JSON.stringify(trimmed)} needs a segment count`);
 		if (!Number.isInteger(total) || total < 1) throw new CampaignError(`Clock segments must be a positive integer, got ${total}`);
+		const visibility = audience ?? existing?.audience ?? "gm";
 
 		const clock: CampaignClock = {
 			name: existing?.name ?? trimmed,
 			filled: Math.max(0, Math.min(Math.trunc(filled), total)),
 			segments: total,
 			...((note ?? existing?.note) ? { note: note ?? existing?.note } : {}),
+			...(visibility === "all" ? { audience: "all" } : {}),
 		};
 		this.#data = {
 			...this.#data,
 			clocks: { ...asMap(this.#data.clocks), [clock.name]: formatClockValue(clock) },
+			clockAudience: { ...asMap(this.#data.clockAudience), [clock.name]: visibility },
 		};
 		await this.#save();
 		return clock;
@@ -597,7 +671,9 @@ export class Campaign {
 		const key = Object.keys(stored).find((candidate) => candidate.toLowerCase() === name.trim().toLowerCase());
 		if (key === undefined) return false;
 		const { [key]: _removed, ...rest } = stored;
-		this.#data = { ...this.#data, clocks: rest };
+		const audiences = asMap(this.#data.clockAudience);
+		const { [key]: _removedAudience, ...remainingAudiences } = audiences;
+		this.#data = { ...this.#data, clocks: rest, clockAudience: remainingAudiences };
 		this.#body = setSectionBody(this.#body, "Clocks", Object.keys(rest).length === 0 ? "<!-- portents:generated clocks -->\n\n_None._" : "");
 		await this.#save();
 		return true;
@@ -677,6 +753,20 @@ export class Campaign {
 		}
 		return action as DurableRollAction;
 	}
+	async listRollActions(): Promise<DurableRollAction[]> {
+		const prefix = `${this.#keys.dir}/actions/`;
+		const ids = (await this.#deps.storage.list(prefix))
+			.filter((key) => key.startsWith(prefix) && key.endsWith(".json"))
+			.map((key) => key.slice(prefix.length, -".json".length))
+			.filter((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))
+			.sort();
+		const actions: DurableRollAction[] = [];
+		for (const id of ids) {
+			const action = await this.readRollAction(id);
+			if (action) actions.push(action);
+		}
+		return actions;
+	}
 
 	async writeRollAction(action: DurableRollAction): Promise<void> {
 		if (!/^[A-Za-z0-9_-]{1,128}$/.test(action.id)) throw new CampaignError("Roll request ID is invalid");
@@ -739,10 +829,22 @@ export class Campaign {
 	 * Append-only, because a journal that can be rewritten is a journal nobody can
 	 * trust, and the ledger ids cited in it must keep pointing at what they meant.
 	 */
-	async journal(heading: string, body: string): Promise<void> {
+	async journal(heading: string, body: string, audience: "gm" | "all" = "gm"): Promise<void> {
 		if (!heading.trim()) throw new CampaignError("A journal entry needs a heading");
 		const stamp = this.#deps.clock.iso().replace("T", " ").slice(0, 16);
-		await this.#deps.storage.append(this.#keys.journal, `\n## ${heading.trim()}\n\n_${stamp}_\n\n${body.trim()}\n`);
+		const entry = `\n## ${heading.trim()}\n\n_${stamp}_\n\n${body.trim()}\n`;
+		const journal = (await this.#deps.storage.read(this.#keys.journal)) ?? "";
+		const entries = parseJournalIndex(await this.#deps.storage.read(this.#keys.journalIndex));
+		const start = journal.length;
+		await this.#deps.storage.append(this.#keys.journal, entry);
+		entries.push({
+			start,
+			end: start + entry.length,
+			heading: heading.trim(),
+			body: body.trim(),
+			audience,
+		});
+		await this.#deps.storage.write(this.#keys.journalIndex, JSON.stringify({ version: JOURNAL_INDEX_VERSION, entries }));
 		await this.#save();
 	}
 
@@ -753,6 +855,22 @@ export class Campaign {
 	/** The last `count` scenes, newest last. */
 	async recentJournal(count = 3): Promise<string> {
 		return lastSections(await this.readJournal(), count);
+	}
+
+	async journalEntries(count = 10): Promise<JournalEntry[]> {
+		if (!Number.isSafeInteger(count) || count < 1) return [];
+		const journal = await this.readJournal();
+		const indexed = parseJournalIndex(await this.#deps.storage.read(this.#keys.journalIndex));
+		const result: JournalEntry[] = [];
+		let cursor = 0;
+		for (const entry of indexed) {
+			if (entry.start < cursor || entry.end > journal.length) continue;
+			result.push(...legacyJournalEntries(journal.slice(cursor, entry.start)));
+			result.push({ heading: entry.heading, body: entry.body, audience: entry.audience });
+			cursor = entry.end;
+		}
+		result.push(...legacyJournalEntries(journal.slice(cursor)));
+		return result.filter((entry) => entry.heading.length > 0).slice(-count);
 	}
 
 	// ── World ──────────────────────────────────────────────────────────────
@@ -875,20 +993,27 @@ export class Campaign {
 		};
 	}
 
-	async queryResources(query: ResourceQuery = {}): Promise<ResourceRecord[]> {
-		const local = await this.listResources(query.kind);
+	async allResources(kind?: string): Promise<ResourceRecord[]> {
+		const local = await this.listResources(kind);
 		const packaged =
 			this.settingId && this.#deps.registry
-				? this.#deps.registry.resourcesForSetting(this.settingId).map(
-						(resource): ResourceRecord => ({
-							origin: "pack",
-							packId: this.#deps.registry!.ownerOf("resource", resource.id)!,
-							immutable: true,
-							resource,
-						}),
-					)
+				? this.#deps.registry
+						.resourcesForSetting(this.settingId)
+						.filter((resource) => kind === undefined || resource.kind === kind)
+						.map(
+							(resource): ResourceRecord => ({
+								origin: "pack",
+								packId: this.#deps.registry!.ownerOf("resource", resource.id)!,
+								immutable: true,
+								resource,
+							}),
+						)
 				: [];
-		return queryResourceRecords([...local, ...packaged], query);
+		return [...local, ...packaged];
+	}
+
+	async queryResources(query: ResourceQuery = {}): Promise<ResourceRecord[]> {
+		return queryResourceRecords(await this.allResources(query.kind), query);
 	}
 
 	settingImageMaps(): SettingImageMapRecord[] {

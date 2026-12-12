@@ -19,6 +19,8 @@ export {
 	type ResourceRecord,
 	resourceProblems,
 	type PackResourceRecord,
+	isVisibleInProjection,
+	type VisibilityProjection,
 	resourceVisibleTo,
 	type SettingManifest,
 	settingProblems,

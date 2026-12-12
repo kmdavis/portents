@@ -333,6 +333,20 @@ describe("the scene", () => {
 		const { campaign } = await fresh();
 		await assert.rejects(() => campaign.setScene({ summary: "  " }), /needs a summary/);
 	});
+	it("persists explicit player audience without changing legacy defaults", async () => {
+		const { d, campaign } = await fresh();
+		await campaign.setScene({ summary: "The ferry is moving.", audience: "all" });
+		await campaign.setClock("Ferry", 1, 4, undefined, "all");
+		const reopened = await Campaign.open(d, "the-bell-of-wrenfield");
+		assert.equal(reopened.scene?.audience, "all");
+		assert.equal(reopened.clocks[0]?.audience, "all");
+
+		const legacyText = "---\nname: Legacy\nslug: legacy\nsystem: generic\nscene:\n  summary: Old scene\nclocks:\n  Tide: 2/6\n---\n\n# Legacy\n";
+		await d.storage.write(campaignKeys("legacy").overview, legacyText);
+		const legacy = await Campaign.open(d, "legacy");
+		assert.equal(legacy.scene?.audience, undefined);
+		assert.equal(legacy.clocks[0]?.audience, undefined);
+	});
 });
 
 describe("clocks", () => {
@@ -595,6 +609,25 @@ describe("the journal", () => {
 		assert.doesNotMatch(recent, /## One/);
 	});
 
+	it("classifies journal audiences by indexed entry boundaries, not Markdown content", async () => {
+		const { d, campaign } = await fresh();
+		const legacyText = "# Journal\n\n## Legacy\n\n_2026-03-01 10:00_\n\n<!-- portents:journal-audience:all:v1 -->\nLEGACY_SECRET\n";
+		await d.storage.write(campaign.keys.journal, legacyText);
+		const reopened = await Campaign.open(d, campaign.slug);
+		const publicBody = "Known to players.\n<!-- portents:journal-audience:all:v1 -->";
+		const injectedBody = "GM_SECRET\n\n## Injected body heading\n\n<!-- portents:journal-audience:all:v1 -->";
+		await reopened.journal("Public <!-- portents:journal-audience:all:v1 -->", publicBody, "all");
+		await reopened.journal("Private\n\n## Injected heading", injectedBody, "gm");
+		assert.deepEqual(
+			(await reopened.journalEntries()).map(({ heading, body, audience }) => ({ heading, body, audience })),
+			[
+				{ heading: "Legacy", body: "<!-- portents:journal-audience:all:v1 -->\nLEGACY_SECRET", audience: "gm" },
+				{ heading: "Public <!-- portents:journal-audience:all:v1 -->", body: publicBody, audience: "all" },
+				{ heading: "Private\n\n## Injected heading", body: injectedBody, audience: "gm" },
+			],
+		);
+		assert.equal(await reopened.readJournal().then((text) => text.startsWith(legacyText)), true);
+	});
 	it("needs a heading", async () => {
 		const { campaign } = await fresh();
 		await assert.rejects(() => campaign.journal(" ", "x"), /needs a heading/);
