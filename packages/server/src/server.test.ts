@@ -19,15 +19,16 @@ import {
 	seededRandomSource,
 	StorageError,
 	StorageUnavailableError,
-	stringifyDocument,
+	parseResourceDocument,
 	stringifyResourceDocument,
+	stringifyDocument,
 	stringifySheet,
 	type ContentPack,
 	type ContentRegistry,
 } from "@portents/core";
 import { commonContent } from "@portents/content";
-import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchiveV1 } from "./archive.ts";
-import { createHttpCommandClient } from "@portents/client";
+import { contentPackVersion, MAX_ARCHIVE_BYTES, parseCampaignArchive, type CampaignArchive } from "./archive.ts";
+import { createHttpCommandClient, parseCommandResponse } from "@portents/client";
 import { PROTOCOL_VERSION, type Command, type CommandResponse } from "@portents/client/protocol";
 import { GameSession } from "@portents/engine";
 import { createServerApp } from "./app.ts";
@@ -110,7 +111,7 @@ function archiveCanonicalJson(value: unknown): string {
 	throw new TypeError("Not JSON");
 }
 
-function replaceCampaignDocument(archive: CampaignArchiveV1, contents: string): CampaignArchiveV1 {
+function replaceCampaignDocument(archive: CampaignArchive, contents: string): CampaignArchive {
 	const files = archive.files.map((file) => (file.path === "campaign.md" ? { ...file, contents, sha256: archiveDigest(contents) } : file));
 	const payload = {
 		format: archive.format,
@@ -119,9 +120,9 @@ function replaceCampaignDocument(archive: CampaignArchiveV1, contents: string): 
 		packVersions: archive.packVersions,
 		files,
 	};
-	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
+	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) } as CampaignArchive;
 }
-function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: string): CampaignArchiveV1 {
+function replaceArchiveFile(archive: CampaignArchive, path: string, contents: string): CampaignArchive {
 	const files = [...archive.files.filter((file) => file.path !== path), { path, contents, sha256: archiveDigest(contents) }].sort((left, right) =>
 		left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
 	);
@@ -132,7 +133,7 @@ function replaceArchiveFile(archive: CampaignArchiveV1, path: string, contents: 
 		packVersions: archive.packVersions,
 		files,
 	};
-	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) };
+	return { ...payload, sha256: archiveDigest(archiveCanonicalJson(payload)) } as CampaignArchive;
 }
 
 async function availablePort(): Promise<number> {
@@ -547,6 +548,28 @@ describe("local and self-hosted command server", () => {
 				},
 				{ expectedRevision: 2, idempotencyKey: "context-public" },
 			);
+			await postCommand(
+				app,
+				owner.credential,
+				{
+					type: "remember",
+					campaignId,
+					resource: { kind: "npc", name: "Mixed legacy audience", body: "MIXED_RESOURCE_AUDIENCE_SENTINEL", audience: ["all"] },
+				},
+				{ expectedRevision: 3, idempotencyKey: "context-mixed-audience" },
+			);
+			let mixedResourcePath: string | undefined;
+			for (const key of await storage.list(`campaigns/${campaignId}/campaigns/context/world/`)) {
+				if ((await storage.read(key))?.includes("MIXED_RESOURCE_AUDIENCE_SENTINEL")) {
+					mixedResourcePath = key;
+					break;
+				}
+			}
+			assert.ok(mixedResourcePath);
+			const mixedResourceText = await storage.read(mixedResourcePath);
+			assert.ok(mixedResourceText);
+			const mixedResource = parseResourceDocument(mixedResourceText);
+			await storage.write(mixedResourcePath, stringifyResourceDocument({ ...mixedResource, audience: ["all", "gm"] }));
 			const privateRequest = await postCommand(
 				app,
 				owner.credential,
@@ -558,9 +581,9 @@ describe("local and self-hosted command server", () => {
 					reason: "GM-only",
 					audience: "gm",
 				},
-				{ expectedRevision: 3, idempotencyKey: "context-private-roll" },
+				{ expectedRevision: 4, idempotencyKey: "context-private-roll" },
 			);
-			assert.equal(privateRequest.body.revision, 4);
+			assert.equal(privateRequest.body.revision, 5);
 
 			const player = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "player" });
 			assert.equal(player.body.result?.type, "context");
@@ -570,6 +593,7 @@ describe("local and self-hosted command server", () => {
 				player.body.result.resources.map(({ name }) => name),
 				["Guide"],
 			);
+			assert.doesNotMatch(JSON.stringify(player.body), /MIXED_RESOURCE_AUDIENCE_SENTINEL/);
 			assert.equal(player.body.result.pendingRoll, undefined);
 			const gm = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "gm" });
 			assert.equal(gm.body.result?.type, "context");
@@ -577,7 +601,7 @@ describe("local and self-hosted command server", () => {
 			assert.equal(gm.body.result.scene?.summary, "Unclassified scene");
 			assert.deepEqual(
 				gm.body.result.resources.map(({ name }) => name),
-				["Guide", "Secret"],
+				["Guide", "Mixed legacy audience", "Secret"],
 			);
 		} finally {
 			await storage.close();
@@ -585,6 +609,487 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("serializes a strict player projection and rechecks current policy on roll replays", async () => {
+		const directory = temporaryDirectory();
+		const storage = new SqliteStorage(join(directory, DATABASE_FILENAME));
+		try {
+			const credentials = new LocalCredentialProvider(storage);
+			const owner = await credentials.issue("player-view-owner");
+			const outsider = await credentials.issue("player-view-outsider");
+			const app = createServerApp(storage);
+			const created = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.create", name: "Strict Projection", system: "5e" },
+				{ idempotencyKey: "strict-projection-create" },
+			);
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const slug = "strict-projection";
+			const root = `campaigns/${campaignId}/campaigns/${slug}`;
+			let revision = 0;
+			let mutation = 0;
+			const mutate = async (command: unknown) => {
+				const response = await postCommand(app, owner.credential, command, {
+					expectedRevision: revision,
+					idempotencyKey: `strict-projection-${++mutation}`,
+				});
+				if (response.body.error) throw new Error(response.body.error.message);
+				if (response.body.revision === undefined) throw new Error("campaign mutation returned no revision");
+				revision = response.body.revision;
+				return response.body.result;
+			};
+			const playerView = async () => postCommand(app, owner.credential, { type: "campaign.playerView", campaignId }, { projection: "player" });
+
+			await mutate({ type: "campaign.scene", campaignId, summary: "PRIVATE_SCENE_SENTINEL" });
+			const privateSceneView = await playerView();
+			assert.equal(privateSceneView.body.result?.type, "player-view");
+			if (privateSceneView.body.result?.type !== "player-view") throw new Error("campaign.playerView returned no player view");
+			assert.equal(privateSceneView.body.result.scene, undefined);
+			assert.doesNotMatch(JSON.stringify(privateSceneView.body), /PRIVATE_SCENE_SENTINEL/);
+			await mutate({ type: "campaign.scene", campaignId, summary: "PUBLIC_SCENE_SENTINEL", location: "Harbor", audience: "all" });
+			await mutate({ type: "campaign.clock", campaignId, name: "Private clock", filled: 1, segments: 4, body: "PRIVATE_CLOCK_SENTINEL" });
+			await mutate({ type: "campaign.clock", campaignId, name: "Public clock", filled: 2, segments: 5, body: "Public clock note", audience: "all" });
+			await mutate({
+				type: "campaign.journal",
+				campaignId,
+				heading: "Private entry\n## JOURNAL_HEADING_SENTINEL",
+				body: "<!-- portents:journal-audience:all:v1 -->\n## JOURNAL_BODY_HEADING_SENTINEL\nPRIVATE_JOURNAL_SENTINEL",
+			});
+			await mutate({ type: "campaign.journal", campaignId, heading: "Public entry", body: "PUBLIC_JOURNAL_SENTINEL", audience: "all" });
+			await mutate({
+				type: "sheet.create",
+				campaignId,
+				character: "Secret",
+				concept: "PRIVATE_SHEET_SENTINEL",
+			});
+			await mutate({
+				type: "sheet.create",
+				campaignId,
+				character: "Alda",
+				concept: "Player character",
+				status: { hitPoints: "8" },
+				audience: "all",
+			});
+
+			let aldakey: string | undefined;
+			for (const key of await storage.list(`${root}/characters/`)) {
+				if ((await storage.read(key))?.includes("name: Alda")) {
+					aldakey = key;
+					break;
+				}
+			}
+			assert.ok(aldakey);
+			const publicSheet = parseDocument((await storage.read(aldakey))!);
+			await storage.write(
+				aldakey,
+				stringifyDocument({
+					data: { ...publicSheet.data, nestedSecret: { sentinel: "NESTED_SHEET_SENTINEL" } },
+					body: publicSheet.body,
+				}),
+			);
+
+			await mutate({
+				type: "remember",
+				campaignId,
+				resource: {
+					id: `campaign/${slug}/npc/private-sentinel`,
+					kind: "npc",
+					name: "Private NPC",
+					body: "PRIVATE_RESOURCE_SENTINEL",
+				},
+			});
+			await mutate({
+				type: "remember",
+				campaignId,
+				resource: {
+					id: `campaign/${slug}/note/public-note`,
+					kind: "note",
+					name: "Public note",
+					body: "PUBLIC_RESOURCE_SENTINEL",
+					audience: ["all"],
+					links: [`campaign/${slug}/npc/private-sentinel`],
+					metadata: { details: { secret: "NESTED_RESOURCE_SENTINEL" } },
+				},
+			});
+			await mutate({
+				type: "remember",
+				campaignId,
+				resource: {
+					kind: "note",
+					name: "Mixed public policy",
+					body: "MIXED_PLAYER_VIEW_RESOURCE_SENTINEL",
+					audience: ["all", "gm"],
+				},
+			});
+			for (let index = 0; index < 21; index++) {
+				await mutate({
+					type: "remember",
+					campaignId,
+					resource: {
+						kind: "note",
+						name: `Public extra ${index}`,
+						body: `PUBLIC_EXTRA_RESOURCE_${index}`,
+						audience: ["all"],
+					},
+				});
+			}
+
+			const ascii = ["########", "#......#", "#......#", "#......#", "########"].join("\n");
+			const map = {
+				ascii,
+				svg: "<svg>MAP_SVG_SENTINEL</svg>",
+				seed: "MAP_SEED_SENTINEL",
+				audience: "all",
+				actors: [
+					{ id: "party", name: "Alda", x: 1, y: 1, kind: "pc" },
+					{ id: "foe", name: "HIDDEN_CREATURE_SENTINEL", x: 6, y: 3, kind: "foe", sees: true, sightRadius: 10 },
+				],
+				sightRadius: 1,
+				features: [
+					{ id: "known-cache", name: "Known cache", x: 2, y: 1, body: "PUBLIC_MAP_FEATURE_SENTINEL" },
+					{ id: "old-cache", name: "Old cache", x: 2, y: 1, body: "REMEMBERED_MAP_FEATURE_SENTINEL", audience: "all" },
+					{ id: "gm-cache", name: "GM cache", x: 2, y: 1, body: "GM_MAP_FEATURE_SENTINEL", audience: "gm" },
+					{ id: "current-cache", name: "Current cache", x: 4, y: 2, body: "CURRENT_MAP_FEATURE_SENTINEL", audience: "all" },
+					{ id: "far-cache", name: "Far cache", x: 6, y: 3, body: "OUT_OF_SIGHT_MAP_FEATURE_SENTINEL", audience: "all" },
+				],
+			} as const;
+			await mutate({ type: "campaign.map.save", campaignId, name: "Vault", map });
+			await mutate({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "player_roll",
+				expression: "1d20",
+				reason: "PUBLIC_ROLL_REASON",
+				audience: "player",
+			});
+			const player = await playerView();
+			assert.equal(player.body.result?.type, "player-view");
+			if (player.body.result?.type !== "player-view") throw new Error("campaign.playerView returned no player view");
+			assert.deepEqual(parseCommandResponse(player.body), player.body);
+			const serialized = JSON.stringify(player.body);
+			for (const hidden of [
+				"PRIVATE_CLOCK_SENTINEL",
+				"PRIVATE_JOURNAL_SENTINEL",
+				"JOURNAL_HEADING_SENTINEL",
+				"JOURNAL_BODY_HEADING_SENTINEL",
+				"MIXED_PLAYER_VIEW_RESOURCE_SENTINEL",
+				"PRIVATE_SHEET_SENTINEL",
+				"NESTED_SHEET_SENTINEL",
+				"PRIVATE_RESOURCE_SENTINEL",
+				"NESTED_RESOURCE_SENTINEL",
+				"campaign/strict-projection/npc/private-sentinel",
+				"GM_MAP_FEATURE_SENTINEL",
+				"OUT_OF_SIGHT_MAP_FEATURE_SENTINEL",
+				"HIDDEN_CREATURE_SENTINEL",
+				"MAP_SVG_SENTINEL",
+				"MAP_SEED_SENTINEL",
+			]) {
+				assert.ok(!serialized.includes(hidden), `player response leaked ${hidden}`);
+			}
+			for (const visible of [
+				"PUBLIC_SCENE_SENTINEL",
+				"PUBLIC_JOURNAL_SENTINEL",
+				"PUBLIC_RESOURCE_SENTINEL",
+				"PUBLIC_MAP_FEATURE_SENTINEL",
+				"PUBLIC_ROLL_REASON",
+			]) {
+				assert.ok(serialized.includes(visible), `player response omitted ${visible}`);
+			}
+			assert.deepEqual(
+				player.body.result.characters.map(({ name }) => name),
+				["Alda"],
+			);
+			assert.ok(player.body.result.resources.length >= 22);
+			assert.ok(player.body.result.resources.some(({ body }) => body.includes("PUBLIC_EXTRA_RESOURCE_20")));
+			assert.deepEqual(
+				player.body.result.clocks.map(({ name }) => name),
+				["Public clock"],
+			);
+			assert.deepEqual(
+				player.body.result.journal.map(({ heading }) => heading),
+				["Public entry"],
+			);
+			assert.deepEqual(
+				player.body.result.rolls.map(({ requestId, status }) => ({ requestId, status })),
+				[{ requestId: "player_roll", status: "pending" }],
+			);
+			assert.equal(player.body.result.maps.length, 1);
+			const firstMap = player.body.result.maps[0]!;
+			assert.ok(firstMap.visible.includes(10));
+			assert.deepEqual(
+				firstMap.features.map(({ id }) => id),
+				["known-cache", "old-cache"],
+			);
+			assert.deepEqual(
+				firstMap.actors.map(({ id }) => id),
+				["party"],
+			);
+			assert.equal(firstMap.tile.art[3]?.[6], " ");
+
+			const gmContextRequest = await postCommand(app, owner.credential, { type: "campaign.context", campaignId, audience: "gm" }, { projection: "player" });
+			assert.deepEqual(gmContextRequest.body.result, { type: "redacted" });
+			assert.doesNotMatch(JSON.stringify(gmContextRequest.body), /PRIVATE_/);
+			const playerContext = await postCommand(app, owner.credential, {
+				type: "campaign.context",
+				campaignId,
+				audience: "player",
+			});
+			assert.equal(playerContext.body.result?.type, "context");
+			if (playerContext.body.result?.type !== "context") throw new Error("player context returned no context");
+			assert.ok(playerContext.body.result.resources.every(({ kind }) => kind !== "map"));
+			assert.doesNotMatch(JSON.stringify(playerContext.body), /MAP_SVG_SENTINEL|MAP_SEED_SENTINEL|Vault/);
+
+			const movedMap = {
+				...map,
+				actors: [
+					{ id: "party", name: "Alda", x: 4, y: 2, kind: "pc" },
+					{ id: "foe", name: "HIDDEN_CREATURE_SENTINEL", x: 6, y: 3, kind: "foe", sees: true, sightRadius: 10 },
+				],
+				sightRadius: 0,
+			};
+			await mutate({ type: "campaign.map.save", campaignId, name: "Vault", map: movedMap });
+			const moved = await playerView();
+			assert.equal(moved.body.result?.type, "player-view");
+			if (moved.body.result?.type !== "player-view") throw new Error("campaign.playerView returned no moved map");
+			const movedView = moved.body.result.maps[0]!;
+			assert.ok(movedView.discovered.includes(10));
+			assert.deepEqual(
+				[...movedView.explored, ...movedView.visible].sort((a, b) => a - b),
+				movedView.discovered,
+			);
+			assert.deepEqual(movedView.visible, [20]);
+			assert.equal(movedView.tile.art[1]?.[2], ".");
+			assert.equal(movedView.tile.art[3]?.[6], " ");
+			assert.deepEqual(
+				movedView.actors.map(({ id, x, y }) => ({ id, x, y })),
+				[{ id: "party", x: 4, y: 2 }],
+			);
+			assert.deepEqual(
+				movedView.features.map(({ id }) => id),
+				["current-cache"],
+			);
+			assert.ok(!JSON.stringify(moved.body).includes("REMEMBERED_MAP_FEATURE_SENTINEL"));
+			await mutate({
+				type: "campaign.map.save",
+				campaignId,
+				name: "Vault",
+				map: { ascii: ascii.replace("#......#", "#.....##"), svg: "<svg/>", seed: "reset", audience: "all" },
+			});
+			const resetMap = await playerView();
+			if (resetMap.body.result?.type !== "player-view") throw new Error("changed map art returned no player view");
+			const resetView = resetMap.body.result.maps[0]!;
+			assert.deepEqual(resetView.discovered, []);
+			assert.deepEqual(resetView.explored, []);
+			assert.deepEqual(resetView.visible, []);
+			assert.deepEqual(resetView.actors, []);
+			assert.deepEqual(resetView.features, []);
+			assert.ok(resetView.tile.art.every((row) => row.trim().length === 0));
+
+			const invalidMap = await postCommand(
+				app,
+				owner.credential,
+				{
+					type: "campaign.map.save",
+					campaignId,
+					name: "Vault",
+					map: { ascii, svg: "ERROR_MAP_SENTINEL", seed: "error", actors: [{ id: "bad", name: "ERROR_ACTOR_SENTINEL", x: 99, y: 99, kind: "foe" }] },
+				},
+				{ projection: "player", expectedRevision: revision, idempotencyKey: "strict-projection-invalid-map" },
+			);
+			assert.equal(invalidMap.status, 404);
+			assert.equal(invalidMap.body.error?.message, "The requested resource is unavailable");
+			assert.doesNotMatch(JSON.stringify(invalidMap.body), /ERROR_(?:MAP|ACTOR)_SENTINEL/);
+
+			const resolveAt = revision;
+			const resolutionKey = "strict-player-roll-resolution";
+			const resolved = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: resolveAt, idempotencyKey: resolutionKey },
+			);
+			assert.equal(resolved.body.result?.type, "roll");
+			if (resolved.body.revision === undefined) throw new Error("roll resolution returned no revision");
+			revision = resolved.body.revision;
+			const actionPath = `${root}/actions/player_roll.json`;
+			const actionText = await storage.read(actionPath);
+			if (actionText === undefined) throw new Error("resolved roll action was not persisted");
+			const storedAction = JSON.parse(actionText) as {
+				result: { ledger: Array<Record<string, unknown>>; [key: string]: unknown };
+				[key: string]: unknown;
+			};
+			await storage.write(
+				actionPath,
+				`${JSON.stringify({
+					...storedAction,
+					result: {
+						...storedAction.result,
+						privateData: "HIDDEN_ROLL_RESULT_SENTINEL",
+						ledger: storedAction.result.ledger.map((entry) => ({ ...entry, privateData: "HIDDEN_LEDGER_SENTINEL" })),
+					},
+				})}\n`,
+			);
+			const resolvedAgain = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: revision, idempotencyKey: "strict-player-roll-resolution-allowlisted" },
+			);
+			assert.equal(resolvedAgain.body.result?.type, "roll");
+			assert.doesNotMatch(JSON.stringify(resolvedAgain.body), /HIDDEN_(?:ROLL_RESULT|LEDGER)_SENTINEL/);
+			if (resolvedAgain.body.revision === undefined) throw new Error("repeat roll resolution returned no revision");
+			revision = resolvedAgain.body.revision;
+			const completed = await playerView();
+			if (completed.body.result?.type !== "player-view") throw new Error("completed roll is missing from the player view");
+			assert.equal(completed.body.result.rolls.find(({ requestId }) => requestId === "player_roll")?.status, "completed");
+			assert.doesNotMatch(JSON.stringify(completed.body), /HIDDEN_(?:ROLL_RESULT|LEDGER)_SENTINEL/);
+			const playerContextWithRoll = await postCommand(app, owner.credential, {
+				type: "campaign.context",
+				campaignId,
+				audience: "player",
+			});
+			assert.doesNotMatch(JSON.stringify(playerContextWithRoll.body), /HIDDEN_(?:ROLL_RESULT|LEDGER)_SENTINEL/);
+			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "player_roll", audience: "gm" });
+			const hiddenReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: resolveAt, idempotencyKey: resolutionKey },
+			);
+			assert.deepEqual(hiddenReplay.body.result, { type: "redacted" });
+			const outsiderReplay = await postCommand(
+				app,
+				outsider.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: resolveAt, idempotencyKey: resolutionKey },
+			);
+			assert.equal(outsiderReplay.status, 404);
+			assert.doesNotMatch(JSON.stringify(outsiderReplay.body), /PUBLIC_ROLL_REASON|PRIVATE_|GM_/);
+			await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" });
+
+			const gmRequest = await mutate({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "gm_roll_2",
+				expression: "1d20",
+				reason: "GM_ROLL_REPLAY_SENTINEL",
+				audience: "gm",
+			});
+			assert.equal(gmRequest?.type, "empty");
+			const gmResolveAt = revision;
+			const gmResolutionKey = "strict-gm-roll-resolution";
+			const gmResolution = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll_2" },
+				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: gmResolutionKey },
+			);
+			assert.deepEqual(gmResolution.body.result, { type: "redacted" });
+			if (gmResolution.body.revision === undefined) throw new Error("GM roll resolution returned no revision");
+			revision = gmResolution.body.revision;
+			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "gm_roll_2", audience: "player" });
+			const allowedReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll_2" },
+				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: gmResolutionKey },
+			);
+			assert.equal(allowedReplay.body.result?.type, "roll");
+			assert.equal(allowedReplay.body.revision, gmResolution.body.revision);
+
+			assert.equal(await credentials.revoke("player-view-owner", owner.id), true);
+			const revokedReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll_2" },
+				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: gmResolutionKey },
+			);
+			assert.equal(revokedReplay.status, 401);
+			assert.doesNotMatch(JSON.stringify(revokedReplay.body), /GM_ROLL_REPLAY_SENTINEL/);
+		} finally {
+			await storage.close();
+		}
+	});
+	it("round-trips annotated maps unchanged in archive v1 and restricts full export to owners", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), DATABASE_FILENAME));
+		try {
+			const provider = new LocalCredentialProvider(storage);
+			const owner = await provider.issue("visibility-archive-owner");
+			const recipient = await provider.issue("visibility-archive-recipient");
+			const app = createServerApp(storage);
+			const created = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.create", name: "Visibility Archive", system: "5e" },
+				{ idempotencyKey: "visibility-archive-create" },
+			);
+			if (created.body.result?.type !== "campaigns") throw new Error("campaign.create returned no campaign");
+			const campaignId = created.body.result.campaigns[0]!.id;
+			const saved = await postCommand(
+				app,
+				owner.credential,
+				{
+					type: "campaign.map.save",
+					campaignId,
+					name: "Archive Map",
+					map: {
+						ascii: "###\n#.#\n###",
+						svg: "<svg>ARCHIVE_MAP_SVG_SENTINEL</svg>",
+						seed: "ARCHIVE_MAP_SEED_SENTINEL",
+						audience: "all",
+						explored: [4],
+						actors: [{ id: "party", name: "Alda", x: 1, y: 1, kind: "pc" }],
+						sightRadius: 2,
+						features: [
+							{ id: "public", name: "Public", x: 1, y: 1, body: "ARCHIVE_PUBLIC_FEATURE_SENTINEL", audience: "all" },
+							{ id: "secret", name: "Secret", x: 1, y: 1, body: "ARCHIVE_GM_FEATURE_SENTINEL", audience: "gm" },
+						],
+					},
+				},
+				{ expectedRevision: 0, idempotencyKey: "visibility-archive-map" },
+			);
+			assert.equal(saved.body.revision, 1);
+			const denied = await app.request(`/api/campaigns/${campaignId}/archive`, {
+				headers: { authorization: `Bearer ${recipient.credential}` },
+			});
+			assert.equal(denied.status, 404);
+
+			const exported = await app.request(`/api/campaigns/${campaignId}/archive`, {
+				headers: { authorization: `Bearer ${owner.credential}` },
+			});
+			assert.equal(exported.status, 200);
+			const archive = parseCampaignArchive(await exported.json());
+			assert.equal(archive.version, 1);
+			const mapFile = archive.files.find((file) => file.contents.includes("ARCHIVE_GM_FEATURE_SENTINEL"));
+			assert.ok(mapFile, "archive did not retain the map visibility metadata");
+			assert.match(mapFile.contents, /ARCHIVE_MAP_SEED_SENTINEL/);
+			assert.match(mapFile.contents, /ARCHIVE_MAP_SVG_SENTINEL/);
+			assert.match(mapFile.contents, /explored/);
+			assert.match(mapFile.contents, /actors/);
+
+			const imported = await app.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${recipient.credential}`,
+					"content-type": "application/json",
+					"idempotency-key": "visibility-archive-import",
+				},
+				body: JSON.stringify(archive),
+			});
+			assert.equal(imported.status, 201);
+			const importedCampaign = (await imported.json()) as { campaignId: string };
+			const reExported = await app.request(`/api/campaigns/${importedCampaign.campaignId}/archive`, {
+				headers: { authorization: `Bearer ${recipient.credential}` },
+			});
+			assert.equal(reExported.status, 200);
+			const roundTrip = parseCampaignArchive(await reExported.json());
+			assert.equal(roundTrip.version, 1);
+			assert.equal(roundTrip.files.find((file) => file.path === mapFile.path)?.contents, mapFile.contents);
+		} finally {
+			await storage.close();
+		}
+	});
 	it("seeds one account and preserves campaign data across real HTTP server restarts", async () => {
 		const directory = temporaryDirectory();
 		const port = await availablePort();
@@ -1157,6 +1662,7 @@ describe("local and self-hosted command server", () => {
 			const sourceOwner = await provider.issue("archive-source-owner");
 			const customRecipient = await provider.issue("archive-custom-recipient");
 			const recipient = await provider.issue("archive-recipient");
+			const journalRecipient = await provider.issue("archive-journal-recipient");
 			const app = createServerApp(storage);
 
 			const unauthenticatedExport = await app.request("/api/campaigns/anything/archive");
@@ -1267,6 +1773,20 @@ describe("local and self-hosted command server", () => {
 			});
 			await storage.write(`${root}/piles.json`, `${JSON.stringify({ [deck.id]: pile }, null, "\t")}\n`);
 
+			const privateJournalWrite = await postCommand(
+				app,
+				sourceOwner.credential,
+				{ type: "campaign.journal", campaignId: sourceId, heading: "PRIVATE_ARCHIVE_JOURNAL_HEADING", body: "PRIVATE_ARCHIVE_JOURNAL_SENTINEL" },
+				{ expectedRevision: 0, idempotencyKey: "archive-private-journal" },
+			);
+			assert.equal(privateJournalWrite.status, 200);
+			const publicJournalWrite = await postCommand(
+				app,
+				sourceOwner.credential,
+				{ type: "campaign.journal", campaignId: sourceId, heading: "Public archive journal", body: "PUBLIC_ARCHIVE_JOURNAL_SENTINEL", audience: "all" },
+				{ expectedRevision: 1, idempotencyKey: "archive-public-journal" },
+			);
+			assert.equal(publicJournalWrite.status, 200);
 			const forbiddenExport = await app.request(`/api/campaigns/${sourceId}/archive`, {
 				headers: { authorization: `Bearer ${recipient.credential}` },
 			});
@@ -1285,13 +1805,37 @@ describe("local and self-hosted command server", () => {
 				);
 			assert.match(archive.files.find((file) => file.path === "campaign.md")!.contents, /pendingRoll/);
 			assert.doesNotMatch(JSON.stringify(archive), /credentials|idempotency|server\/owners/i);
+			assert.equal(archive.version, 2);
+			assert.ok(archive.files.some((file) => file.path === "journal-index.json"));
+			const journalRoundTripResponse = await app.request("/api/campaigns/import", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${journalRecipient.credential}`,
+					"content-type": "application/json",
+					"Idempotency-Key": "archive-v2-journal-round-trip",
+				},
+				body: JSON.stringify(archive),
+			});
+			assert.equal(journalRoundTripResponse.status, 201, JSON.stringify(await journalRoundTripResponse.clone().json()));
+			const journalRoundTripCampaign = (await journalRoundTripResponse.json()) as { campaignId: string };
+			const journalPlayerProjection = await postCommand(
+				app,
+				journalRecipient.credential,
+				{ type: "campaign.playerView", campaignId: journalRoundTripCampaign.campaignId },
+				{ projection: "player" },
+			);
+			assert.equal(journalPlayerProjection.body.result?.type, "player-view");
+			const journalPlayerProjectionText = JSON.stringify(journalPlayerProjection.body);
+			assert.ok(journalPlayerProjectionText.includes("PUBLIC_ARCHIVE_JOURNAL_SENTINEL"));
+			assert.ok(!journalPlayerProjectionText.includes("PRIVATE_ARCHIVE_JOURNAL_SENTINEL"));
+			assert.ok(!journalPlayerProjectionText.includes("PRIVATE_ARCHIVE_JOURNAL_HEADING"));
 			const legacyPackVersions = commonContent.map(contentPackVersion).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 			const legacyPayload = {
 				format: archive.format,
 				version: 1,
 				campaignSlug: archive.campaignSlug,
 				packVersions: legacyPackVersions,
-				files: archive.files,
+				files: archive.files.filter((file) => file.path !== "journal-index.json"),
 			};
 			const legacyArchive = parseCampaignArchive({
 				...legacyPayload,
@@ -1403,7 +1947,15 @@ describe("local and self-hosted command server", () => {
 				body: JSON.stringify(orderedArchive),
 			});
 			assert.equal(reorderedImport.status, 400);
-			await storage.write(`${root}/journal.md`, "# Changed after export\n");
+			const changedJournal = "\n## Changed after export\n\n_2025-01-01 00:00_\n\nChanged source body.\n";
+			await storage.write(`${root}/journal.md`, changedJournal);
+			await storage.write(
+				`${root}/journal-index.json`,
+				JSON.stringify({
+					version: 1,
+					entries: [{ start: 0, end: changedJournal.length, heading: "Changed after export", body: "Changed source body.", audience: "gm" }],
+				}),
+			);
 
 			const importRequest = async (credential: string, key: string, value: unknown) =>
 				app.request("/api/campaigns/import", {

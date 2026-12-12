@@ -25,6 +25,34 @@ describe("shared gameplay commands", () => {
 		assert.deepEqual(result.ledger, []);
 		assert.equal(campaign.ledger.recent(10).length, 0);
 	});
+	it("applies player projection in the shared executor and checks current roll audience", async () => {
+		const session = new GameSession({ storage: new MemoryStorage(), seed: "shared-player-projection" });
+		const campaign = await session.createCampaign("Projection", "generic");
+		const projected = (command: Record<string, unknown>) => ({ ...request(command), projection: "player" });
+
+		assert.deepEqual(await executeCommand(session, projected({ type: "campaign.context", campaignId: campaign.slug, audience: "gm" })), { type: "redacted" });
+		assert.equal((await executeCommand(session, projected({ type: "campaign.context", campaignId: campaign.slug, audience: "player" }))).type, "context");
+
+		for (const [requestId, audience] of [
+			["public_roll", "player"],
+			["private_roll", "gm"],
+		] as const) {
+			await executeCommand(
+				session,
+				request({
+					type: "campaign.roll.request",
+					campaignId: campaign.slug,
+					requestId,
+					expression: "1d6",
+					reason: requestId,
+					audience,
+				}),
+			);
+			const result = await executeCommand(session, projected({ type: "campaign.roll.resolve", campaignId: campaign.slug, requestId }));
+			assert.equal(result.type, audience === "player" ? "roll" : "redacted");
+			await executeCommand(session, request({ type: "campaign.roll.acknowledge", campaignId: campaign.slug, requestId }));
+		}
+	});
 
 	it("records an explicitly campaign-scoped command and returns its canonical ledger reference", async () => {
 		const session = new GameSession({ storage: new MemoryStorage(), seed: "recorded-command" });
@@ -261,6 +289,48 @@ describe("shared gameplay commands", () => {
 		if (context.type !== "context") return;
 		assert.equal(context.campaign.settingId, campaign.settingId);
 		assert.ok(context.recentLedger.some(({ kind, result }) => kind === "map" && result === "seed seed-1"));
+	});
+	it("persists map discovery across saves without explored and resets it when map art changes", async () => {
+		const storage = new MemoryStorage();
+		const session = new GameSession({ storage, seed: "map-discovery-save" });
+		const campaign = await session.createCampaign("Discovery", "generic");
+		const ascii = "#####\n#...#\n#...#\n#...#\n#####";
+		const save = (actors: readonly { id: string; name: string; kind: "pc"; x: number; y: number }[], art = ascii) =>
+			executeCommand(
+				session,
+				request({
+					type: "campaign.map.save",
+					campaignId: campaign.slug,
+					name: "Cavern",
+					map: { ascii: art, svg: "<svg/>", seed: "map-seed", actors, sightRadius: 1 },
+				}),
+			);
+		const firstActor = { id: "hero", name: "Hero", kind: "pc" as const, x: 1, y: 1 };
+		await save([firstActor]);
+		const movedActor = { ...firstActor, x: 3 };
+		await save([movedActor]);
+		const reopened = new GameSession({ storage, seed: "map-discovery-reopened" });
+		const reopenedCampaign = await reopened.openCampaign(campaign.slug);
+		const map = (await reopenedCampaign.listResources("map"))[0]?.resource;
+		assert.ok(map);
+		assert.ok(map.metadata);
+		assert.ok(Array.isArray(map.metadata.explored));
+		assert.ok((map.metadata.explored as number[]).includes(6));
+		assert.ok((map.metadata.explored as number[]).includes(8));
+
+		await executeCommand(
+			session,
+			request({
+				type: "campaign.map.save",
+				campaignId: campaign.slug,
+				name: "Cavern",
+				map: { ascii: "###\n#.#\n###", svg: "<svg/>", seed: "new-map", actors: [{ ...firstActor, x: 1, y: 1 }], sightRadius: 0 },
+			}),
+		);
+		const reset = (await campaign.listResources("map"))[0]?.resource;
+		assert.ok(reset);
+		assert.ok(reset.metadata);
+		assert.deepEqual(reset.metadata.explored, [4]);
 	});
 	it("isolates overlapping commands scoped to different campaigns", async () => {
 		const session = new GameSession({ storage: new MemoryStorage(), seed: "overlapping-campaigns" });

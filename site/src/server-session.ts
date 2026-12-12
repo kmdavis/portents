@@ -6,6 +6,8 @@ import {
 	type Command,
 	type CommandResult,
 	type CommandRequest,
+	type PlayerViewResult,
+	type RedactedResult,
 	PROTOCOL_VERSION,
 	parseCommandRequest,
 } from "@portents/client/protocol";
@@ -43,6 +45,10 @@ interface PendingCommand {
 }
 
 interface RevisionedCommandClient {
+	executeWithRevision(
+		command: { readonly type: "campaign.playerView"; readonly campaignId: string },
+		options: { readonly projection: "player" },
+	): Promise<{ readonly result: PlayerViewResult | RedactedResult; readonly revision?: number }>;
 	executeWithRevision(
 		command: Command,
 		options?: { readonly expectedRevision?: number; readonly idempotencyKey?: string },
@@ -92,7 +98,6 @@ function requestFor(pending: PendingCommand): CommandRequest {
 	};
 }
 
-/** Remote-only browser session. Campaign state stays on the authenticated server. */
 export class ServerSession implements CampaignCommandSession {
 	readonly registry = createRegistry(commonContent);
 	campaign: RemoteCampaign | undefined;
@@ -185,7 +190,7 @@ export class ServerSession implements CampaignCommandSession {
 			if (error instanceof ProtocolCommandError && error.code !== "INTERNAL_ERROR") {
 				this.clearPending(pending);
 				const campaignId = this.campaign?.id ?? ("campaignId" in pending.command ? pending.command.campaignId : undefined);
-				if (error.code === "STALE_REVISION" && campaignId) await this.refreshContextInner(campaignId, "gm");
+				if (error.code === "STALE_REVISION" && campaignId) await this.refreshContextInner(campaignId);
 			}
 			throw error;
 		}
@@ -240,32 +245,42 @@ export class ServerSession implements CampaignCommandSession {
 		return recovered.result;
 	}
 
-	private async refreshContextInner(id: string, audience: "gm" | "player"): Promise<CampaignContext> {
-		const response = await this.client.executeWithRevision({ type: "campaign.context", campaignId: id, audience });
+	private async refreshContextInner(id: string): Promise<CampaignContext> {
+		const response = await this.client.executeWithRevision({ type: "campaign.context", campaignId: id, audience: "gm" });
 		if (response.result.type !== "context") throw new Error("Campaign context returned an unexpected result");
 		this.revision = response.revision;
 		this.context = response.result;
-		if (audience === "gm") {
-			const { campaign } = response.result;
-			this.campaign = {
-				id,
-				name: campaign.name,
-				system: campaign.system,
-				systemLine: campaign.systemLine,
-				...(campaign.settingId === undefined ? {} : { settingId: campaign.settingId }),
-				...(campaign.activeCharacter === undefined ? {} : { activeCharacter: campaign.activeCharacter }),
-			};
-		}
+		const { campaign } = response.result;
+		this.campaign = {
+			id,
+			name: campaign.name,
+			system: campaign.system,
+			systemLine: campaign.systemLine,
+			...(campaign.settingId === undefined ? {} : { settingId: campaign.settingId }),
+			...(campaign.activeCharacter === undefined ? {} : { activeCharacter: campaign.activeCharacter }),
+		};
 		return response.result;
 	}
 
 	async select(id: string): Promise<CampaignContext> {
-		return this.serial(() => this.refreshContextInner(id, "gm"));
+		return this.serial(() => this.refreshContextInner(id));
 	}
 
-	async refreshContext(audience: "gm" | "player" = "player"): Promise<CampaignContext | undefined> {
+	async refreshPlayerView(): Promise<PlayerViewResult | undefined> {
 		const campaign = this.campaign;
 		if (!campaign) return undefined;
-		return this.serial(() => this.refreshContextInner(campaign.id, audience));
+		return this.serial(async () => {
+			const response = await this.client.executeWithRevision({ type: "campaign.playerView", campaignId: campaign.id }, { projection: "player" });
+			if (response.revision !== undefined) this.revision = response.revision;
+			if (response.result.type === "redacted") return undefined;
+			if (response.result.type !== "player-view") throw new Error("Campaign player view returned an unexpected result");
+			return response.result;
+		});
+	}
+
+	async refreshContext(_audience: "gm" = "gm"): Promise<CampaignContext | undefined> {
+		const campaign = this.campaign;
+		if (!campaign) return undefined;
+		return this.serial(() => this.refreshContextInner(campaign.id));
 	}
 }

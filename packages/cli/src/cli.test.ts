@@ -709,6 +709,30 @@ describe("server-backed campaign commands", () => {
 		assert.equal(request?.idempotencyKey, "retry-1");
 		assert.equal((request?.command as { type: string }).type, "campaign.create");
 	});
+	it("requests the canonical player projection for campaign view", async () => {
+		let request: Record<string, unknown> | undefined;
+		const client = createCommandClient(async (body) => {
+			request = JSON.parse(body) as Record<string, unknown>;
+			return {
+				version: PROTOCOL_VERSION,
+				result: {
+					type: "player-view",
+					campaign: { name: "One", system: "generic" },
+					characters: [],
+					clocks: [],
+					journal: [],
+					resources: [],
+					maps: [],
+					rolls: [],
+				},
+			};
+		});
+		const result = await run(["campaign", "view", "campaign-1", "--json"], { client });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal((request?.command as { type: string }).type, "campaign.playerView");
+		assert.equal(request?.projection, "player");
+		assert.equal(JSON.parse(result.stdout).campaign.name, "One");
+	});
 
 	it("reuses an explicit campaign revision and idempotency key for lost-response retries", async () => {
 		const requests: Record<string, unknown>[] = [];

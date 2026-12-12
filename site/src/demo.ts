@@ -7,7 +7,7 @@
  * screen, whereas a bug in the routing is not.
  */
 
-import { guidanceTitle } from "@portents/core";
+import { guidanceTitle, parseTile, renderAsciiView } from "@portents/core";
 import type { Likelihood } from "@portents/core";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
@@ -24,7 +24,8 @@ import { portentsTools, type ToolTrace } from "./tools.ts";
 import { Transcript } from "./transcript.ts";
 import { defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
 import { OfflinePlayground, type OfflineRequest } from "./offline.ts";
-import { ServerSession, type CampaignContext } from "./server-session.ts";
+import { ServerSession } from "./server-session.ts";
+import type { PlayerViewResult } from "@portents/client/protocol";
 
 const $ = <T extends HTMLElement>(id: string): T => {
 	const found = document.getElementById(id);
@@ -92,7 +93,7 @@ let gmInspectorOpen = false;
 let pendingGmTraces: ToolTrace[] = [];
 let pendingThinking = "";
 const acknowledgements = new Set<string>();
-let playerContext: CampaignContext | undefined;
+let playerContext: PlayerViewResult | undefined;
 let pendingMapSvg: string | undefined;
 let campaignGeneration = 0;
 const campaignPickerLock = new CampaignSelectionLock();
@@ -650,24 +651,24 @@ function systemTitle(campaign: { readonly systemLine: string; readonly system: s
 
 function updateChrome(): void {
 	const campaign = playerContext?.campaign;
-	campaignLabel.textContent = campaign && session ? `${campaign.name} · ${systemTitle(campaign)}` : "No campaign";
+	campaignLabel.textContent =
+		campaign && session ? `${campaign.name} · ${systemTitle({ systemLine: campaign.system, system: campaign.system })}` : "No campaign";
 }
 
 /** Render only the server's player-audience projection into the ordinary UI. */
 async function refreshCard(active = session, generation = campaignGeneration): Promise<void> {
 	if (!active || !isCurrentSession(active, generation)) return;
-	const context = await active.refreshContext("player");
+	const context = await active.refreshPlayerView();
 	if (!isCurrentSession(active, generation)) return;
 	playerContext = context;
 	const campaign = context?.campaign;
 	$("card-campaign").textContent = campaign?.name ?? "No campaign";
-	$("card-system").textContent = campaign ? systemTitle(campaign) : "Nothing open yet";
+	$("card-system").textContent = campaign ? systemTitle({ systemLine: campaign.system, system: campaign.system }) : "Nothing open yet";
 
 	const rows: Array<[string, string]> = [];
-	if (campaign?.settingId) rows.push(["Setting", active.registry.setting(campaign.settingId)?.name ?? campaign.settingId]);
 	if (context?.scene?.location) rows.push(["Location", context.scene.location]);
 	if (context?.scene?.summary) rows.push(["Scene", context.scene.summary]);
-	if (context) rows.push(["Rolls", String(context.recentLedger.length || context.rollAction?.result?.ledger.length || 0)]);
+	if (context) rows.push(["Rolls", String(context.rolls.length)]);
 
 	const list = $("card-state");
 	list.replaceChildren();
@@ -684,8 +685,9 @@ async function refreshCard(active = session, generation = campaignGeneration): P
 	clockLine.hidden = clocks.length === 0;
 	clockLine.textContent = clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ");
 	const journal = $("player-journal");
-	journal.hidden = !context?.recentJournal;
-	journal.textContent = context?.recentJournal ?? "";
+	const journalText = context?.journal.map((entry) => `## ${entry.heading}\n\n${entry.body}`).join("\n\n");
+	journal.hidden = !journalText;
+	journal.textContent = journalText ?? "";
 	const resources = $("player-resources");
 	resources.replaceChildren();
 	const visibleResources = context?.resources ?? [];
@@ -701,7 +703,28 @@ async function refreshCard(active = session, generation = campaignGeneration): P
 		body.textContent = resource.body;
 		resources.append(heading, body);
 	}
-	resources.hidden = visibleResources.length === 0;
+	for (const map of context?.maps ?? []) {
+		const heading = document.createElement("h3");
+		heading.textContent = `Map: ${map.name}`;
+		const terrain = parseTile(map.tile);
+		const visible = new Set(map.visible);
+		const explored = new Set([...map.discovered, ...map.explored].filter((cell) => !visible.has(cell)));
+		const drawing = document.createElement("pre");
+		drawing.textContent = renderAsciiView({
+			map: terrain,
+			visible,
+			explored,
+			actors: map.actors,
+			sightRadius: undefined,
+		});
+		resources.append(heading, drawing);
+		for (const feature of map.features) {
+			const item = document.createElement("p");
+			item.textContent = `${feature.name}: ${feature.body}`;
+			resources.append(item);
+		}
+	}
+	resources.hidden = resources.childElementCount === 0;
 	await refreshParty();
 	if (isCurrentSession(active, generation)) updateChrome();
 }
@@ -714,25 +737,13 @@ async function refreshParty(): Promise<void> {
 		party.replaceChildren();
 		return;
 	}
-	const active = context.campaign.activeCharacter;
-	const members = [...context.characters].sort((left, right) => {
-		const leftActive = active !== undefined && active === left.name;
-		const rightActive = active !== undefined && active === right.name;
-		if (leftActive !== rightActive) return leftActive ? -1 : 1;
-		return left.name.localeCompare(right.name);
-	});
+	const members = [...context.characters].sort((left, right) => left.name.localeCompare(right.name));
 	const blocks: HTMLElement[] = [];
 	for (const member of members) {
-		const isActive = active === member.name;
 		const block = document.createElement("section");
-		block.className = isActive ? "pc active" : "pc";
 		const heading = document.createElement("h3");
 		heading.textContent = member.name;
 		block.append(heading);
-		const role = document.createElement("span");
-		role.className = "role";
-		role.textContent = isActive || members.length === 1 ? "main" : active === undefined ? "" : "sidekick";
-		if (role.textContent) block.append(role);
 		const status = statusOf(member.status);
 		const stats = document.createElement("dl");
 		for (const key of PARTY_STAT_KEYS) {
@@ -765,21 +776,18 @@ async function refreshParty(): Promise<void> {
 /** Show only records the authenticated server includes in its player projection. */
 async function openLedger(active = session, generation = campaignGeneration): Promise<void> {
 	if (!active || !isCurrentSession(active, generation)) return;
-	const context = await active.refreshContext("player");
+	const context = await active.refreshPlayerView();
 	if (!isCurrentSession(active, generation)) return;
 	playerContext = context;
 	const body = $("ledger-body");
 	body.replaceChildren();
-	const playerRoll = context?.rollAction;
-	const entries = context?.recentLedger.length
-		? context.recentLedger
-		: playerRoll?.result
-			? playerRoll.result.ledger.map((entry, index) => ({
-					...entry,
-					reason: playerRoll.reason,
-					result: playerRoll.result?.lines[index],
-				}))
-			: [];
+	const entries = (context?.rolls ?? []).flatMap((roll) =>
+		(roll.result?.ledger ?? []).map((entry, index) => ({
+			id: entry.id,
+			reason: roll.reason,
+			result: roll.result?.lines[index],
+		})),
+	);
 	if (entries.length === 0) {
 		const empty = document.createElement("p");
 		empty.id = "ledger-empty";
@@ -802,7 +810,7 @@ async function openLedger(active = session, generation = campaignGeneration): Pr
 			const id = document.createElement("td");
 			id.textContent = entry.id;
 			const what = document.createElement("td");
-			what.textContent = entry.reason ?? entry.kind;
+			what.textContent = entry.reason;
 			const result = document.createElement("td");
 			if (entry.result) renderProse(result, entry.result);
 			else result.textContent = "Recorded; result not included in the player view.";
@@ -1163,10 +1171,10 @@ function displayRecoveredMessage(message: string, active: ServerSession, generat
 }
 async function recoverRollAction(active = session, generation = campaignGeneration, campaignId = active?.campaign?.id): Promise<string | undefined> {
 	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId)) return undefined;
-	const context = await active.refreshContext("player");
+	const view = await active.refreshPlayerView();
 	if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
-	const action = context?.rollAction;
-	if (!action || action.status === "acknowledged") return undefined;
+	const action = view?.rolls.find((roll) => roll.status !== "acknowledged");
+	if (!action) return undefined;
 	if (action.status === "pending") {
 		$("roll-reason").textContent = action.dc === undefined ? action.reason : `${action.reason} (DC ${action.dc})`;
 		$("roll-expression").textContent = action.expression;

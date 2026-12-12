@@ -11,10 +11,13 @@ import {
 	parseResourceDocument,
 	queryResourceRecords,
 	resourceAudience,
+	isVisibleInProjection,
+	resourceVisibleTo,
 	resourceProblems,
 	stringifyResourceDocument,
 	settingProblems,
 	type ResourceDocument,
+	type VisibilityProjection,
 } from "./resource.ts";
 
 const resource = (overrides: Partial<ResourceDocument> = {}): ResourceDocument => ({
@@ -141,12 +144,33 @@ describe("deterministic resource query", () => {
 		const records = [
 			packRecord(resource({ id: "portents/greywater/npc/nesta", kind: "npc", name: "Nesta", audience: ["gm"] })),
 			packRecord(resource({ id: "portents/greywater/place/shrine", kind: "place", name: "Shrine", audience: ["all"] })),
+			packRecord(resource({ id: "portents/greywater/npc/alice-secret", kind: "npc", name: "Alice-only", audience: ["participant/alice"] })),
 		];
 		assert.deepEqual(
 			queryResourceRecords(records, { kind: "place", audience: "participant/alice", limit: 1 }).map((record) => record.resource.name),
 			["Shrine"],
 		);
+		assert.deepEqual(
+			queryResourceRecords(records, { audience: "participant/alice" }).map((record) => record.resource.name),
+			["Shrine"],
+		);
 		assert.equal(queryResourceRecords(records, { settingId: "other/setting" }).length, 0);
+		assert.deepEqual(
+			queryResourceRecords(
+				[
+					packRecord(resource({ id: "portents/greywater/npc/mixed", kind: "npc", name: "Mixed", audience: ["all", "gm"] })),
+					packRecord(resource({ id: "portents/greywater/npc/participant", kind: "npc", name: "Participant", audience: ["gm", "participant/alice"] })),
+				],
+				{ audience: "participant/alice" },
+			),
+			[],
+		);
+		assert.deepEqual(
+			queryResourceRecords([packRecord(resource({ id: "portents/greywater/npc/mixed", kind: "npc", name: "Mixed", audience: ["all", "gm"] }))], {
+				audience: "gm",
+			}).map((record) => record.resource.name),
+			["Mixed"],
+		);
 	});
 
 	it("puts campaign developments before pack canon at an equal rank", () => {
@@ -207,13 +231,28 @@ describe("resource contract", () => {
 		assert.deepEqual(resourceAudience(resource({ audience: undefined })), ["gm"]);
 		assert.deepEqual(resourceAudience(resource({ audience: ["all"] })), ["all"]);
 	});
+	it("composes visibility by intersection and fails closed for unknown or participant policies", () => {
+		assert.equal(isVisibleInProjection(undefined, "player"), false);
+		assert.equal(isVisibleInProjection(["all"], "player"), true);
+		assert.equal(isVisibleInProjection(undefined, "player", ["all"]), true);
+		assert.equal(isVisibleInProjection(["all"], "player", ["gm"]), false);
+		assert.equal(isVisibleInProjection(["participant/alice"], "player"), false);
+		assert.equal(isVisibleInProjection(["all", "unknown" as "gm"], "player"), false);
+		assert.equal(isVisibleInProjection(["all"], "unexpected" as VisibilityProjection), false);
+		assert.equal(isVisibleInProjection(undefined, "gm"), true);
+	});
 
 	it("accepts participant-specific visibility", () => {
 		assert.deepEqual(resourceProblems(resource({ audience: ["gm", "participant/alice"] })), []);
 	});
 
-	it("rejects all combined with a narrower audience", () => {
-		assert.ok(resourceProblems(resource({ audience: ["all", "gm"] })).some((problem) => problem.includes("cannot be combined")));
+	it("loads mixed legacy audiences without granting player visibility", () => {
+		const mixed = resource({ id: "portents/greywater/npc/mixed", kind: "npc", audience: ["all", "gm"] });
+		const loaded = parseResourceDocument(stringifyResourceDocument(mixed));
+		assert.deepEqual(loaded, { ...mixed, body: `${mixed.body}\n` });
+		assert.equal(isVisibleInProjection(loaded.audience, "player"), false);
+		assert.equal(isVisibleInProjection(loaded.audience, "gm"), true);
+		assert.equal(resourceVisibleTo(loaded, "all"), false);
 	});
 
 	it("rejects malformed links, visibility, and supersedes ids", () => {

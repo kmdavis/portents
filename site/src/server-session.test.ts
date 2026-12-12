@@ -145,4 +145,44 @@ describe("server session command recovery", () => {
 		assert.equal(next.expectedRevision, 5);
 		assert.notEqual(next.idempotencyKey, original.idempotencyKey);
 	});
+	it("requests a player-projected campaign.playerView without using player campaign.context", async () => {
+		const requests: Record<string, unknown>[] = [];
+		const fetchImpl: typeof fetch = async (_input, init) => {
+			const request = JSON.parse(String(init?.body ?? "")) as Record<string, unknown>;
+			requests.push(request);
+			const command = request.command as { type: string; audience?: string };
+			const result =
+				command.type === "campaign.context"
+					? {
+							type: "context",
+							audience: command.audience,
+							campaign: { name: "Test", system: "generic", systemLine: "generic" },
+							characters: [],
+							clocks: [],
+							recentLedger: [],
+							resources: [],
+						}
+					: {
+							type: "player-view",
+							campaign: { name: "Test", system: "generic" },
+							characters: [],
+							clocks: [],
+							journal: [],
+							resources: [],
+							maps: [],
+							rolls: [],
+						};
+			return new Response(JSON.stringify({ version: PROTOCOL_VERSION, result }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			});
+		};
+		const session = await ServerSession.connect("https://portents.example", "secret", new MemoryStore(), fetchImpl);
+		await session.select("campaign-1");
+		const view = await session.refreshPlayerView();
+		assert.equal(view?.campaign.name, "Test");
+		assert.equal(requests[0]?.command && (requests[0].command as { audience?: string }).audience, "gm");
+		assert.deepEqual(requests[1]?.command, { type: "campaign.playerView", campaignId: "campaign-1" });
+		assert.equal(requests[1]?.projection, "player");
+	});
 });

@@ -17,5 +17,7 @@ export {
 	importCampaignArchive,
 	MAX_ARCHIVE_BYTES,
 	parseCampaignArchive,
+	type CampaignArchive,
 	type CampaignArchiveV1,
+	type CampaignArchiveV2,
 } from "./archive.ts";

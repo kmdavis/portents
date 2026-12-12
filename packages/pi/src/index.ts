@@ -30,14 +30,14 @@ import {
 	type ContentRegistry,
 	createRegistry,
 	describeRules,
+	parseTile,
+	renderAsciiView,
 	KNOWN_SYSTEMS,
 	knownSystem,
-	isSecretKind,
 	LIKELIHOODS,
 	ORACLE_KINDS,
 	isRollEventKind,
 	type RollEventKind,
-	type EventKind,
 	type WorldSection,
 	WORLD_SECTIONS,
 } from "@portents/core";
@@ -45,7 +45,7 @@ import { commonContent } from "@portents/content";
 import { withCommandClient, type ConfiguredCommandClient } from "@portents/client/node";
 import { ProtocolCommandError } from "@portents/client";
 import { ProtocolValidationError } from "@portents/client/protocol";
-import type { Command, CommandResult, ResultFor } from "@portents/client/protocol";
+import type { Command, CommandResult, PlayerViewResult, ResultFor } from "@portents/client/protocol";
 
 /**
  * Pi may expose a prospective session path before its first assistant turn creates
@@ -384,6 +384,12 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				);
 			}, options.client);
 		}
+		async function getPlayerView(campaignId: string): Promise<PlayerViewResult | undefined> {
+			const result = await withCommandClient((client) => client.execute({ type: "campaign.playerView", campaignId }, { projection: "player" }), options.client);
+			if (result.type === "redacted") return undefined;
+			if (result.type !== "player-view") throw new Error("Campaign player view returned an unexpected result");
+			return result;
+		}
 
 		function requireCampaign(): SelectedCampaign {
 			if (!campaign) {
@@ -405,8 +411,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			};
 		}
 
-		async function getContext(audience: "gm" | "player" = "gm"): Promise<CampaignContext> {
-			return command({ type: "campaign.context", campaignId: requireCampaign().id, audience });
+		async function getContext(): Promise<CampaignContext> {
+			return command({ type: "campaign.context", campaignId: requireCampaign().id, audience: "gm" });
 		}
 
 		async function showStatus(ctx: ExtensionContext): Promise<void> {
@@ -1677,17 +1683,33 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					return;
 				}
 				try {
-					const context = await getContext();
+					const view = await getPlayerView(campaign.id);
+					if (!view) {
+						ctx.ui.notify("The server did not provide a player view.", "info");
+						return;
+					}
 					const lines = [
-						`**${context.campaign.name}** — ${context.campaign.systemLine}`,
-						`Rolls: ${context.campaign.rolls} · draws: ${context.campaign.draws}`,
-						"",
-						...(context.recentLedger.length === 0
-							? ["No rolls yet."]
-							: context.recentLedger.map(
-									(entry) =>
-										`\`${entry.id}\` ${entry.reason ?? entry.kind}: ${entry.result ?? "recorded"}` + (isSecretKind(entry.kind as EventKind) ? " _(GM)_" : ""),
+						`**${view.campaign.name}** — ${view.campaign.system}`,
+						...view.characters.map((character) => `Character: ${character.name}${character.concept ? ` — ${character.concept}` : ""}`),
+						...(view.scene ? [`Scene: ${[view.scene.summary, view.scene.location, view.scene.time, view.scene.tension].filter(Boolean).join(" · ")}`] : []),
+						...view.clocks.map((clock) => `Clock: ${clock.name} ${clock.filled}/${clock.segments}`),
+						`Rolls: ${view.rolls.length}`,
+						...(view.rolls.length === 0
+							? ["No player-visible rolls yet."]
+							: view.rolls.flatMap((roll) =>
+									(roll.result?.ledger ?? []).map((entry, index) => `\`${entry.id}\` ${roll.reason}: ${roll.result?.lines[index] ?? "recorded"}`),
 								)),
+						...view.journal.map((entry) => `Journal — ${entry.heading}\n${entry.body}`),
+						...view.resources.map((resource) => `${resource.kind}: ${resource.name}\n${resource.body}`),
+						...view.maps.flatMap((map) => {
+							const tile = parseTile(map.tile);
+							const visible = new Set(map.visible);
+							const explored = new Set([...map.discovered, ...map.explored].filter((cell) => !visible.has(cell)));
+							return [
+								`Map: ${map.name}\n${renderAsciiView({ map: tile, visible, explored, actors: map.actors, sightRadius: undefined })}`,
+								...map.features.map((feature) => `${feature.name}: ${feature.body}`),
+							];
+						}),
 					];
 					pi.appendEntry("portents-status", { text: lines.join("\n") });
 					ctx.ui.notify(lines.slice(0, 3).join(" · "), "info");
@@ -1698,7 +1720,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 		});
 
 		pi.registerCommand("sheet", {
-			description: "Show the active character's sheet.",
+			description: "Show player-visible character sheets.",
 			handler: async (_args, ctx) => {
 				const active = campaign;
 				if (!active) {
@@ -1706,21 +1728,18 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					return;
 				}
 				try {
-					const context = await command({ type: "campaign.context", campaignId: active.id, audience: "gm" });
-					const name = context.campaign.activeCharacter;
-					if (!name) {
-						ctx.ui.notify("No active character.", "info");
+					const view = await getPlayerView(active.id);
+					if (!view) {
+						ctx.ui.notify("The server did not provide a player view.", "info");
 						return;
 					}
-					const sheet = await command({ type: "sheet.read", campaignId: active.id, character: name });
-					const character = context.characters.find((entry) => entry.name === name);
-					const digest = character
-						? Object.entries(character.status)
-								.map(([key, value]) => `${key} ${String(value)}`)
-								.join(" · ") || "no status recorded"
-						: "no status recorded";
-					pi.appendEntry("portents-sheet", { text: markdownBody(sheet.text) });
-					ctx.ui.notify(`${name} — ${digest}`, "info");
+					const characters = view.characters.filter((character) => character.sheet);
+					if (characters.length === 0) {
+						ctx.ui.notify("No player-visible character sheets.", "info");
+						return;
+					}
+					pi.appendEntry("portents-sheet", { text: characters.map((character) => `# ${character.name}\n\n${markdownBody(character.sheet!)}`).join("\n\n") });
+					ctx.ui.notify(characters.map((character) => character.name).join(", "), "info");
 				} catch (error) {
 					ctx.ui.notify((error as Error).message, "error");
 				}
