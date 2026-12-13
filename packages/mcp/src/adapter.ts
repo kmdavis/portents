@@ -33,7 +33,6 @@ function schemaStringPattern(descriptor: PortentsMcpToolDescriptor, field: strin
 	return new RegExp(schema.pattern);
 }
 
-
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
