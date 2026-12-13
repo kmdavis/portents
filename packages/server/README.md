@@ -93,6 +93,51 @@ await client.execute(
 
 Use HTTPS for any network connection beyond loopback. Never place credentials in URLs, logs, source control, or client-visible error messages.
 
+## Optional MCP endpoint
+
+The server can expose its authenticated command application over Streamable
+HTTP at `/mcp`. MCP is opt-in; it is not a separate service or authentication
+system. Build the workspace, then configure the public URL and any browser
+origins when starting:
+
+```sh
+pnpm --filter @portents/server start -- start \
+  --mcp-url https://game.example/mcp \
+  --mcp-origin https://chat.example
+```
+
+Repeat `--mcp-origin` for each exact permitted origin. The URL must be the
+canonical public `/mcp` URL; configure the reverse proxy to preserve its
+authority and terminate TLS. Loopback HTTP is permitted for local use. The MCP
+route is absent unless `--mcp-url` is supplied. This CLI configuration does
+not configure hosted OAuth; local bearer credentials are used, and federated
+MCP identity providers must be composed by a server integrator. There is no
+anonymous access or hosted account registration.
+
+Treat every MCP response field—including text, structured content, and
+metadata—as visible to the connected host and potentially its model and user.
+GM tools are explicitly marked and their text is prefixed with a spoiler
+warning, but neither tool visibility nor UI metadata is a secrecy boundary.
+Player tools use the server's strict player projection; do not pass secrets or
+rely on host presentation rules to enforce authorization. Use HTTPS beyond
+loopback, exact trusted origins, and protect bearer credentials as carefully as
+the database.
+
+For mutations, retain the original campaign revision and idempotency key when
+retrying an operation whose response may have been lost. The key is durable
+execution identity, not an MCP request/session ID; a retry must send the same
+command and values. Never generate a replacement key or revision to recover an
+ambiguous result.
+
+`portents_ask_roll` saves a pending request; it does not roll or wait for a
+widget. Without an MCP App, continue in an existing native client connected to
+the same server and campaign. For example, the Pi client's persisted pending
+roll can be recovered with `/roll <the pending expression>`. Then call
+`portents_player_view` again to observe the durable result. If no native client
+is available, the request remains pending; disconnecting does not decline or
+resolve it. MCP App callbacks are integration seams, not proof of human
+presence or a guarantee of host support.
+
 ## Campaign archives
 
 `GET /api/campaigns/{campaignId}/archive` exports an authenticated campaign

@@ -1,54 +1,29 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createRequestAdmission, type RequestScope } from "./request-admission.ts";
 import {
 	defaultRandomSource,
 	assertValidKey,
 	assertRollBudget,
 	createRegistry,
 	deckSize,
-	executeCampaignCommand,
 	IdempotencyConflictError,
 	isRollEventKind,
 	parse,
 	parseDocument,
 	pileMatchesDeck,
 	type Pile,
-	type JsonValue,
 	readCampaignRevision,
 	sheetProblems,
 	splitRepeat,
 	StorageError,
-	StaleCampaignRevisionError,
 	type Storage,
-	type StorageKey,
-	type StorageTransaction,
-	type TransactionalStorage,
 	type ContentRegistry,
 } from "@portents/core";
-import { MemoryStorage } from "@portents/core/memory";
-import {
-	authenticateBearer,
-	LocalCredentialProvider,
-	requireOwnedCampaign,
-	ResourceUnavailableError,
-	UnauthenticatedError,
-	type CampaignOwnership,
-	type Principal,
-} from "@portents/identity";
+import { requireOwnedCampaign, ResourceUnavailableError, type Principal } from "@portents/identity";
 import { commonContent } from "@portents/content";
-import { Hono } from "hono";
-import { executeCommand, GameSession, projectPlayerRollResult, type CampaignIdentityMap } from "@portents/engine";
-import { parseCommandResponse } from "@portents/client";
-import {
-	normalizeProtocolError,
-	parseCommandRequest,
-	PROTOCOL_VERSION,
-	ProtocolValidationError,
-	type Command,
-	type CommandRequest,
-	type CommandResponse,
-	type CommandResult,
-	type ProtocolError,
-} from "@portents/client/protocol";
+import { Hono, type Context } from "hono";
+import { GameSession } from "@portents/engine";
+import { PROTOCOL_VERSION, ProtocolValidationError, type CommandResponse } from "@portents/client/protocol";
 import {
 	CampaignArchiveError,
 	exportCampaignArchive,
@@ -59,13 +34,22 @@ import {
 	type CampaignArchive,
 } from "./archive.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
+import {
+	campaignMetadata,
+	ownerIndexPrefix,
+	requireOpaqueSegment,
+	campaignRoot,
+	campaignStorage,
+	TransactionCampaignOwnership,
+	campaignSlug,
+} from "./campaign-access.ts";
+import { createMcpRoute, type McpEndpointOptions } from "./mcp.ts";
+import { createCommandApplication, protocolErrorStatus, protocolFailure, type CommandApplicationOptions } from "./command-application.ts";
 
 function serverSession(storage: Storage, registry?: ContentRegistry): GameSession {
 	return new GameSession({ storage, random: defaultRandomSource(), ...(registry ? { registry } : {}) });
 }
 
-const campaignMetadata = (id: string, field: "owner" | "slug") => assertValidKey(`server/campaigns/${id}/${field}`);
-const ownerIndexPrefix = (principalId: string) => `server/owners/${principalId}/`;
 function archiveVersionsForRegistry(registry: ContentRegistry): readonly { readonly id: string; readonly version: string }[] {
 	if (typeof registry.packs !== "function") {
 		throw new TypeError("Server content registry must expose its pack provenance for campaign archives");
@@ -90,53 +74,19 @@ function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly {
 	return packs.map(contentPackVersion).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
-export interface ServerCommandOutcome {
-	readonly result: CommandResult;
-	readonly revision?: number;
-}
-
-function requireOpaqueSegment(value: string, label: string): string {
-	if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
-		throw new ProtocolValidationError(`${label} is invalid`, "INVALID_INPUT");
-	}
-	return value;
-}
-
-function campaignRoot(campaignId: string): StorageKey {
-	return assertValidKey(`campaigns/${requireOpaqueSegment(campaignId, "Campaign ID")}`);
-}
-
-function requireIdempotencyKey(request: CommandRequest): string {
-	const key = request.idempotencyKey;
-	if (key === undefined || !/^[A-Za-z0-9_-]{1,128}$/.test(key)) {
-		throw new ProtocolValidationError("Mutating commands require an idempotency key containing only letters, digits, _ or - (max 128 characters)");
-	}
-	return key;
-}
-
-function fingerprint(request: CommandRequest): string {
-	const canonical = (value: unknown): unknown => {
-		if (Array.isArray(value)) return value.map(canonical);
-		if (typeof value !== "object" || value === null) return value;
-		return Object.fromEntries(
-			Object.entries(value)
-				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-				.map(([key, child]) => [key, canonical(child)]),
-		);
-	};
-	return createHash("sha256")
-		.update(JSON.stringify({ version: request.version, command: canonical(request.command) }))
-		.digest("hex");
-}
-
 const MAX_REQUEST_BYTES = 1024 * 1024;
 class PayloadTooLargeError extends Error {}
 
-async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
+async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES, scope?: RequestScope): Promise<unknown> {
 	const declaredLength = request.headers.get("content-length");
 	if (declaredLength !== null && Number(declaredLength) > maxBytes) throw new PayloadTooLargeError();
 	if (!request.body) throw new ProtocolValidationError("Request body must be valid JSON");
 	const reader = request.body.getReader();
+	const abortReader = () => {
+		void reader.cancel(scope?.signal.reason);
+	};
+	if (scope?.signal.aborted) abortReader();
+	else scope?.signal.addEventListener("abort", abortReader, { once: true });
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	try {
@@ -151,6 +101,7 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): 
 			chunks.push(value);
 		}
 	} finally {
+		scope?.signal.removeEventListener("abort", abortReader);
 		reader.releaseLock();
 	}
 	const bytes = new Uint8Array(size);
@@ -160,358 +111,6 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES): 
 		offset += chunk.byteLength;
 	}
 	return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-function enforceCommandBounds(request: CommandRequest): void {
-	const command = request.command;
-	if ("expression" in command && typeof command.expression === "string" && command.expression.length > 4096) {
-		throw new ProtocolValidationError("Dice expression exceeds the 4096-character server limit");
-	}
-	if (command.type === "map.generate" && (command.rooms ?? 20) > 100) throw new ProtocolValidationError("Map generation is limited to 100 rooms per command");
-	if (command.type === "deck.draw" && (command.count ?? 1) > 50) throw new ProtocolValidationError("Deck draws are limited to 50 cards per command");
-	if (command.type === "map.moveActor" && (command.actors.length > 256 || (command.explored?.length ?? 0) > 10_000)) {
-		throw new ProtocolValidationError("Map movement is limited to 256 actors and 10000 explored cells per command");
-	}
-}
-
-function campaignStorage(storage: Storage, root: StorageKey, readOnly = false): Storage {
-	const keyFor = (key: StorageKey): StorageKey => {
-		if (!key.startsWith("campaigns/") || key === "campaigns/") {
-			throw new TypeError("Campaign storage view cannot access a key outside campaigns/");
-		}
-		return assertValidKey(`${root}/${key}`);
-	};
-	const prefixFor = (prefix: string): string => {
-		if (!prefix.startsWith("campaigns/")) throw new TypeError("Campaign storage view cannot list outside campaigns/");
-		return `${root}/${prefix}`;
-	};
-	return {
-		read: (key) => storage.read(keyFor(key)),
-		write: async (key, contents) => {
-			if (readOnly) throw new TypeError("Read-only campaign view cannot write");
-			await storage.write(keyFor(key), contents);
-		},
-		append: async (key, contents) => {
-			if (readOnly) throw new TypeError("Read-only campaign view cannot append");
-			await storage.append(keyFor(key), contents);
-		},
-		exists: (key) => storage.exists(keyFor(key)),
-		list: async (prefix) => {
-			const rootPrefix = `${root}/`;
-			return (await storage.list(prefixFor(prefix))).map((key) => key.slice(rootPrefix.length) as StorageKey);
-		},
-		remove: async (key) => {
-			if (readOnly) throw new TypeError("Read-only campaign view cannot remove");
-			await storage.remove(keyFor(key));
-		},
-	};
-}
-
-class TransactionCampaignOwnership implements CampaignOwnership {
-	readonly #transaction: Pick<StorageTransaction, "read" | "list">;
-	constructor(transaction: Pick<StorageTransaction, "read" | "list">) {
-		this.#transaction = transaction;
-	}
-	async listOwnedCampaignIds(principalId: string): Promise<readonly string[]> {
-		const prefix = ownerIndexPrefix(requireOpaqueSegment(principalId, "Principal ID"));
-		return (await this.#transaction.list(prefix)).map((key) => key.slice(prefix.length));
-	}
-	async findCampaignOwner(campaignId: string): Promise<string | null> {
-		const value = await this.#transaction.read(campaignMetadata(requireOpaqueSegment(campaignId, "Campaign ID"), "owner"));
-		return value ?? null;
-	}
-}
-
-async function campaignSlug(transaction: Pick<StorageTransaction, "read">, campaignId: string): Promise<string> {
-	const slug = await transaction.read(campaignMetadata(campaignId, "slug"));
-	if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new ResourceUnavailableError();
-	return slug;
-}
-
-function identityMap(campaignId: string, slug: string): CampaignIdentityMap {
-	return {
-		toSlug: (id) => {
-			if (id !== campaignId) throw new ResourceUnavailableError();
-			return slug;
-		},
-		toId: () => campaignId,
-	};
-}
-
-function campaignMutation(command: Command): boolean {
-	switch (command.type) {
-		case "campaign.journal":
-		case "campaign.scene":
-		case "campaign.setting":
-		case "campaign.system":
-		case "campaign.clock":
-		case "campaign.roll.request":
-		case "campaign.roll.resolve":
-		case "campaign.roll.decline":
-		case "campaign.roll.acknowledge":
-		case "campaign.roll.visibility":
-		case "sheet.create":
-		case "sheet.visibility":
-		case "sheet.setMain":
-		case "sheet.patchStatus":
-		case "sheet.setSection":
-		case "sheet.appendSection":
-		case "campaign.map.save":
-			return true;
-		case "remember":
-			return true;
-		case "deck.pile":
-			return command.operation !== "recent";
-		case "campaign.world":
-			return command.body !== undefined;
-		case "dice.roll":
-		case "deck.draw":
-		case "table.roll":
-		case "oracle.answer":
-			return command.campaignId !== undefined;
-		default:
-			return false;
-	}
-}
-
-function validateMetadata(request: CommandRequest, kind: "create" | "campaign-mutation" | "read"): void {
-	if (kind === "create") {
-		if (request.expectedRevision !== undefined) throw new ProtocolValidationError("Campaign creation does not use an expected revision");
-		requireIdempotencyKey(request);
-		return;
-	}
-	if (kind === "campaign-mutation") {
-		if (request.expectedRevision === undefined || !Number.isSafeInteger(request.expectedRevision) || request.expectedRevision < 0) {
-			throw new ProtocolValidationError("Mutating campaign commands require a non-negative expectedRevision");
-		}
-		requireIdempotencyKey(request);
-		return;
-	}
-	if (request.expectedRevision !== undefined || request.idempotencyKey !== undefined) {
-		throw new ProtocolValidationError("Read-only commands do not accept revision or idempotency metadata");
-	}
-}
-
-function parseCreateReplay(value: string, expectedFingerprint: string, key: string): { readonly campaignId: string; readonly result: CommandResult } {
-	let replay: unknown;
-	try {
-		replay = JSON.parse(value);
-	} catch {
-		throw new StorageError("Campaign creation replay record is corrupt", assertValidKey("server/create-replays"));
-	}
-	if (
-		typeof replay !== "object" ||
-		replay === null ||
-		!("version" in replay) ||
-		replay.version !== 1 ||
-		!("fingerprint" in replay) ||
-		typeof replay.fingerprint !== "string" ||
-		!("campaignId" in replay) ||
-		typeof replay.campaignId !== "string" ||
-		!("result" in replay)
-	) {
-		throw new StorageError("Campaign creation replay record is corrupt", assertValidKey("server/create-replays"));
-	}
-	if (replay.fingerprint !== expectedFingerprint) throw new IdempotencyConflictError(key);
-	try {
-		const response = parseCommandResponse({ version: PROTOCOL_VERSION, result: replay.result, revision: 0 });
-		if (response.result === undefined) throw new Error("missing result");
-		return { campaignId: requireOpaqueSegment(replay.campaignId, "Campaign ID"), result: response.result };
-	} catch {
-		throw new StorageError("Campaign creation replay result is corrupt", assertValidKey("server/create-replays"));
-	}
-}
-
-async function createCampaign(
-	storage: SqliteStorage,
-	principal: Principal,
-	request: CommandRequest,
-	registry?: ContentRegistry,
-): Promise<ServerCommandOutcome> {
-	validateMetadata(request, "create");
-	const key = requireIdempotencyKey(request);
-	const replayKey = assertValidKey(`server/create-replays/${requireOpaqueSegment(principal.id, "Principal ID")}/${key}`);
-	const commandFingerprint = fingerprint(request);
-	return storage.transaction(async (transaction) => {
-		const stored = await transaction.read(replayKey);
-		if (stored !== undefined) {
-			const replay = parseCreateReplay(stored, commandFingerprint, key);
-			const owner = await transaction.read(campaignMetadata(replay.campaignId, "owner"));
-			if (owner !== principal.id) throw new ResourceUnavailableError();
-			return { result: replay.result, revision: 0 };
-		}
-		const campaignId = randomUUID();
-		const root = campaignRoot(campaignId);
-		const session = serverSession(campaignStorage(transaction, root), registry);
-		const result = await executeCommand(session, request, { campaignIdentity: identityMap(campaignId, "") });
-		const created = result.type === "campaigns" ? result.campaigns[0] : undefined;
-		if (!created || created.id !== campaignId || !session.campaign) {
-			throw new StorageError("Campaign creation identity mapping failed", root);
-		}
-		const slug = session.campaign.slug;
-		await transaction.write(campaignMetadata(campaignId, "owner"), principal.id);
-		await transaction.write(campaignMetadata(campaignId, "slug"), slug);
-		await transaction.write(assertValidKey(`${ownerIndexPrefix(principal.id)}${campaignId}`), "1");
-		await transaction.write(replayKey, JSON.stringify({ version: 1, fingerprint: commandFingerprint, campaignId, result }));
-		return { result, revision: 0 };
-	});
-}
-
-async function listCampaigns(storage: TransactionalStorage, principal: Principal, registry?: ContentRegistry): Promise<ServerCommandOutcome> {
-	return storage.transaction(async (transaction) => {
-		const ownership = new TransactionCampaignOwnership(transaction);
-		const ids = await ownership.listOwnedCampaignIds(principal.id);
-		const campaigns: { id: string; name: string; system: string }[] = [];
-		for (const id of ids) {
-			const campaignId = requireOpaqueSegment(id, "Campaign ID");
-			await requireOwnedCampaign(principal, campaignId, ownership);
-			const slug = await campaignSlug(transaction, campaignId);
-			const session = new GameSession({ storage: campaignStorage(transaction, campaignRoot(campaignId), true), ...(registry ? { registry } : {}) });
-			const campaign = await session.loadCampaign(slug);
-			campaigns.push({ id: campaignId, name: campaign.name, system: campaign.systemLine });
-		}
-		return { result: { type: "campaigns", campaigns } };
-	});
-}
-
-async function executeCampaignRead(
-	storage: TransactionalStorage,
-	principal: Principal,
-	request: CommandRequest,
-	campaignId: string,
-	registry?: ContentRegistry,
-): Promise<ServerCommandOutcome> {
-	validateMetadata(request, "read");
-	const id = requireOpaqueSegment(campaignId, "Campaign ID");
-	const root = campaignRoot(id);
-	return storage.transaction(async (transaction) => {
-		await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(transaction));
-		const slug = await campaignSlug(transaction, id);
-		const revision = await readCampaignRevision(transaction, root);
-		const playerSafeRead =
-			request.command.type === "campaign.playerView" || (request.command.type === "campaign.context" && request.command.audience === "player");
-		const result =
-			request.projection === "player" && !playerSafeRead
-				? { type: "redacted" as const }
-				: await executeCommand(serverSession(campaignStorage(transaction, root, true), registry), request, {
-						campaignIdentity: identityMap(id, slug),
-					});
-		return { result, revision };
-	});
-}
-
-async function executeCampaignMutation(
-	storage: TransactionalStorage,
-	principal: Principal,
-	request: CommandRequest,
-	campaignId: string,
-	registry?: ContentRegistry,
-): Promise<ServerCommandOutcome> {
-	validateMetadata(request, "campaign-mutation");
-	const id = requireOpaqueSegment(campaignId, "Campaign ID");
-	const root = campaignRoot(id);
-	let slug = "";
-	const receipt = await executeCampaignCommand<JsonValue>(storage, {
-		campaignRoot: root,
-		principalId: principal.id,
-		expectedRevision: request.expectedRevision!,
-		idempotencyKey: requireIdempotencyKey(request),
-		requestFingerprint: fingerprint(request),
-		authorize: async (view) => {
-			await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(view));
-			slug = await campaignSlug(view, id);
-		},
-		execute: async (transaction) => {
-			const session = serverSession(campaignStorage(transaction, root), registry);
-			const executionRequest =
-				request.projection === undefined
-					? request
-					: {
-							version: request.version,
-							command: request.command,
-							...(request.expectedRevision === undefined ? {} : { expectedRevision: request.expectedRevision }),
-							...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
-						};
-			return (await executeCommand(session, executionRequest, { campaignIdentity: identityMap(id, slug) })) as unknown as JsonValue;
-		},
-	});
-	let result = receipt.result as CommandResult;
-	if (request.projection === "player") {
-		if (result.type === "empty") {
-			// Empty mutation results contain no resource-derived data.
-		} else if (request.command.type === "campaign.roll.resolve" && result.type === "roll") {
-			const requestId = request.command.requestId;
-			result = await storage.transaction(async (transaction) => {
-				await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(transaction));
-				const currentSlug = await campaignSlug(transaction, id);
-				const campaign = await serverSession(campaignStorage(transaction, root, true), registry).loadCampaign(currentSlug);
-				const action = await campaign.readRollAction(requestId);
-				if (action?.audience !== "player" || (action.status !== "completed" && action.status !== "acknowledged") || action.result === undefined) {
-					return { type: "redacted" };
-				}
-				const safeResult = projectPlayerRollResult(result);
-				return safeResult === undefined ? { type: "redacted" } : { type: "roll", ...safeResult };
-			});
-		} else {
-			result = { type: "redacted" };
-		}
-	}
-	return { result, revision: receipt.revision };
-}
-
-async function executeAuthenticatedCommand(
-	storage: SqliteStorage,
-	principal: Principal,
-	request: CommandRequest,
-	registry?: ContentRegistry,
-): Promise<ServerCommandOutcome> {
-	const command = request.command;
-	if (command.type === "campaign.create") {
-		const created = await createCampaign(storage, principal, request, registry);
-		return request.projection === "player" ? { ...created, result: { type: "redacted" } } : created;
-	}
-	if (command.type === "campaign.list") {
-		validateMetadata(request, "read");
-		return request.projection === "player" ? { result: { type: "redacted" } } : listCampaigns(storage, principal, registry);
-	}
-	if ("campaignId" in command && command.campaignId !== undefined) {
-		return campaignMutation(command)
-			? executeCampaignMutation(storage, principal, request, command.campaignId, registry)
-			: executeCampaignRead(storage, principal, request, command.campaignId, registry);
-	}
-	validateMetadata(request, "read");
-	if (request.projection === "player") return { result: { type: "redacted" } };
-	const session = serverSession(new MemoryStorage(), registry);
-	return { result: await executeCommand(session, request) };
-}
-
-function protocolFailure(error: unknown): { readonly error: ProtocolError; readonly status: 400 | 401 | 403 | 404 | 409 | 500 } {
-	if (error instanceof UnauthenticatedError) return { error: { code: "UNAUTHENTICATED", message: "Authentication is required" }, status: 401 };
-	if (error instanceof ResourceUnavailableError) return { error: { code: "NOT_FOUND", message: "The requested resource is unavailable" }, status: 404 };
-	if (error instanceof StaleCampaignRevisionError) return { error: { code: "STALE_REVISION", message: error.message }, status: 409 };
-	if (error instanceof IdempotencyConflictError) return { error: { code: "IDEMPOTENCY_CONFLICT", message: error.message }, status: 409 };
-	if (error instanceof SyntaxError) return { error: { code: "INVALID_INPUT", message: "Request body must be valid JSON" }, status: 400 };
-	const protocolError = normalizeProtocolError(error);
-	const status =
-		protocolError.code === "UNAUTHENTICATED"
-			? 401
-			: protocolError.code === "UNAUTHORIZED"
-				? 403
-				: protocolError.code === "NOT_FOUND"
-					? 404
-					: protocolError.code === "STALE_REVISION" || protocolError.code === "IDEMPOTENCY_CONFLICT"
-						? 409
-						: protocolError.code === "STORAGE_FAILURE" || protocolError.code === "INTERNAL_ERROR"
-							? 500
-							: 400;
-	return {
-		error: {
-			code: protocolError.code,
-			message: protocolError.message,
-			...(protocolError.details ? { details: protocolError.details } : {}),
-		},
-		status,
-	};
 }
 
 function requireArchiveIdempotencyKey(value: string | undefined): string {
@@ -754,10 +353,12 @@ async function importArchiveForPrincipal(
 	principal: Principal,
 	archive: CampaignArchive,
 	idempotencyKey: string,
-	registry?: ContentRegistry,
+	registry: ContentRegistry | undefined,
+	signal: AbortSignal,
 ): Promise<{ readonly campaignId: string; readonly replayed: boolean }> {
 	const principalId = requireOpaqueSegment(principal.id, "Principal ID");
 	const replayKey = assertValidKey(`server/archive-imports/${principalId}/${idempotencyKey}`);
+	if (signal.aborted) throw new Error("Request aborted");
 	return storage.transaction(async (transaction) => {
 		const stored = await transaction.read(replayKey);
 		if (stored !== undefined) {
@@ -797,61 +398,59 @@ async function importArchiveForPrincipal(
 	});
 }
 
+export type ServerApp = Hono & { close(): Promise<void> };
+
 /** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
-export function createServerApp(storage: SqliteStorage, options: { readonly registry?: ContentRegistry } = {}): Hono {
-	const credentials = new LocalCredentialProvider(storage);
-	const app = new Hono();
+export interface ServerAppOptions extends CommandApplicationOptions {
+	readonly mcp?: McpEndpointOptions;
+}
+
+/** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
+export function createServerApp(storage: SqliteStorage, options: ServerAppOptions = {}): ServerApp {
+	const app = new Hono() as ServerApp;
 	const registry = options.registry ?? createRegistry(commonContent);
+	const commandApplication = createCommandApplication(storage, { ...options, registry });
 	const archivePackVersions = archiveVersionsForRegistry(registry);
 	const legacyArchivePackVersions = legacyArchiveVersionsForRegistry(registry);
-	let admittedRequests = 0;
-	let admittedArchiveTransfers = 0;
-	const maxAdmittedRequests = 64;
-	const maxAdmittedArchiveTransfers = 1;
-	// Credential lookup also uses the serialized storage queue, so admission must precede authentication.
-	const tryAdmitRequest = (archiveTransfer = false): boolean => {
-		if (admittedRequests >= maxAdmittedRequests || (archiveTransfer && admittedArchiveTransfers >= maxAdmittedArchiveTransfers)) return false;
-		admittedRequests++;
-		if (archiveTransfer) admittedArchiveTransfers++;
-		return true;
-	};
-	const releaseAdmission = (archiveTransfer = false): void => {
-		admittedRequests--;
-		if (archiveTransfer) admittedArchiveTransfers--;
-	};
-	app.post("/api/commands", async (context) => {
-		let admitted = false;
-		let playerProjection = false;
-		try {
-			if (!tryAdmitRequest()) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
+	const admission = createRequestAdmission();
+	const mcp = options.mcp ? createMcpRoute(options.mcp, commandApplication, admission, (options.federatedProviders?.mcp?.length ?? 0) > 0) : undefined;
+	let closePromise: Promise<void> | undefined;
+	app.close = () => {
+		if (closePromise) return closePromise;
+		const draining = admission.close();
+		closePromise = (async () => {
+			try {
+				await mcp?.close();
+			} finally {
+				await draining;
 			}
-			admitted = true;
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
+		})();
+		return closePromise;
+	};
+	if (mcp) {
+		app.all("/mcp", (context) => mcp.fetch(context.req.raw));
+		app.all("/.well-known/oauth-protected-resource/mcp", (context) => mcp.fetch(context.req.raw));
+	}
+	const busy = (context: Context) =>
+		context.json(
+			{ version: PROTOCOL_VERSION, error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" } } satisfies CommandResponse,
+			503,
+		);
+	app.post("/api/commands", async (context) => {
+		const scope = admission.admit(context.req.raw);
+		if (!scope) return busy(context);
+		try {
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
-			const request = parseCommandRequest(await readRequestBody(context.req.raw));
-			playerProjection = request.projection === "player" || request.command.type === "campaign.playerView";
-			enforceCommandBounds(request);
-			const outcome = await executeAuthenticatedCommand(storage, principal, request, registry);
-			return context.json({
-				version: PROTOCOL_VERSION,
-				result: outcome.result,
-				...(outcome.revision === undefined ? {} : { revision: outcome.revision }),
-			} satisfies CommandResponse);
+			const input = await scope.track(readRequestBody(context.req.raw, MAX_REQUEST_BYTES, scope));
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const response = await scope.track(commandApplication.execute(principal, input));
+			return context.json(response, response.error ? protocolErrorStatus(response.error.code) : 200);
 		} catch (error) {
-			if (playerProjection) {
-				return context.json(
-					{ version: PROTOCOL_VERSION, error: { code: "NOT_FOUND", message: "The requested resource is unavailable" } } satisfies CommandResponse,
-					404,
-				);
-			}
 			if (error instanceof PayloadTooLargeError) {
 				return context.json(
 					{ version: PROTOCOL_VERSION, error: { code: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${MAX_REQUEST_BYTES} bytes` } },
@@ -861,29 +460,26 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission();
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.get("/api/campaigns/:campaignId/archive", async (context) => {
-		let admitted = false;
+		const scope = admission.admit(context.req.raw, true);
+		if (!scope) return busy(context);
 		try {
-			if (!tryAdmitRequest(true)) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
-			}
-			admitted = true;
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const campaignId = requireOpaqueSegment(context.req.param("campaignId"), "Campaign ID");
-			const archive = await storage.transaction(async (transaction) => {
-				await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
-				const slug = await campaignSlug(transaction, campaignId);
-				return exportCampaignArchive(campaignStorage(transaction, campaignRoot(campaignId), true), slug, archivePackVersions);
-			});
+			const archive = await scope.track(
+				storage.transaction(async (transaction) => {
+					await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
+					const slug = await campaignSlug(transaction, campaignId);
+					return exportCampaignArchive(campaignStorage(transaction, campaignRoot(campaignId), true), slug, archivePackVersions);
+				}),
+			);
 			return context.json(archive);
 		} catch (error) {
 			if (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE") {
@@ -892,29 +488,24 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission(true);
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.post("/api/campaigns/import", async (context) => {
-		let admitted = false;
+		const scope = admission.admit(context.req.raw, true);
+		if (!scope) return busy(context);
 		try {
-			if (!tryAdmitRequest(true)) {
-				return context.json(
-					{
-						version: PROTOCOL_VERSION,
-						error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" },
-					} satisfies CommandResponse,
-					503,
-				);
-			}
-			admitted = true;
-			const principal = await authenticateBearer(context.req.header("authorization"), credentials, []);
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const principal = await scope.track(commandApplication.authenticate(context.req.header("authorization"), "api"));
+			scope.principal = principal;
+			if (scope.signal.aborted) throw new Error("Request aborted");
 			const contentType = context.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
 			if (contentType !== "application/json") throw new ProtocolValidationError("Content-Type must be application/json");
 			const idempotencyKey = requireArchiveIdempotencyKey(context.req.header("idempotency-key"));
 			let archive: CampaignArchive;
 			try {
-				archive = parseCampaignArchive(await readRequestBody(context.req.raw, MAX_ARCHIVE_BYTES));
+				archive = parseCampaignArchive(await scope.track(readRequestBody(context.req.raw, MAX_ARCHIVE_BYTES, scope)));
 			} catch (error) {
 				if (error instanceof CampaignArchiveError) {
 					if (error.code === "ARCHIVE_TOO_LARGE") throw error;
@@ -923,7 +514,8 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 				throw error;
 			}
 			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
-			const imported = await importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry);
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const imported = await scope.track(importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry, scope.signal));
 			return context.json({ campaignId: imported.campaignId, slug: archive.campaignSlug }, imported.replayed ? 200 : 201);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError || (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE")) {
@@ -932,7 +524,8 @@ export function createServerApp(storage: SqliteStorage, options: { readonly regi
 			const failure = protocolFailure(error);
 			return context.json({ version: PROTOCOL_VERSION, error: failure.error } satisfies CommandResponse, failure.status);
 		} finally {
-			if (admitted) releaseAdmission(true);
+			scope.markDispatchDone();
+			scope.markDeliveryDone();
 		}
 	});
 	app.onError((error, context) => {

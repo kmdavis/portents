@@ -639,6 +639,7 @@ describe("local and self-hosted command server", () => {
 				revision = response.body.revision;
 				return response.body.result;
 			};
+			const snapshotDurableStorage = async () => Promise.all((await storage.list("")).map(async (key) => [key, await storage.read(key)] as const));
 			const playerView = async () => postCommand(app, owner.credential, { type: "campaign.playerView", campaignId }, { projection: "player" });
 
 			await mutate({ type: "campaign.scene", campaignId, summary: "PRIVATE_SCENE_SENTINEL" });
@@ -909,7 +910,7 @@ describe("local and self-hosted command server", () => {
 				{ type: "campaign.roll.resolve", campaignId, requestId: "player_roll" },
 				{ projection: "player", expectedRevision: resolveAt, idempotencyKey: resolutionKey },
 			);
-			assert.equal(resolved.body.result?.type, "roll");
+			assert.equal(resolved.body.result?.type, "roll", JSON.stringify(resolved.body));
 			if (resolved.body.revision === undefined) throw new Error("roll resolution returned no revision");
 			revision = resolved.body.revision;
 			const actionPath = `${root}/actions/player_roll.json`;
@@ -966,7 +967,59 @@ describe("local and self-hosted command server", () => {
 			);
 			assert.equal(outsiderReplay.status, 404);
 			assert.doesNotMatch(JSON.stringify(outsiderReplay.body), /PUBLIC_ROLL_REASON|PRIVATE_|GM_/);
-			await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" });
+			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "player_roll", audience: "player" });
+			const acknowledgeAt = revision;
+			const acknowledgeKey = "strict-player-roll-acknowledge";
+			const acknowledgeActionPath = `${root}/actions/player_roll.json`;
+			const playerAcknowledge = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: acknowledgeAt, idempotencyKey: acknowledgeKey },
+			);
+			assert.equal(playerAcknowledge.body.result?.type, "empty");
+			if (playerAcknowledge.body.revision === undefined) throw new Error("player acknowledge returned no revision");
+			revision = playerAcknowledge.body.revision;
+			const acknowledgeAction = await storage.read(acknowledgeActionPath);
+			const acknowledgeReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: acknowledgeAt, idempotencyKey: acknowledgeKey },
+			);
+			assert.deepEqual(acknowledgeReplay.body, playerAcknowledge.body);
+			assert.equal(await storage.read(acknowledgeActionPath), acknowledgeAction);
+
+			const playerDeclineRequest = await mutate({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "player_decline",
+				expression: "1d20",
+				reason: "player decline test",
+				audience: "player",
+			});
+			assert.equal(playerDeclineRequest?.type, "empty");
+			const declineAt = revision;
+			const declineKey = "strict-player-roll-decline";
+			const declineActionPath = `${root}/actions/player_decline.json`;
+			const playerDecline = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.decline", campaignId, requestId: "player_decline" },
+				{ projection: "player", expectedRevision: declineAt, idempotencyKey: declineKey },
+			);
+			assert.equal(playerDecline.body.result?.type, "empty");
+			if (playerDecline.body.revision === undefined) throw new Error("player decline returned no revision");
+			revision = playerDecline.body.revision;
+			const declineAction = await storage.read(declineActionPath);
+			const declineReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.decline", campaignId, requestId: "player_decline" },
+				{ projection: "player", expectedRevision: declineAt, idempotencyKey: declineKey },
+			);
+			assert.deepEqual(declineReplay.body, playerDecline.body);
+			assert.equal(await storage.read(declineActionPath), declineAction);
 
 			const gmRequest = await mutate({
 				type: "campaign.roll.request",
@@ -978,6 +1031,7 @@ describe("local and self-hosted command server", () => {
 			});
 			assert.equal(gmRequest?.type, "empty");
 			const gmResolveAt = revision;
+			const gmRejectedStorage = await snapshotDurableStorage();
 			const gmResolutionKey = "strict-gm-roll-resolution";
 			const gmResolution = await postCommand(
 				app,
@@ -985,19 +1039,139 @@ describe("local and self-hosted command server", () => {
 				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll_2" },
 				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: gmResolutionKey },
 			);
-			assert.deepEqual(gmResolution.body.result, { type: "redacted" });
-			if (gmResolution.body.revision === undefined) throw new Error("GM roll resolution returned no revision");
-			revision = gmResolution.body.revision;
+			assert.equal(gmResolution.status, 404);
+			assert.deepEqual(gmResolution.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+			assert.equal(gmResolution.body.revision, undefined);
+			const gmDecline = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.decline", campaignId, requestId: "gm_roll_2" },
+				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: "strict-gm-roll-decline" },
+			);
+			const gmAcknowledge = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.acknowledge", campaignId, requestId: "gm_roll_2" },
+				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: "strict-gm-roll-acknowledge" },
+			);
+			for (const rejected of [gmDecline, gmAcknowledge]) {
+				assert.equal(rejected.status, 404);
+				assert.deepEqual(rejected.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+				assert.equal(rejected.body.revision, undefined);
+			}
+			assert.deepEqual(await snapshotDurableStorage(), gmRejectedStorage, "player lifecycle rejection must not change state or create receipts");
+			assert.doesNotMatch(JSON.stringify([gmResolution.body, gmDecline.body, gmAcknowledge.body]), /GM_ROLL_REPLAY_SENTINEL/);
+			assert.equal((await postCommand(app, owner.credential, { type: "campaign.brief", campaignId })).body.revision, gmResolveAt);
 			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "gm_roll_2", audience: "player" });
-			const allowedReplay = await postCommand(
+			const newlyPlayerProjected = await postCommand(
 				app,
 				owner.credential,
 				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_roll_2" },
-				{ projection: "player", expectedRevision: gmResolveAt, idempotencyKey: gmResolutionKey },
+				{ projection: "player", expectedRevision: revision, idempotencyKey: "strict-gm-roll-resolution-new" },
 			);
-			assert.equal(allowedReplay.body.result?.type, "roll");
-			assert.equal(allowedReplay.body.revision, gmResolution.body.revision);
-
+			assert.equal(newlyPlayerProjected.body.result?.type, "roll");
+			assert.equal(newlyPlayerProjected.body.revision, revision + 1);
+			revision = newlyPlayerProjected.body.revision!;
+			await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "gm_roll_2" });
+			const gmReplayRequest = await mutate({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "gm_replay",
+				expression: "1d20",
+				reason: "GM replay audience test",
+				audience: "gm",
+			});
+			assert.equal(gmReplayRequest?.type, "empty");
+			const gmReplayRevision = revision;
+			const gmReplayKey = "strict-gm-replay-resolution";
+			const gmResolved = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_replay" },
+				{ expectedRevision: gmReplayRevision, idempotencyKey: gmReplayKey },
+			);
+			assert.equal(gmResolved.body.result?.type, "roll");
+			if (gmResolved.body.revision === undefined) throw new Error("GM replay test resolve returned no revision");
+			revision = gmResolved.body.revision;
+			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "gm_replay", audience: "player" });
+			const newlyVisibleReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "gm_replay" },
+				{ projection: "player", expectedRevision: gmReplayRevision, idempotencyKey: gmReplayKey },
+			);
+			assert.equal(newlyVisibleReplay.body.result?.type, "roll");
+			assert.equal(newlyVisibleReplay.body.revision, gmResolved.body.revision);
+			await mutate({ type: "campaign.roll.acknowledge", campaignId, requestId: "gm_replay" });
+			const legacyRequest = await mutate({
+				type: "campaign.roll.request",
+				campaignId,
+				requestId: "legacy_roll",
+				expression: "1d20",
+				reason: "legacy audience test",
+				audience: "player",
+			});
+			assert.equal(legacyRequest?.type, "empty");
+			const legacyPath = `${root}/actions/legacy_roll.json`;
+			const legacyActionText = await storage.read(legacyPath);
+			if (legacyActionText === undefined) throw new Error("legacy test action was not persisted");
+			const legacyAction = JSON.parse(legacyActionText) as Record<string, unknown>;
+			delete legacyAction.audience;
+			await storage.write(legacyPath, `${JSON.stringify(legacyAction)}\n`);
+			const legacyRevision = revision;
+			const legacyRejectedStorage = await snapshotDurableStorage();
+			const lifecycleCases = [
+				["campaign.roll.resolve", "legacy-player-resolve"],
+				["campaign.roll.decline", "legacy-player-decline"],
+				["campaign.roll.acknowledge", "legacy-player-acknowledge"],
+			] as const;
+			for (const [type, key] of lifecycleCases) {
+				const missing = await postCommand(
+					app,
+					owner.credential,
+					{ type, campaignId, requestId: "missing_roll" },
+					{ projection: "player", expectedRevision: legacyRevision, idempotencyKey: `${key}-missing` },
+				);
+				assert.equal(missing.status, 404);
+				assert.deepEqual(missing.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+			}
+			await storage.write(legacyPath, `${JSON.stringify({ ...legacyAction, audience: "unknown" })}\n`);
+			for (const [type, key] of lifecycleCases) {
+				const unknownAudience = await postCommand(
+					app,
+					owner.credential,
+					{ type, campaignId, requestId: "legacy_roll" },
+					{ projection: "player", expectedRevision: legacyRevision, idempotencyKey: `${key}-unknown` },
+				);
+				assert.equal(unknownAudience.status, 404);
+				assert.deepEqual(unknownAudience.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+			}
+			await storage.write(legacyPath, `${JSON.stringify(legacyAction)}\n`);
+			for (const [type, key] of lifecycleCases) {
+				const rejected = await postCommand(
+					app,
+					owner.credential,
+					{ type, campaignId, requestId: "legacy_roll" },
+					{ projection: "player", expectedRevision: legacyRevision, idempotencyKey: key },
+				);
+				assert.equal(rejected.status, 404);
+				assert.deepEqual(rejected.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+			}
+			assert.deepEqual(await snapshotDurableStorage(), legacyRejectedStorage, "legacy-audience lifecycle rejection must not create receipts");
+			assert.equal((await postCommand(app, owner.credential, { type: "campaign.brief", campaignId })).body.revision, legacyRevision);
+			for (const [type, key] of [
+				["campaign.roll.resolve", "outsider-player-resolve"],
+				["campaign.roll.decline", "outsider-player-decline"],
+				["campaign.roll.acknowledge", "outsider-player-acknowledge"],
+			] as const) {
+				const denied = await postCommand(
+					app,
+					outsider.credential,
+					{ type, campaignId, requestId: "legacy_roll" },
+					{ projection: "player", expectedRevision: legacyRevision, idempotencyKey: key },
+				);
+				assert.equal(denied.status, 404);
+			}
 			assert.equal(await credentials.revoke("player-view-owner", owner.id), true);
 			const revokedReplay = await postCommand(
 				app,

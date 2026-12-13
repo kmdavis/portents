@@ -33,7 +33,7 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "node --experimental-strip-types --conditions=development src/cli.ts",
     "start": "node dist/cli.js",
-    "test": "node --conditions=development --test src/server.test.ts src/sqlite-storage.test.ts src/runtime.test.ts src/archive.test.ts",
+    "test": "node --conditions=development --test src/server.test.ts src/sqlite-storage.test.ts src/runtime.test.ts src/archive.test.ts src/request-admission.test.ts src/mcp.test.ts src/mcp-transport.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
@@ -44,10 +44,12 @@
     "@portents/identity": "workspace:*",
     "@portents/client": "workspace:*",
     "@portents/engine": "workspace:*",
+    "@portents/mcp": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "hono": "^4.7.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@types/better-sqlite3": "^7.6.13"
   },
   "engines": {

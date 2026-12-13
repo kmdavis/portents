@@ -11,8 +11,9 @@ can be spotted.
 > **Status: the authenticated server/client foundation is implemented.** The
 > #6–13 work and package-boundary work #87–89 are in `main`. The local and
 > self-hosted server, CLI/Pi clients, and server-backed website campaign path
-> exist; managed hosting and broader platform integrations remain open.
-
+> exist. Optional authenticated MCP access is documented in the
+> [server guide](packages/server/README.md); rich MCP Apps, hosted identity, and
+> managed hosting remain separate work.
 ## Packages
 
 | Package | Directory | What it is |
@@ -51,9 +52,9 @@ See the [engine integration guide](packages/engine/README.md) and
 - **Experimental:** `@portents/room` is single-process coordination only.
   OMP/Tern support remains a capability spike, not a supported rich UI.
 - **Deferred:** managed hosting, hosted account registration and readiness
-  (#24–28), MCP/app integrations and distribution (#18–23; the guidance package
-  itself exists), OMP/Tern rich UI (#15), and campaign-owned binary assets
-  (#41). Local/self-hosted support is not a hosted production-readiness claim.
+  (#24–28), rich MCP App integrations and distribution (#19–23), OMP/Tern rich
+  UI (#15), and campaign-owned binary assets (#41). Local/self-hosted support
+  is not a hosted production-readiness claim.
 
 ## The two ideas
 

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { PROTOCOL_VERSION, type CommandResponse } from "@portents/client/protocol";
 import { createServerApp } from "./app.ts";
@@ -63,6 +65,62 @@ it("starts on an OS-assigned ephemeral port when explicitly requested", async ()
 	} finally {
 		await server.close();
 	}
+});
+
+it("does not expose an MCP route when MCP is not configured", async () => {
+	const dataDir = temp();
+	await installLocalServer({ dataDir });
+	const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+	try {
+		const response = await fetch(`http://${server.host}:${server.port}/mcp`, {
+			method: "POST",
+			headers: { host: `127.0.0.1:${server.port}`, "content-type": "application/json" },
+			body: "{}",
+		});
+		assert.equal(response.status, 404);
+	} finally {
+		await server.close();
+	}
+});
+
+describe("MCP CLI options", () => {
+	const cliPath = fileURLToPath(new URL("./cli.ts", import.meta.url));
+	const runCli = (...args: string[]) =>
+		spawnSync(process.execPath, ["--experimental-strip-types", "--conditions=development", cliPath, ...args], { encoding: "utf8" });
+
+	it("documents MCP options and rejects them outside start", () => {
+		const help = runCli("--help");
+		assert.equal(help.status, 0, help.stderr);
+		assert.match(help.stdout, /--mcp-url URL/);
+		assert.match(help.stdout, /--mcp-origin ORIGIN/);
+		assert.match(help.stdout, /repeatable/);
+
+		const nonStart = runCli("install", "--mcp-url", "https://example.test/mcp");
+		assert.notEqual(nonStart.status, 0);
+		assert.match(nonStart.stderr, /only with start/);
+		const originOnly = runCli("start", "--mcp-origin", "https://example.test");
+		assert.notEqual(originOnly.status, 0);
+		assert.match(originOnly.stderr, /requires --mcp-url/);
+	});
+
+	it("accepts repeatable MCP origins through the actual start parser", async () => {
+		const dataDir = temp();
+		await installLocalServer({ dataDir });
+		const result = runCli(
+			"start",
+			"--data-dir",
+			dataDir,
+			"--mcp-url",
+			"http://127.0.0.1:7331/mcp",
+			"--mcp-origin",
+			"https://one.example",
+			"--mcp-origin",
+			"null",
+		);
+		assert.notEqual(result.status, 0);
+		assert.doesNotMatch(result.stderr, /cannot be specified more than once/);
+		assert.match(result.stderr, /origin/i);
+	});
 });
 
 it("allows only configured browser origins to preflight and call commands", async () => {

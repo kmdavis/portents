@@ -6,7 +6,7 @@ const usage = `Portents local/self-hosted server
 
 Usage:
   portents-server install [--data-dir PATH] [--host HOST] [--port PORT]
-  portents-server start   [--data-dir PATH] [--host HOST] [--port PORT]
+  portents-server start   [--data-dir PATH] [--host HOST] [--port PORT] [--mcp-url URL] [--mcp-origin ORIGIN ...]
   portents-server backup  --destination PATH [--data-dir PATH]
   portents-server restore --source PATH [--data-dir PATH]
   portents-server credential-rotate [--data-dir PATH]
@@ -15,6 +15,9 @@ Environment:
   PORTENTS_DATA_DIR  Data directory (default: ~/.portents)
   PORTENTS_HOST      Listen address (default: 127.0.0.1)
   PORTENTS_PORT      Listen port (default: ${DEFAULT_SERVER_PORT})
+  --mcp-url URL       Enable the authenticated MCP endpoint at this public URL
+  --mcp-origin ORIGIN Allow a browser origin for MCP (repeatable; requires --mcp-url)
+
 
 The install command prints a bearer credential once. If it is lost, use
 credential-rotate with local filesystem access; there is no HTTP recovery route.
@@ -29,12 +32,20 @@ async function main(argv: readonly string[]): Promise<void> {
 			port: { type: "string" },
 			destination: { type: "string" },
 			source: { type: "string" },
+			"mcp-url": { type: "string" },
+			"mcp-origin": { type: "string", multiple: true },
 			help: { type: "boolean", short: "h" },
 		},
 		allowPositionals: true,
 		strict: true,
 	});
 	const [command, ...extra] = parsed.positionals;
+	const mcpUrl = parsed.values["mcp-url"];
+	const mcpOrigins = parsed.values["mcp-origin"] ?? [];
+	if (mcpOrigins.length > 0 && mcpUrl === undefined) throw new Error("--mcp-origin requires --mcp-url");
+	if ((mcpUrl !== undefined || mcpOrigins.length > 0) && command !== "start") {
+		throw new Error("--mcp-url and --mcp-origin are supported only with start");
+	}
 	if (parsed.values.help || !command || command === "help") {
 		if (extra.length) throw new Error("Unexpected positional arguments");
 		process.stdout.write(usage);
@@ -49,6 +60,7 @@ async function main(argv: readonly string[]): Promise<void> {
 		...(parsed.values["data-dir"] === undefined ? {} : { dataDir: parsed.values["data-dir"] }),
 		...(parsed.values.host === undefined ? {} : { host: parsed.values.host }),
 		...(port === undefined ? {} : { port }),
+		...(mcpUrl === undefined ? {} : { mcp: { publicUrl: mcpUrl, ...(mcpOrigins.length ? { allowedOrigins: mcpOrigins } : {}) } }),
 	};
 	switch (command) {
 		case "install": {

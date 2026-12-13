@@ -25,6 +25,7 @@ export {
 } from "./protocol.ts";
 export {
 	createCommandClient,
+	parseCommandResponseForRequest,
 	parseCommandResponse,
 	ProtocolCommandError,
 	type CommandClientOptions,

@@ -8,6 +8,7 @@ import {
 	ProtocolValidationError,
 	PROTOCOL_VERSION,
 	serializeCommandRequest,
+	type CommandRequest,
 	type Command,
 	type CommandResponse,
 	type CommandResult,
@@ -618,6 +619,47 @@ function rollResultMatchesCommand(command: Command, result: Extract<CommandResul
 	}
 }
 
+/** Validate a response envelope and its correspondence to the originating request. */
+export function parseCommandResponseForRequest(request: CommandRequest, value: unknown): CommandResponse {
+	const response = parseCommandResponse(value);
+	if (response.error !== undefined) return response;
+	if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
+	const { command } = request;
+	if (command.type === "campaign.context" && response.result.type === "context" && response.result.audience !== command.audience) {
+		throw new ProtocolValidationError("Response context audience does not match the command");
+	}
+	if (response.result.type === "redacted") {
+		if (request.projection !== "player") throw new ProtocolValidationError("Redacted results require the player projection");
+	} else if (!expectedResultTypes(command).includes(response.result.type)) {
+		throw new ProtocolValidationError("Response result does not match the command type");
+	}
+	if (response.result.type === "roll" && !rollResultMatchesCommand(command, response.result)) {
+		throw new ProtocolValidationError("Roll response does not match the command");
+	}
+	return response;
+}
+
+/** A typed client over a transport that accepts a JSON request body. */
+export function createCommandClient(transport: (body: string) => Promise<unknown>): CommandClient {
+	async function send<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }> {
+		const request: CommandRequest = {
+			version: PROTOCOL_VERSION,
+			command,
+			...options,
+		};
+		const response = parseCommandResponseForRequest(request, await transport(serializeCommandRequest(request)));
+		if (response.error !== undefined) throw new ProtocolCommandError(response.error);
+		if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
+		return { result: response.result as ResultFor<C> | RedactedResult, ...(response.revision === undefined ? {} : { revision: response.revision }) };
+	}
+	const execute = async (command: Command, options?: CommandClientOptions) => (await send(command, options)).result;
+	const executeWithRevision = async (command: Command, options?: CommandClientOptions) => send(command, options);
+	return {
+		execute: execute as CommandClient["execute"],
+		executeWithRevision: executeWithRevision as CommandClient["executeWithRevision"],
+	};
+}
+
 export interface CommandClientOptions {
 	readonly expectedRevision?: number;
 	readonly idempotencyKey?: string;
@@ -637,39 +679,4 @@ export interface CommandClient {
 		options: CommandClientOptions & { readonly projection: "player" },
 	): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
 	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
-}
-
-/** A typed client over a transport that accepts a JSON request body. */
-export function createCommandClient(transport: (body: string) => Promise<unknown>): CommandClient {
-	async function send<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }> {
-		const response = parseCommandResponse(
-			await transport(
-				serializeCommandRequest({
-					version: PROTOCOL_VERSION,
-					command,
-					...options,
-				}),
-			),
-		);
-		if (response.error !== undefined) throw new ProtocolCommandError(response.error);
-		if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
-		if (command.type === "campaign.context" && response.result.type === "context" && response.result.audience !== command.audience) {
-			throw new ProtocolValidationError("Response context audience does not match the command");
-		}
-		if (response.result.type === "redacted") {
-			if (options?.projection !== "player") throw new ProtocolValidationError("Redacted results require the player projection");
-		} else if (!expectedResultTypes(command).includes(response.result.type)) {
-			throw new ProtocolValidationError("Response result does not match the command type");
-		}
-		if (response.result.type === "roll" && !rollResultMatchesCommand(command, response.result)) {
-			throw new ProtocolValidationError("Roll response does not match the command");
-		}
-		return { result: response.result as ResultFor<C> | RedactedResult, ...(response.revision === undefined ? {} : { revision: response.revision }) };
-	}
-	const execute = async (command: Command, options?: CommandClientOptions) => (await send(command, options)).result;
-	const executeWithRevision = async (command: Command, options?: CommandClientOptions) => send(command, options);
-	return {
-		execute: execute as CommandClient["execute"],
-		executeWithRevision: executeWithRevision as CommandClient["executeWithRevision"],
-	};
 }
