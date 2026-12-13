@@ -46,7 +46,12 @@ const base = {
 		peerDependencies: { "@portents/client": "workspace:*" },
 		devDependencies: { "@portents/client": "workspace:*" },
 	}),
-	"packages/server/package.json": manifest("@portents/server", { dependencies: { "@portents/engine": "workspace:*" } }),
+	"packages/mcp/package.json": manifest("@portents/mcp", {
+		dependencies: { "@portents/client": "workspace:*" },
+	}),
+	"packages/server/package.json": manifest("@portents/server", {
+		dependencies: { "@portents/engine": "workspace:*", "@portents/mcp": "workspace:*" },
+	}),
 };
 const check = (files) => analyzePackageBoundaries(fixture({ ...base, ...files }));
 
@@ -121,6 +126,33 @@ test("rejects a workspace package without an explicit graph policy", () => {
 		"packages/unreviewed/package.json": manifest("@portents/unreviewed"),
 	});
 	assert.ok(errors.some((error) => error.includes("Unlisted workspace package @portents/unreviewed")));
+});
+test("keeps the MCP adapter isolated and server-only", () => {
+	const errors = check({
+		"packages/mcp/package.json": manifest("@portents/mcp", {
+			dependencies: {
+				"@portents/client": "workspace:*",
+				"@portents/server": "workspace:*",
+				"@portents/engine": "workspace:*",
+				"@modelcontextprotocol/server": "2.5.0",
+				"better-sqlite3": "^13.2.0",
+			},
+		}),
+		"packages/mcp/src/index.ts":
+			'import "@portents/server";\nimport "@portents/engine";\nimport "@portents/identity";\nimport "@portents/content";\nimport "better-sqlite3";\nimport "@modelcontextprotocol/server";\n',
+		"packages/server/src/mcp.ts": 'import "@portents/mcp";\n',
+		"packages/client/src/mcp.ts": 'import "@portents/mcp";\nimport "@modelcontextprotocol/server";\n',
+	});
+	assert.ok(errors.some((error) => error.includes("@portents/mcp must not depend on @portents/server")));
+	assert.ok(errors.some((error) => error.includes("@portents/mcp must not depend on @portents/engine")));
+	assert.ok(errors.some((error) => error.includes("@portents/mcp") && error.includes("imports forbidden @portents/identity")));
+	assert.ok(errors.some((error) => error.includes("@portents/mcp") && error.includes("imports forbidden @portents/content")));
+	assert.ok(errors.some((error) => error.includes("@portents/client") && error.includes("forbidden @portents/mcp")));
+	assert.ok(errors.some((error) => error.includes("@portents/mcp must not declare browser-incompatible better-sqlite3 in dependencies")));
+	assert.ok(errors.some((error) => error.includes("@portents/mcp") && error.includes("imports browser-incompatible better-sqlite3")));
+	assert.ok(!errors.some((error) => error.includes("@portents/server/src/mcp.ts") && error.includes("forbidden @portents/mcp")));
+	assert.ok(errors.some((error) => error.includes("@portents/client") && error.includes("browser-incompatible @modelcontextprotocol/server")));
+	assert.ok(!errors.some((error) => error.includes("@portents/mcp") && error.includes("browser-incompatible @modelcontextprotocol/server")));
 });
 test("rejects browser-incompatible runtime dependencies in every manifest category and through npm aliases", () => {
 	const errors = check({

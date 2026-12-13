@@ -19,11 +19,7 @@ import {
 	type Storage,
 	type ContentRegistry,
 } from "@portents/core";
-import {
-	requireOwnedCampaign,
-	ResourceUnavailableError,
-	type Principal,
-} from "@portents/identity";
+import { requireOwnedCampaign, ResourceUnavailableError, type Principal } from "@portents/identity";
 import { commonContent } from "@portents/content";
 import { Hono, type Context } from "hono";
 import { GameSession } from "@portents/engine";
@@ -46,8 +42,8 @@ import {
 	campaignStorage,
 	TransactionCampaignOwnership,
 	campaignSlug,
-	identityMap,
 } from "./campaign-access.ts";
+import { createMcpRoute, type McpEndpointOptions } from "./mcp.ts";
 import { createCommandApplication, protocolErrorStatus, protocolFailure, type CommandApplicationOptions } from "./command-application.ts";
 
 function serverSession(storage: Storage, registry?: ContentRegistry): GameSession {
@@ -78,9 +74,6 @@ function legacyArchiveVersionsForRegistry(registry: ContentRegistry): readonly {
 	return packs.map(contentPackVersion).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
-
-
-
 const MAX_REQUEST_BYTES = 1024 * 1024;
 class PayloadTooLargeError extends Error {}
 
@@ -89,7 +82,9 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES, s
 	if (declaredLength !== null && Number(declaredLength) > maxBytes) throw new PayloadTooLargeError();
 	if (!request.body) throw new ProtocolValidationError("Request body must be valid JSON");
 	const reader = request.body.getReader();
-	const abortReader = () => { void reader.cancel(scope?.signal.reason); };
+	const abortReader = () => {
+		void reader.cancel(scope?.signal.reason);
+	};
 	if (scope?.signal.aborted) abortReader();
 	else scope?.signal.addEventListener("abort", abortReader, { once: true });
 	const chunks: Uint8Array[] = [];
@@ -117,9 +112,6 @@ async function readRequestBody(request: Request, maxBytes = MAX_REQUEST_BYTES, s
 	}
 	return JSON.parse(new TextDecoder().decode(bytes));
 }
-
-
-
 
 function requireArchiveIdempotencyKey(value: string | undefined): string {
 	if (!value || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
@@ -361,10 +353,12 @@ async function importArchiveForPrincipal(
 	principal: Principal,
 	archive: CampaignArchive,
 	idempotencyKey: string,
-	registry?: ContentRegistry,
+	registry: ContentRegistry | undefined,
+	signal: AbortSignal,
 ): Promise<{ readonly campaignId: string; readonly replayed: boolean }> {
 	const principalId = requireOpaqueSegment(principal.id, "Principal ID");
 	const replayKey = assertValidKey(`server/archive-imports/${principalId}/${idempotencyKey}`);
+	if (signal.aborted) throw new Error("Request aborted");
 	return storage.transaction(async (transaction) => {
 		const stored = await transaction.read(replayKey);
 		if (stored !== undefined) {
@@ -404,22 +398,44 @@ async function importArchiveForPrincipal(
 	});
 }
 
-/** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
 export type ServerApp = Hono & { close(): Promise<void> };
 
 /** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
-export function createServerApp(storage: SqliteStorage, options: CommandApplicationOptions = {}): ServerApp {
+export interface ServerAppOptions extends CommandApplicationOptions {
+	readonly mcp?: McpEndpointOptions;
+}
+
+/** Create the authenticated HTTP API shared by local and self-hosted Node servers. */
+export function createServerApp(storage: SqliteStorage, options: ServerAppOptions = {}): ServerApp {
 	const app = new Hono() as ServerApp;
 	const registry = options.registry ?? createRegistry(commonContent);
 	const commandApplication = createCommandApplication(storage, { ...options, registry });
 	const archivePackVersions = archiveVersionsForRegistry(registry);
 	const legacyArchivePackVersions = legacyArchiveVersionsForRegistry(registry);
 	const admission = createRequestAdmission();
-	app.close = () => admission.close();
-	const busy = (context: Context) => context.json(
-		{ version: PROTOCOL_VERSION, error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" } } satisfies CommandResponse,
-		503,
-	);
+	const mcp = options.mcp ? createMcpRoute(options.mcp, commandApplication, admission, (options.federatedProviders?.mcp?.length ?? 0) > 0) : undefined;
+	let closePromise: Promise<void> | undefined;
+	app.close = () => {
+		if (closePromise) return closePromise;
+		const draining = admission.close();
+		closePromise = (async () => {
+			try {
+				await mcp?.close();
+			} finally {
+				await draining;
+			}
+		})();
+		return closePromise;
+	};
+	if (mcp) {
+		app.all("/mcp", (context) => mcp.fetch(context.req.raw));
+		app.all("/.well-known/oauth-protected-resource/mcp", (context) => mcp.fetch(context.req.raw));
+	}
+	const busy = (context: Context) =>
+		context.json(
+			{ version: PROTOCOL_VERSION, error: { code: "SERVER_BUSY", message: "The server is at capacity; retry the request" } } satisfies CommandResponse,
+			503,
+		);
 	app.post("/api/commands", async (context) => {
 		const scope = admission.admit(context.req.raw);
 		if (!scope) return busy(context);
@@ -457,11 +473,13 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 			scope.principal = principal;
 			if (scope.signal.aborted) throw new Error("Request aborted");
 			const campaignId = requireOpaqueSegment(context.req.param("campaignId"), "Campaign ID");
-			const archive = await scope.track(storage.transaction(async (transaction) => {
-				await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
-				const slug = await campaignSlug(transaction, campaignId);
-				return exportCampaignArchive(campaignStorage(transaction, campaignRoot(campaignId), true), slug, archivePackVersions);
-			}));
+			const archive = await scope.track(
+				storage.transaction(async (transaction) => {
+					await requireOwnedCampaign(principal, campaignId, new TransactionCampaignOwnership(transaction));
+					const slug = await campaignSlug(transaction, campaignId);
+					return exportCampaignArchive(campaignStorage(transaction, campaignRoot(campaignId), true), slug, archivePackVersions);
+				}),
+			);
 			return context.json(archive);
 		} catch (error) {
 			if (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE") {
@@ -496,7 +514,8 @@ export function createServerApp(storage: SqliteStorage, options: CommandApplicat
 				throw error;
 			}
 			requireCompatibleArchivePacks(archive, archivePackVersions, legacyArchivePackVersions);
-			const imported = await scope.track(importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry));
+			if (scope.signal.aborted) throw new Error("Request aborted");
+			const imported = await scope.track(importArchiveForPrincipal(storage, principal, archive, idempotencyKey, registry, scope.signal));
 			return context.json({ campaignId: imported.campaignId, slug: archive.campaignSlug }, imported.replayed ? 200 : 201);
 		} catch (error) {
 			if (error instanceof PayloadTooLargeError || (error instanceof CampaignArchiveError && error.code === "ARCHIVE_TOO_LARGE")) {

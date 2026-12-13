@@ -9,7 +9,9 @@ import { SqliteStorage } from "./sqlite-storage.ts";
 
 function deferred() {
 	let resolve!: () => void;
-	const promise = new Promise<void>((resolvePromise) => { resolve = resolvePromise; });
+	const promise = new Promise<void>((resolvePromise) => {
+		resolve = resolvePromise;
+	});
 	return { promise, resolve };
 }
 
@@ -33,7 +35,6 @@ describe("request admission lifecycle", () => {
 		await admission.close();
 	});
 
-
 	it("cancels an in-flight HTTP body read when the client aborts", async () => {
 		const storage = new SqliteStorage(":memory:");
 		const issued = await new LocalCredentialProvider(storage).issue("body-reader");
@@ -47,16 +48,20 @@ describe("request admission lifecycle", () => {
 				pulls++;
 				if (pulls === 2) pulling.resolve();
 			},
-			cancel() { cancelled.resolve(); },
+			cancel() {
+				cancelled.resolve();
+			},
 		});
 		try {
-			const responsePromise = app.fetch(new Request("http://localhost/api/commands", {
-				method: "POST",
-				headers: { authorization: `Bearer ${issued.credential}`, "content-type": "application/json" },
-				body,
-				signal: controller.signal,
-				duplex: "half",
-			} as RequestInit & { duplex: "half" }));
+			const responsePromise = app.fetch(
+				new Request("http://localhost/api/commands", {
+					method: "POST",
+					headers: { authorization: `Bearer ${issued.credential}`, "content-type": "application/json" },
+					body,
+					signal: controller.signal,
+					duplex: "half",
+				} as RequestInit & { duplex: "half" }),
+			);
 			await pulling.promise;
 			controller.abort();
 			await cancelled.promise;
@@ -71,13 +76,20 @@ describe("request admission lifecycle", () => {
 		const storage = new SqliteStorage(":memory:");
 		const verification = deferred();
 		const verifierStarted = deferred();
-		const provider = new FederatedIdentityProvider({
-			async verify() {
-				verifierStarted.resolve();
-				await verification.promise;
-				return { type: "verified", identity: { issuer: "https://issuer.example", subject: "member" } };
+		const provider = new FederatedIdentityProvider(
+			{
+				async verify() {
+					verifierStarted.resolve();
+					await verification.promise;
+					return { type: "verified", identity: { issuer: "https://issuer.example", subject: "member" } };
+				},
 			},
-		}, { async findPrincipal() { return "federated-owner"; } });
+			{
+				async findPrincipal() {
+					return "federated-owner";
+				},
+			},
+		);
 		const originalTransaction = storage.transaction.bind(storage);
 		let transactionCalls = 0;
 		storage.transaction = <T>(operation: (transaction: Storage) => Promise<T>) => {
@@ -86,14 +98,18 @@ describe("request admission lifecycle", () => {
 		};
 		const app = createServerApp(storage, { federatedProviders: { api: [provider] } });
 		try {
-			const responsePromise = app.fetch(new Request("http://localhost/api/commands", {
-				method: "POST",
-				headers: { authorization: "Bearer external-token", "content-type": "application/json" },
-				body: JSON.stringify({ type: "campaign.list" }),
-			}));
+			const responsePromise = app.fetch(
+				new Request("http://localhost/api/commands", {
+					method: "POST",
+					headers: { authorization: "Bearer external-token", "content-type": "application/json" },
+					body: JSON.stringify({ type: "campaign.list" }),
+				}),
+			);
 			await verifierStarted.promise;
 			let closeResolved = false;
-			const closing = app.close().then(() => { closeResolved = true; });
+			const closing = app.close().then(() => {
+				closeResolved = true;
+			});
 			await Promise.resolve();
 			assert.equal(closeResolved, false);
 			verification.resolve();
@@ -121,18 +137,22 @@ describe("request admission lifecycle", () => {
 			});
 		const app = createServerApp(storage);
 		try {
-			const responsePromise = app.fetch(new Request("http://localhost/api/commands", {
-				method: "POST",
-				headers: { authorization: `Bearer ${credential.credential}`, "content-type": "application/json" },
-				body: JSON.stringify({
-					version: PROTOCOL_VERSION,
-					command: { type: "campaign.create", name: "Drain test", system: "5e" },
-					idempotencyKey: "drain-create",
+			const responsePromise = app.fetch(
+				new Request("http://localhost/api/commands", {
+					method: "POST",
+					headers: { authorization: `Bearer ${credential.credential}`, "content-type": "application/json" },
+					body: JSON.stringify({
+						version: PROTOCOL_VERSION,
+						command: { type: "campaign.create", name: "Drain test", system: "5e" },
+						idempotencyKey: "drain-create",
+					}),
 				}),
-			}));
+			);
 			await transactionStarted.promise;
 			let closeResolved = false;
-			const closing = app.close().then(() => { closeResolved = true; });
+			const closing = app.close().then(() => {
+				closeResolved = true;
+			});
 			await Promise.resolve();
 			assert.equal(closeResolved, false);
 			releaseTransaction.resolve();
@@ -161,7 +181,9 @@ describe("request admission lifecycle", () => {
 		scope.markDispatchDone();
 		scope.markDeliveryDone();
 		let closeResolved = false;
-		void closing.then(() => { closeResolved = true; });
+		void closing.then(() => {
+			closeResolved = true;
+		});
 		await Promise.resolve();
 		assert.equal(closeResolved, false);
 		transaction.resolve();

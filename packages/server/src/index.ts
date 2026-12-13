@@ -17,6 +17,7 @@ export {
 	type RunningServer,
 	type ServerRuntimeOptions,
 } from "./runtime.ts";
+export type { McpEndpointOptions } from "./mcp.ts";
 export { SqliteStorage } from "./sqlite-storage.ts";
 export {
 	CampaignArchiveError,

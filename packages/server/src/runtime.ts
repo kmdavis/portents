@@ -6,6 +6,7 @@ import { serve } from "@hono/node-server";
 import { assertValidKey, type ContentRegistry } from "@portents/core";
 import { LocalCredentialProvider } from "@portents/identity";
 import { createServerApp, type ServerApp } from "./app.ts";
+import type { McpEndpointOptions } from "./mcp.ts";
 import type { FederatedProvidersByResource } from "./command-application.ts";
 import { SqliteStorage } from "./sqlite-storage.ts";
 
@@ -21,6 +22,8 @@ export interface ServerRuntimeOptions {
 	readonly port?: number;
 	/** Exact browser origins allowed to call the command endpoint. */
 	readonly webOrigins?: readonly string[];
+	/** Optional authenticated MCP endpoint configuration. */
+	readonly mcp?: McpEndpointOptions;
 	/** Trusted server-side content registry for this process. */
 	readonly registry?: ContentRegistry;
 	readonly federatedProviders?: FederatedProvidersByResource;
@@ -238,7 +241,7 @@ export async function startServer(options: ServerRuntimeOptions = {}): Promise<R
 		const installation = await assertInstalled(storage);
 		const host = configuredHost(options.host, installation.host);
 		const port = configuredPort(options.port, installation.port, options.port === 0);
-		app = createServerApp(storage, { registry: options.registry, federatedProviders: options.federatedProviders });
+		app = createServerApp(storage, { registry: options.registry, federatedProviders: options.federatedProviders, mcp: options.mcp });
 		const activeServer = serve({
 			fetch: browserCommandFetch(app.fetch, webOrigins),
 			hostname: host,

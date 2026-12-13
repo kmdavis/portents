@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 import { builtinModules } from "node:module";
 const forbidden = {
-	"@portents/client": new Set(["@portents/engine", "@portents/server", "@portents/content", "@portents/guidance", "@portents/identity"]),
+	"@portents/client": new Set(["@portents/engine", "@portents/server", "@portents/mcp", "@portents/content", "@portents/guidance", "@portents/identity"]),
 	"@portents/engine": new Set(["@portents/server"]),
+	"@portents/mcp": new Set(["@portents/server", "@portents/engine", "@portents/identity", "@portents/content", "@portents/guidance"]),
 };
 const browserPackages = new Set([
 	"@portents/client",
@@ -24,7 +25,14 @@ const browserPackages = new Set([
 	"@portents/site",
 ]);
 // Identity is server-side, not browser-safe; its node:crypto use is intentional.
-const forbiddenRuntimePackages = new Set(["@portents/server", "@hono/node-server", "better-sqlite3", "sqlite3"]);
+const forbiddenRuntimePackages = new Set([
+	"@portents/server",
+	"@portents/mcp",
+	"@modelcontextprotocol/server",
+	"@hono/node-server",
+	"better-sqlite3",
+	"sqlite3",
+]);
 const remoteHosts = new Set(["@portents/cli", "@portents/pi"]);
 const nodeBuiltinRoots = new Set(builtinModules.map((name) => name.replace(/^node:/, "").split("/")[0]));
 const isNodeBuiltin = (specifier) => {
@@ -68,9 +76,18 @@ const allowed = {
 	"@portents/content-generic": ["@portents/core"],
 	"@portents/content-pf": ["@portents/content-generic", "@portents/core"],
 	"@portents/engine": ["@portents/client", "@portents/content", "@portents/core", "@portents/guidance"],
+	"@portents/mcp": ["@portents/client"],
 	"@portents/pi": ["@portents/client", "@portents/content", "@portents/core", "@portents/guidance", "@portents/server"],
 	"@portents/room": ["@portents/core"],
-	"@portents/server": ["@portents/client", "@portents/content", "@portents/core", "@portents/engine", "@portents/guidance", "@portents/identity"],
+	"@portents/server": [
+		"@portents/client",
+		"@portents/content",
+		"@portents/core",
+		"@portents/engine",
+		"@portents/guidance",
+		"@portents/identity",
+		"@portents/mcp",
+	],
 	"@portents/setting-greywater": ["@portents/core"],
 	"@portents/site": ["@portents/client", "@portents/content", "@portents/core", "@portents/engine", "@portents/guidance"],
 	"@portents/guidance": [],
@@ -101,6 +118,7 @@ const placement = {
 		"@portents/core": ["peerDependencies", "devDependencies"],
 		"@portents/guidance": ["peerDependencies", "devDependencies"],
 	},
+	"@portents/mcp": { "@portents/client": ["dependencies"] },
 	"@portents/pi": {
 		"@portents/client": ["dependencies"],
 		"@portents/guidance": ["dependencies"],
@@ -116,6 +134,7 @@ const placement = {
 		"@portents/engine": ["dependencies"],
 		"@portents/guidance": ["dependencies"],
 		"@portents/identity": ["dependencies"],
+		"@portents/mcp": ["dependencies"],
 	},
 	"@portents/setting-greywater": { "@portents/core": ["peerDependencies", "devDependencies"] },
 	"@portents/site": {
@@ -223,10 +242,11 @@ export function analyzePackageBoundaries(root) {
 		for (const category of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
 			for (const [dependency, value] of Object.entries(manifest[category] ?? {})) {
 				const target = packageOfDependency(dependency, value);
-				const runtimeSensitive = browserPackages.has(name) || remoteHosts.has(name);
+				const runtimeSensitive = browserPackages.has(name) || remoteHosts.has(name) || name === "@portents/mcp";
 				const allowedServerTestDependency =
 					category === "devDependencies" && remoteHosts.has(name) && dependency === "@portents/server" && value === "workspace:*";
-				if (runtimeSensitive && forbiddenRuntimePackages.has(target) && !allowedServerTestDependency) {
+				const allowedMcpSdkDependency = name === "@portents/mcp" && target === "@modelcontextprotocol/server";
+				if (runtimeSensitive && forbiddenRuntimePackages.has(target) && !allowedServerTestDependency && !allowedMcpSdkDependency) {
 					errors.push(`${name} must not declare browser-incompatible ${target} in ${category}`);
 				}
 				if (!dependency.startsWith("@portents/")) continue;
@@ -253,8 +273,9 @@ export function analyzePackageBoundaries(root) {
 					if (browserPackages.has(name) && !nativeAdapterSource && reachesNodeOnlyEntry(name, file, specifier, info)) {
 						errors.push(`${name} ${path.relative(info.directory, file)}:${line} reaches Node-only package entry via ${specifier}`);
 					}
-					const runtimeImportSensitive = browserPackages.has(name) || (remoteHosts.has(name) && !test);
-					if (runtimeImportSensitive && forbiddenRuntimePackages.has(runtimePackage)) {
+					const runtimeImportSensitive = browserPackages.has(name) || (remoteHosts.has(name) && !test) || (name === "@portents/mcp" && !test);
+					const allowedMcpSdkImport = name === "@portents/mcp" && runtimePackage === "@modelcontextprotocol/server";
+					if (runtimeImportSensitive && forbiddenRuntimePackages.has(runtimePackage) && !allowedMcpSdkImport) {
 						errors.push(`${name} ${path.relative(info.directory, file)}:${line} imports browser-incompatible ${specifier}`);
 					}
 					if (browserPackages.has(name) && isNodeBuiltin(specifier) && !nativeAdapterSource) {

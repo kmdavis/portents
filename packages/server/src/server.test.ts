@@ -639,6 +639,7 @@ describe("local and self-hosted command server", () => {
 				revision = response.body.revision;
 				return response.body.result;
 			};
+			const snapshotDurableStorage = async () => Promise.all((await storage.list("")).map(async (key) => [key, await storage.read(key)] as const));
 			const playerView = async () => postCommand(app, owner.credential, { type: "campaign.playerView", campaignId }, { projection: "player" });
 
 			await mutate({ type: "campaign.scene", campaignId, summary: "PRIVATE_SCENE_SENTINEL" });
@@ -967,15 +968,28 @@ describe("local and self-hosted command server", () => {
 			assert.equal(outsiderReplay.status, 404);
 			assert.doesNotMatch(JSON.stringify(outsiderReplay.body), /PUBLIC_ROLL_REASON|PRIVATE_|GM_/);
 			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "player_roll", audience: "player" });
+			const acknowledgeAt = revision;
+			const acknowledgeKey = "strict-player-roll-acknowledge";
+			const acknowledgeActionPath = `${root}/actions/player_roll.json`;
 			const playerAcknowledge = await postCommand(
 				app,
 				owner.credential,
 				{ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" },
-				{ projection: "player", expectedRevision: revision, idempotencyKey: "strict-player-roll-acknowledge" },
+				{ projection: "player", expectedRevision: acknowledgeAt, idempotencyKey: acknowledgeKey },
 			);
 			assert.equal(playerAcknowledge.body.result?.type, "empty");
 			if (playerAcknowledge.body.revision === undefined) throw new Error("player acknowledge returned no revision");
 			revision = playerAcknowledge.body.revision;
+			const acknowledgeAction = await storage.read(acknowledgeActionPath);
+			const acknowledgeReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.acknowledge", campaignId, requestId: "player_roll" },
+				{ projection: "player", expectedRevision: acknowledgeAt, idempotencyKey: acknowledgeKey },
+			);
+			assert.deepEqual(acknowledgeReplay.body, playerAcknowledge.body);
+			assert.equal(await storage.read(acknowledgeActionPath), acknowledgeAction);
+
 			const playerDeclineRequest = await mutate({
 				type: "campaign.roll.request",
 				campaignId,
@@ -985,15 +999,27 @@ describe("local and self-hosted command server", () => {
 				audience: "player",
 			});
 			assert.equal(playerDeclineRequest?.type, "empty");
+			const declineAt = revision;
+			const declineKey = "strict-player-roll-decline";
+			const declineActionPath = `${root}/actions/player_decline.json`;
 			const playerDecline = await postCommand(
 				app,
 				owner.credential,
 				{ type: "campaign.roll.decline", campaignId, requestId: "player_decline" },
-				{ projection: "player", expectedRevision: revision, idempotencyKey: "strict-player-roll-decline" },
+				{ projection: "player", expectedRevision: declineAt, idempotencyKey: declineKey },
 			);
 			assert.equal(playerDecline.body.result?.type, "empty");
 			if (playerDecline.body.revision === undefined) throw new Error("player decline returned no revision");
 			revision = playerDecline.body.revision;
+			const declineAction = await storage.read(declineActionPath);
+			const declineReplay = await postCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.decline", campaignId, requestId: "player_decline" },
+				{ projection: "player", expectedRevision: declineAt, idempotencyKey: declineKey },
+			);
+			assert.deepEqual(declineReplay.body, playerDecline.body);
+			assert.equal(await storage.read(declineActionPath), declineAction);
 
 			const gmRequest = await mutate({
 				type: "campaign.roll.request",
@@ -1005,6 +1031,7 @@ describe("local and self-hosted command server", () => {
 			});
 			assert.equal(gmRequest?.type, "empty");
 			const gmResolveAt = revision;
+			const gmRejectedStorage = await snapshotDurableStorage();
 			const gmResolutionKey = "strict-gm-roll-resolution";
 			const gmResolution = await postCommand(
 				app,
@@ -1032,6 +1059,8 @@ describe("local and self-hosted command server", () => {
 				assert.deepEqual(rejected.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
 				assert.equal(rejected.body.revision, undefined);
 			}
+			assert.deepEqual(await snapshotDurableStorage(), gmRejectedStorage, "player lifecycle rejection must not change state or create receipts");
+			assert.doesNotMatch(JSON.stringify([gmResolution.body, gmDecline.body, gmAcknowledge.body]), /GM_ROLL_REPLAY_SENTINEL/);
 			assert.equal((await postCommand(app, owner.credential, { type: "campaign.brief", campaignId })).body.revision, gmResolveAt);
 			await mutate({ type: "campaign.roll.visibility", campaignId, requestId: "gm_roll_2", audience: "player" });
 			const newlyPlayerProjected = await postCommand(
@@ -1090,6 +1119,7 @@ describe("local and self-hosted command server", () => {
 			delete legacyAction.audience;
 			await storage.write(legacyPath, `${JSON.stringify(legacyAction)}\n`);
 			const legacyRevision = revision;
+			const legacyRejectedStorage = await snapshotDurableStorage();
 			const lifecycleCases = [
 				["campaign.roll.resolve", "legacy-player-resolve"],
 				["campaign.roll.decline", "legacy-player-decline"],
@@ -1127,6 +1157,7 @@ describe("local and self-hosted command server", () => {
 				assert.equal(rejected.status, 404);
 				assert.deepEqual(rejected.body.error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
 			}
+			assert.deepEqual(await snapshotDurableStorage(), legacyRejectedStorage, "legacy-audience lifecycle rejection must not create receipts");
 			assert.equal((await postCommand(app, owner.credential, { type: "campaign.brief", campaignId })).body.revision, legacyRevision);
 			for (const [type, key] of [
 				["campaign.roll.resolve", "outsider-player-resolve"],

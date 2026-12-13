@@ -680,4 +680,3 @@ export interface CommandClient {
 	): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
 	executeWithRevision<C extends Command>(command: C, options?: CommandClientOptions): Promise<{ result: ResultFor<C> | RedactedResult; revision?: number }>;
 }
-

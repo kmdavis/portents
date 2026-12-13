@@ -1,0 +1,44 @@
+{
+  "name": "@portents/mcp",
+  "version": "0.0.0",
+  "description": "Reusable MCP tool and transport adapter for Portents.",
+  "license": "Apache-2.0",
+  "author": "Kevan Davis",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kmdavis/portents.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/kmdavis/portents/tree/main/packages/mcp#readme",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --conditions=development --test src/mcp.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit --types node"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "@portents/client": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "^26.6.11"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}

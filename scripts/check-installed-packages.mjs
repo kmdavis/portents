@@ -112,7 +112,7 @@ async function assertLegal(archive, manifest) {
 function packageOverrides(packages) {
 	return Object.fromEntries(Object.entries(packages).map(([name, archive]) => [name, `file:${archive}`]));
 }
-async function installConsumer(name, dependencies, packages, { scripts = false, hostDependencies = {} } = {}) {
+async function installConsumer(name, dependencies, packages, { scripts = false, hostDependencies = {}, devDependencies = {}, externalOverrides = {} } = {}) {
 	const cwd = join(temp, name);
 	await mkdir(cwd, { recursive: true });
 	await writeFile(
@@ -123,7 +123,8 @@ async function installConsumer(name, dependencies, packages, { scripts = false, 
 				private: true,
 				type: "module",
 				dependencies: { ...Object.fromEntries(dependencies.map((pkg) => [pkg, `file:${packages[pkg]}`])), ...hostDependencies },
-				pnpm: { overrides: packageOverrides(packages) },
+				devDependencies,
+				pnpm: { overrides: { ...packageOverrides(packages), ...externalOverrides } },
 			},
 			null,
 			2,
@@ -149,7 +150,26 @@ async function installedPackageDirectory(fromDirectory, name) {
 	}
 	throw new Error(`Missing installed dependency ${name} required from ${fromDirectory}`);
 }
-const forbiddenRuntimePackages = new Set(["@portents/server", "@hono/node-server", "better-sqlite3", "sqlite3"]);
+
+async function detectBundledWindowsSqliteVersion() {
+	if (process.platform !== "win32" || process.arch !== "x64") return null;
+	const directory = await installedPackageDirectory(join(root, "packages/server"), "better-sqlite3");
+	const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+	try {
+		await access(join(directory, "prebuilds", "win32-x64.node"));
+		return manifest.version;
+	} catch {
+		return null;
+	}
+}
+const forbiddenRuntimePackages = new Set([
+	"@portents/server",
+	"@portents/mcp",
+	"@modelcontextprotocol/server",
+	"@hono/node-server",
+	"better-sqlite3",
+	"sqlite3",
+]);
 function dependencyTarget(name, value) {
 	if (typeof value !== "string" || !value.startsWith("npm:")) return name;
 	const target = value.slice(4).split("/");
@@ -333,6 +353,7 @@ try {
 			"@portents/pi-installed-fixture",
 			"@portents/setting-greywater",
 		],
+		mcp: ["@portents/client", "@portents/core", "@portents/mcp"],
 		server: [
 			"@portents/client",
 			"@portents/content",
@@ -343,6 +364,7 @@ try {
 			"@portents/engine",
 			"@portents/guidance",
 			"@portents/identity",
+			"@portents/mcp",
 			"@portents/server",
 			"@portents/setting-greywater",
 		],
@@ -351,6 +373,7 @@ try {
 		"@portents/client",
 		"@portents/core",
 		"@portents/engine",
+		"@portents/mcp",
 		"@portents/server",
 		"@portents/cli",
 		"@portents/guidance",
@@ -360,6 +383,40 @@ try {
 		assert.ok(packages[name], `Missing required packed artifact ${name}`);
 	const clientConsumer = await installConsumer("client-consumer", ["@portents/client", "@portents/core"], packages);
 	await assertTree(clientConsumer, expected.client);
+	for (const moduleName of ["@portents/mcp", "@modelcontextprotocol/server"]) await assert.rejects(installedPackageDirectory(clientConsumer, moduleName));
+	const mcpConsumer = await installConsumer("mcp-consumer", ["@portents/mcp", "@portents/core"], packages, {
+		devDependencies: { "@modelcontextprotocol/client": "2.5.0" },
+	});
+	await assertTree(mcpConsumer, expected.mcp, { runtimePackages: ["@portents/mcp", "@modelcontextprotocol/server"] });
+	await runModule(
+		mcpConsumer,
+		"assert-mcp-installed.mjs",
+		`import assert from "node:assert/strict";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createPortentsMcpHandler } from "@portents/mcp";
+let executions = 0;
+const handler = createPortentsMcpHandler(() => async () => { executions++; throw new Error("invalid input reached executor"); });
+const transport = new StreamableHTTPClientTransport(new URL("http://portents.test/mcp"), {
+	fetch: (input, init) => handler.fetch(new Request(input, init)),
+});
+const client = new Client({ name: "installed-mcp-consumer", version: "1.0.0" });
+try {
+	await client.connect(transport);
+	let rejected = false;
+	try {
+		const result = await client.callTool({ name: "portents_campaign_create", arguments: { name: "invalid" } });
+		rejected = result.isError === true;
+	} catch {
+		rejected = true;
+	}
+	assert.equal(rejected, true);
+	assert.equal(executions, 0);
+} finally {
+	await client.close();
+	await transport.close();
+	await handler.close();
+}`,
+	);
 	await runModule(
 		clientConsumer,
 		"assert-client-exports.mjs",
@@ -477,31 +534,60 @@ assert.equal(typeof protocol.parseCommandRequest, "function");`,
 		{ hostDependencies: piHostDependencies },
 	);
 	await assertTree(piConsumer, expected.pi);
-	for (const moduleName of ["@portents/server", "better-sqlite3"]) {
+	for (const moduleName of ["@portents/server", "@portents/mcp", "@modelcontextprotocol/server", "better-sqlite3"]) {
 		await assert.rejects(installedPackageDirectory(piConsumer, moduleName), {
 			message: new RegExp(`Missing installed dependency ${moduleName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
 		});
 		await assert.rejects(installedPackageDirectory(join(piConsumer, "node_modules/@portents/pi-installed-fixture"), moduleName));
 	}
 
-	const serverConsumer = await installConsumer("server-harness", ["@portents/server"], packages, { scripts: true });
-	await assertTree(serverConsumer, expected.server, { runtimePackages: ["@portents/server", "@hono/node-server", "better-sqlite3"] });
+	const bundledWindowsSqliteVersion = await detectBundledWindowsSqliteVersion();
+	// Use the package's exact bundled Windows prebuild only on matching hosts; elsewhere run install scripts normally.
+	const serverConsumer = await installConsumer("server-harness", ["@portents/server"], packages, {
+		scripts: bundledWindowsSqliteVersion === null,
+		devDependencies: { "@modelcontextprotocol/client": "2.5.0" },
+		externalOverrides: bundledWindowsSqliteVersion === null ? {} : { "better-sqlite3": bundledWindowsSqliteVersion },
+	});
+	await assertTree(serverConsumer, expected.server, {
+		runtimePackages: ["@portents/server", "@portents/mcp", "@modelcontextprotocol/server", "@hono/node-server", "better-sqlite3"],
+	});
 	const serverData = join(temp, "server-data");
 	const cliData = join(temp, "cli-live-data");
 	await mkdir(serverData);
 	const serverRun = join(serverConsumer, "installed-server-check.mjs");
 	await writeFile(
 		serverRun,
-		`import { installLocalServer, startServer } from "@portents/server";
+		`import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { installLocalServer, startServer } from "@portents/server";
 const dataDir = ${JSON.stringify(serverData)};
 const installed = process.argv[2] === "restart" ? undefined : await installLocalServer({ dataDir, host: "127.0.0.1", port: 7331 });
-const running = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+const running = await startServer({ dataDir, host: "127.0.0.1", port: 7331, mcp: { publicUrl: "http://127.0.0.1:7331/mcp" } });
+if (installed?.credential) {
+	const credential = installed.credential;
+	const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:7331/mcp"), {
+		fetch: async (input, init) => {
+			const headers = new Headers(init?.headers);
+			headers.set("authorization", \`Bearer \${credential}\`);
+			return fetch(input, { ...init, headers });
+		},
+	});
+	const client = new Client({ name: "installed-server-mcp-check", version: "1.0.0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
+	try {
+		await client.connect(transport);
+		const result = await client.callTool({ name: "portents_unrecorded_roll", arguments: { expression: "1d1" } });
+		const envelope = result.structuredContent;
+		if (!envelope || envelope.result?.type !== "roll" || envelope.result.totals?.[0] !== 1 || envelope.result.ledger?.length !== 0)
+			throw new Error("installed MCP returned an invalid unrecorded roll envelope");
+	} finally {
+		await client.close();
+		await transport.close();
+	}
+}
 process.stdout.write(JSON.stringify({ port: running.port, credential: installed?.credential ?? null }) + "\\n");
 const close = async () => { await running.close(); };
 process.on("SIGTERM", () => { close().finally(() => process.exit(0)); });
 process.on("SIGINT", () => { close().finally(() => process.exit(0)); });
-process.on("message", message => { if (message === "stop") close().then(() => process.exit(0)); });
-`,
+process.on("message", message => { if (message === "stop") close().then(() => process.exit(0)); });`,
 	);
 	const serverProcess = spawn(process.execPath, [serverRun], {
 		cwd: serverConsumer,
@@ -618,7 +704,7 @@ assert.match(result.content[0].text, /Installed smoke/);`;
 	} finally {
 		await stopChild(serverProcess);
 	}
-	console.log("Installed package isolation, exports, legal artifacts, CLI, Pi extension, and authenticated server checks passed.");
+	console.log("Installed package isolation, exports, legal artifacts, MCP and authenticated server consumers, CLI, and Pi extension checks passed.");
 } finally {
 	await Promise.all([...children].map(stopChild));
 	await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

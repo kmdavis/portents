@@ -1,9 +1,4 @@
-import {
-	assertValidKey,
-	type Storage,
-	type StorageKey,
-	type StorageTransaction,
-} from "@portents/core";
+import { assertValidKey, type Storage, type StorageKey, type StorageTransaction } from "@portents/core";
 import { ResourceUnavailableError, type CampaignOwnership } from "@portents/identity";
 import type { CampaignIdentityMap } from "@portents/engine";
 import { ProtocolValidationError } from "@portents/client/protocol";
@@ -55,7 +50,9 @@ export function campaignStorage(storage: Storage, root: StorageKey, readOnly = f
 
 export class TransactionCampaignOwnership implements CampaignOwnership {
 	readonly #transaction: Pick<StorageTransaction, "read" | "list">;
-	constructor(transaction: Pick<StorageTransaction, "read" | "list">) { this.#transaction = transaction; }
+	constructor(transaction: Pick<StorageTransaction, "read" | "list">) {
+		this.#transaction = transaction;
+	}
 	async listOwnedCampaignIds(principalId: string): Promise<readonly string[]> {
 		const prefix = ownerIndexPrefix(requireOpaqueSegment(principalId, "Principal ID"));
 		return (await this.#transaction.list(prefix)).map((key) => key.slice(prefix.length));

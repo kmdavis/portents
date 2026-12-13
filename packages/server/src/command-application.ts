@@ -5,7 +5,6 @@ import {
 	createRegistry,
 	executeCampaignCommand,
 	IdempotencyConflictError,
-	parse,
 	type JsonValue,
 	readCampaignRevision,
 	StorageError,
@@ -252,7 +251,9 @@ async function executeCampaignRead(
 	});
 }
 
-function isPlayerRollLifecycleCommand(command: Command): command is Extract<Command, { type: "campaign.roll.resolve" | "campaign.roll.decline" | "campaign.roll.acknowledge" }> {
+function isPlayerRollLifecycleCommand(
+	command: Command,
+): command is Extract<Command, { type: "campaign.roll.resolve" | "campaign.roll.decline" | "campaign.roll.acknowledge" }> {
 	return command.type === "campaign.roll.resolve" || command.type === "campaign.roll.decline" || command.type === "campaign.roll.acknowledge";
 }
 
@@ -370,8 +371,7 @@ export function createCommandApplication(storage: SqliteStorage, options: Comman
 	const credentials = new LocalCredentialProvider(storage);
 	const registry = options.registry ?? createRegistry(commonContent);
 	return {
-		authenticate: (authorization, resource) =>
-			authenticateBearer(authorization, credentials, options.federatedProviders?.[resource] ?? []),
+		authenticate: (authorization, resource) => authenticateBearer(authorization, credentials, options.federatedProviders?.[resource] ?? []),
 		execute: async (principal, input) => {
 			let request: CommandRequest | undefined;
 			try {

@@ -39,7 +39,9 @@ export function createRequestAdmission(maxRequests = 64, maxArchiveTransfers = 1
 		constructor(request: Request, archiveTransfer: boolean) {
 			this.request = request;
 			this.archiveTransfer = archiveTransfer;
-			this.finished = new Promise<void>((resolve) => { this.resolveFinished = resolve; });
+			this.finished = new Promise<void>((resolve) => {
+				this.resolveFinished = resolve;
+			});
 			this.onRequestAbort = () => this.abort(request.signal.reason);
 			if (request.signal.aborted) this.onRequestAbort();
 			else request.signal.addEventListener("abort", this.onRequestAbort, { once: true });
@@ -53,8 +55,14 @@ export function createRequestAdmission(maxRequests = 64, maxArchiveTransfers = 1
 			});
 		}
 
-		markDispatchDone(): void { this.dispatchDone = true; this.maybeFinish(); }
-		markDeliveryDone(): void { this.deliveryDone = true; this.maybeFinish(); }
+		markDispatchDone(): void {
+			this.dispatchDone = true;
+			this.maybeFinish();
+		}
+		markDeliveryDone(): void {
+			this.deliveryDone = true;
+			this.maybeFinish();
+		}
 
 		abort(reason?: unknown): void {
 			if (!this.signal.aborted) this.controller.abort(reason);
@@ -70,7 +78,9 @@ export function createRequestAdmission(maxRequests = 64, maxArchiveTransfers = 1
 	}
 
 	return {
-		get activeCount() { return active.size; },
+		get activeCount() {
+			return active.size;
+		},
 		admit(request, archiveTransfer = false) {
 			let archives = 0;
 			for (const scope of active) if (scope.archiveTransfer) archives++;
