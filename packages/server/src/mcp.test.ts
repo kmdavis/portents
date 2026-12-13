@@ -303,6 +303,44 @@ describe("authenticated MCP endpoint", () => {
 				},
 			});
 			assert.equal(gmJournal.isError, undefined);
+			const publicScene = await connection.client.callTool({
+				name: "portents_scene",
+				arguments: {
+					campaignId,
+					summary: "PUBLIC_SCENE_SENTINEL",
+					audience: "all",
+					expectedRevision: 1,
+					idempotencyKey: "public-scene",
+				},
+			});
+			assert.equal(publicScene.isError, undefined);
+			const omittedAudienceUpdate = await connection.client.callTool({
+				name: "portents_scene",
+				arguments: {
+					campaignId,
+					summary: "OMITTED_AUDIENCE_SCENE_SENTINEL",
+					expectedRevision: 2,
+					idempotencyKey: "omitted-scene-audience",
+				},
+			});
+			assert.equal(omittedAudienceUpdate.isError, true);
+			const stillPublic = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+			assert.match(JSON.stringify(stillPublic), /PUBLIC_SCENE_SENTINEL/);
+			assert.doesNotMatch(JSON.stringify(stillPublic), /OMITTED_AUDIENCE_SCENE_SENTINEL/);
+			const privateSceneUpdate = await connection.client.callTool({
+				name: "portents_scene",
+				arguments: {
+					campaignId,
+					summary: "PRIVATE_SCENE_SENTINEL",
+					audience: "gm",
+					expectedRevision: 2,
+					idempotencyKey: "private-scene",
+				},
+			});
+			assert.equal(privateSceneUpdate.isError, undefined);
+			const privateSceneView = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+			assert.doesNotMatch(JSON.stringify(privateSceneView), /PRIVATE_SCENE_SENTINEL/);
+			assert.doesNotMatch(JSON.stringify(privateSceneView), /PUBLIC_SCENE_SENTINEL/);
 			const playerView = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
 			assert.doesNotMatch(JSON.stringify(playerView), /PRIVATE_SENTINEL_MCP_7f91/);
 			const context = await connection.client.callTool({ name: "portents_gm_context", arguments: { campaignId } });

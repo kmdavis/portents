@@ -23,7 +23,7 @@ const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unkn
 	portents_gm_context: { campaignId },
 	portents_player_view: { campaignId },
 	portents_journal: { campaignId, heading: "Public note", body: "Body", audience: "all", expectedRevision: 0, idempotencyKey: "fixture-journal" },
-	portents_scene: { campaignId, summary: "Scene", expectedRevision: 0, idempotencyKey: "fixture-scene" },
+	portents_scene: { campaignId, summary: "Scene", audience: "gm", expectedRevision: 0, idempotencyKey: "fixture-scene" },
 	portents_setting: { campaignId, setting: "Setting", expectedRevision: 0, idempotencyKey: "fixture-setting" },
 	portents_system: { campaignId, system: "generic", expectedRevision: 0, idempotencyKey: "fixture-system" },
 	portents_clock: { campaignId, name: "Clock", expectedRevision: 0, idempotencyKey: "fixture-clock" },
@@ -300,6 +300,31 @@ function firstText(content: readonly unknown[]): string {
 const argumentsByName = (name: string) => structuredClone(argumentFixtures[name as PortentsMcpToolName]);
 
 describe("Portents MCP protocol and schema correspondence", () => {
+	it("rejects request metadata outside each descriptor schema before executing", async () => {
+		let executions = 0;
+		const { client, handler } = await connectedClient(async () => {
+			executions++;
+			return envelope({ type: "empty" });
+		});
+		try {
+			const invalidCalls: Array<{ name: PortentsMcpToolName; arguments: Record<string, unknown> }> = [
+				{ name: "portents_campaign_list", arguments: { expectedRevision: 0 } },
+				{ name: "portents_campaign_list", arguments: { idempotencyKey: "key-1" } },
+				{ name: "portents_campaign_create", arguments: { name: "New", system: "Test", expectedRevision: 0, idempotencyKey: "key-1" } },
+				{ name: "portents_unrecorded_roll", arguments: { expression: "1d1", idempotencyKey: "key-1" } },
+				{ name: "portents_unrecorded_roll", arguments: { expression: "1d1", expectedRevision: 0 } },
+				{ name: "portents_roll", arguments: { ...argumentsByName("portents_roll"), idempotencyKey: "bad key" } },
+			];
+			for (const call of invalidCalls) {
+				const result = await client.callTool(call);
+				assert.equal(result.isError, true, `${call.name} should reject invalid metadata`);
+			}
+			assert.equal(executions, 0);
+		} finally {
+			await client.close();
+			await handler.close();
+		}
+	});
 	it("advertises closed, standards-valid schemas and executes every checked descriptor fixture", async () => {
 		const requests: unknown[] = [];
 		const { client, handler } = await connectedClient(async (input) => {

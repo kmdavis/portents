@@ -361,13 +361,13 @@ const specs: readonly Spec[] = [
 	},
 	{
 		name: "portents_scene",
-		description: "Set the campaign scene; audience defaults to GM-only unless explicitly set to all.",
+		description: "Set the campaign scene. Audience is required on every write; choose all to make it player-visible or gm to keep it GM-only.",
 		type: "campaign.scene",
 		fields: ["campaignId", "summary", "location", "time", "tension", "audience"],
 		exposure: "neutral",
 		destructive: true,
 		idempotent: true,
-		required: ["campaignId", "summary"],
+		required: ["campaignId", "summary", "audience"],
 	},
 	{
 		name: "portents_setting",

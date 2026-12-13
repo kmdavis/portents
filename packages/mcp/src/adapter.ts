@@ -21,7 +21,18 @@ export type ExecutePortentsCommand = (input: unknown) => Promise<CommandResponse
 
 const descriptors = PORTENTS_MCP_TOOLS;
 const descriptorByName = new Map<string, PortentsMcpToolDescriptor>(descriptors.map((descriptor) => [descriptor.name, descriptor]));
-const metadataFields = ["expectedRevision", "idempotencyKey"] as const;
+
+function schemaProperties(descriptor: PortentsMcpToolDescriptor): Readonly<Record<string, unknown>> {
+	const properties = (descriptor.inputSchema as { properties?: unknown }).properties;
+	return isRecord(properties) ? properties : {};
+}
+
+function schemaStringPattern(descriptor: PortentsMcpToolDescriptor, field: string): RegExp | undefined {
+	const schema = schemaProperties(descriptor)[field];
+	if (!isRecord(schema) || typeof schema.pattern !== "string") return undefined;
+	return new RegExp(schema.pattern);
+}
+
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,9 +48,15 @@ function makeRequest(descriptor: PortentsMcpToolDescriptor, input: unknown): Com
 	for (const field of requiredSchemaFields(descriptor)) {
 		if (!Object.hasOwn(input, field)) throw new ProtocolValidationError("Tool arguments are missing a required field");
 	}
-	const allowed = new Set([...descriptor.inputFields, ...metadataFields]);
+	const allowed = new Set(Object.keys(schemaProperties(descriptor)));
 	for (const key of Object.keys(input)) {
 		if (!allowed.has(key)) throw new ProtocolValidationError("Tool arguments contain an unsupported field");
+	}
+	if (Object.hasOwn(input, "idempotencyKey")) {
+		const pattern = schemaStringPattern(descriptor, "idempotencyKey");
+		if (typeof input.idempotencyKey !== "string" || pattern === undefined || !pattern.test(input.idempotencyKey)) {
+			throw new ProtocolValidationError("Tool arguments contain invalid metadata");
+		}
 	}
 	const command: Record<string, unknown> = { type: descriptor.command.type };
 	for (const key of descriptor.inputFields) {
