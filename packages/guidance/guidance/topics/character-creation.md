@@ -1,26 +1,16 @@
 # Character creation
 
-The output of this process is a markdown file. Nothing here is finished until
-`portents_sheet { action: "create" }` has run and the file exists.
-
+Character creation should produce a durable character sheet using the active integration's supported operations.
 ## Order of work
 
-0. **Know which printing you are building for.** A 2024 5E character has a background
-   that grants ability score increases and a species with none; a 2014 one is the other
-   way round. A Remaster PF2E character has no alignment and picks a magical tradition
-   rather than a school. Check `portents_campaign { action: "brief" }` if you are unsure, and
-   do not mix the two.
+0. **Know which system and printing you are using.** Confirm them explicitly and read matching edition guidance when available. Do not mix printings; where guidance is unavailable, label rulings rather than inventing rules.
 1. **Concept first, numbers second.** One sentence: "a disgraced temple guard who
    still says the prayers". Ask the player for it, or roll `npc-sparks` and read it as
    a PC.
-2. **Ability scores.** Offer the player a choice, and roll in front of them:
+2. **Ability scores.** Offer the player a choice:
    - **Standard array** — 15, 14, 13, 12, 10, 8. Fast, balanced, no dice.
-   - **Point buy** — 27 points, or PF2E's four free boosts, if they know the system.
-   - **Rolled** — `portents_ask_roll { expression: "6#4d6kh3", reason: "ability scores" }`.
-     **One prompt, not six.** The leading `6#` repeats the expression six times and the
-     player gets one `/roll` to run, six lines back, and a totals summary. Let the
-     player roll their own scores; it matters to them. If the spread is miserable,
-     offer a reroll rather than making them play it.
+   - **Point buy** — use the system's supported option.
+   - **Rolled** — ask for the player's roll with `portents_ask_roll`. The request may remain pending until explicit continuation; an empty success is not a result.
 3. **Ancestry/species/race, class, background** in whatever order the player prefers.
    Use the term the printing uses: species in 5E 2024, race in 5E 2014, ancestry in PF2E.
 4. **Derived numbers.** Compute and state them: HP, AC, initiative, proficiency or
@@ -28,8 +18,7 @@ The output of this process is a markdown file. Nothing here is finished until
 5. **Two hooks.** A bond (someone or something they care about) and a problem (someone
    or something that wants them to fail). Write both into the sheet. These are what you
    will use to generate adventures for the rest of the campaign.
-6. **Write the file.** Then read it back to the player as a short summary, not the
-   whole sheet.
+6. **Persist the sheet.** Read it back to the player as a short summary, not the whole sheet.
 
 ## Starting level
 
@@ -43,9 +32,7 @@ The output of this process is a markdown file. Nothing here is finished until
 
 ## The sheet's Status block
 
-`portents_sheet` maintains a `## Status` block of `- **Key:** value` lines. This is the part
-you patch during play. Suggested keys are filled in for you by system; add what the
-build needs.
+The active integration's sheet tools maintain status; use them to persist changes during play.
 
 5E defaults: Level, HP, Temp HP, AC, Conditions, Hit Dice, Inspiration, Exhaustion,
 Spell Slots, Death Saves, XP, Speed, Gold.
@@ -62,7 +49,7 @@ Add class-specific keys as needed: `Rage Uses`, `Ki Points`, `Superiority Dice`,
 
 ## Sections to fill
 
-`create` stubs these with `_TBD_`; fill them with `append_section` as you settle details.
+The active integration supplies the sheet operation; fill the relevant sections with settled details.
 
 - **Skills & Proficiencies** — the modifiers, not just the names. You will need the
   numbers to build `portents_ask_roll` expressions.
@@ -80,14 +67,11 @@ Add class-specific keys as needed: `Rage Uses`, `Ki Points`, `Superiority Dice`,
 ## Multiple characters
 
 A solo player running two or three characters is common and works fine. Create a sheet
-each, and set `set_active: true` on the one whose status belongs in the campaign banner.
-Ask for rolls per character by name, and keep each character's turn distinct in combat.
+each, and designate which character is active using the integration's supported operation. Ask for rolls per character by name, and keep each character's turn distinct in combat.
 
 ## Levelling up
 
 When the player levels:
 
-1. Patch `Level`, `HP`, `Hit Dice` or the PF2E equivalents.
-2. `set_section` for the changed sections rather than appending, so the sheet stays
-   readable.
-3. Journal it: `portents_campaign { action: "journal", heading: "Level 4" }`.
+1. Persist the level and updated sheet sections using the active integration.
+2. Journal the change using its supported operation.

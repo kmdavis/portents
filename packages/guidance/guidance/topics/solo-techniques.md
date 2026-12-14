@@ -5,8 +5,8 @@ to disagree with you.
 
 ## Set the likelihood before you roll, not after
 
-`portents_oracle { kind: "yes_no", likelihood: ... }` takes: certain, very likely, likely,
-even, unlikely, very unlikely, impossible. Choose it from what the fiction has already
+`portents_oracle` for a yes/no question takes a likelihood such as certain, very likely, likely,
+even, unlikely, very unlikely, or impossible. Choose it from what the fiction has already
 established, and say why in one clause:
 
 > The gatehouse was manned this morning, so a guard being there now is *likely*.
@@ -19,17 +19,14 @@ Do not save it for later — a complication banked is a complication forgotten.
 
 ## Interpreting "meaning" results
 
-`portents_oracle { kind: "meaning" }` returns an action and a subject, e.g. "conceal / a
+`portents_oracle` for a meaning question returns an action and a subject, e.g. "conceal / a
 debt". It is deliberately vague. Read it against the *current* scene and the most
 recently established fact, take the first reading that makes the situation worse or
 stranger, and commit. Do not roll again because you did not like it.
 
 ## Clocks
 
-A clock is a countdown with visible segments: `portents_campaign { action: "clock",
-clock_name: "The ritual completes", segments: 6 }`. Advance it when the fiction says so —
-a failed roll, a wasted day, a noisy fight. Tell the player it advanced and how many
-segments are left. When it fills, it happens; the tool drops it from the list.
+A clock is a durable countdown with visible segments. Advance it when the fiction says so—a failed roll, wasted day, or noisy fight—and persist the change. Tell the player it advanced. When it fills, it happens.
 
 Three clocks is plenty. Good ones:
 
@@ -42,21 +39,10 @@ the player engages with them.
 
 ## Dungeons
 
-Generate the whole thing up front and reveal it a room at a time:
-
-```
-portents_map { rooms: 6, save_as: "grimhold-upper" }
-```
-
-The rooms are connected by construction rather than by luck, so there are no
-unreachable fragments. Then stock each room as the player reaches it, not before:
-
-1. `portents_table { table: "dungeon-room-purpose" }` for what the room was for.
-2. `portents_table { table: "dungeon-dressing" }` for the one detail they will remember.
-3. Roll `encounters-dungeon` when they make noise, linger, or force something.
-
-**Note the seed in the journal.** The same seed regenerates the exact map forever, so
-the dungeon survives a lost file.
+Reveal locations as the player reaches them. Persist authoritative maps and discovered
+areas using supported operations; a generated seed or unrecorded map is not a substitute
+for saved discovery, actors, or current state. Do not overwrite authoritative maps from
+player projections.
 
 Reveal rooms as they are entered. Describing a corridor the player has not walked hands
 them a map they did not earn.
@@ -66,11 +52,10 @@ them a map they did not earn.
 There is no wilderness generator yet, so keep travel in prose and let the tables carry
 it. Per day, or per leg of a journey:
 
-1. `portents_table { table: "weather" }`
+1. Use `portents_table` for weather.
 2. A travel roll from the player if the terrain is difficult
-3. `portents_table { table: "encounters-wilderness" }` — most entries are not fights
-4. On arrival somewhere new, `portents_table { table: "quest-hooks" }` or an `npc-sparks`
-   draw to make it worth the walk
+3. Use `portents_table` for wilderness encounters — most entries are not fights.
+4. On arrival somewhere new, use supported unrecorded random mechanics before campaign creation, or an active campaign's supported recorded mechanics, to generate a quest hook or NPC spark.
 
 Do not narrate three uneventful days. Cut to the first thing that matters.
 
@@ -78,15 +63,13 @@ Do not narrate three uneventful days. Cut to the first thing that matters.
 
 The temptation is to have NPCs be helpful, because you want the story to move. Resist it:
 
-- **Roll their attitude.** `portents_oracle { kind: "reaction" }` before you decide whether
+- **Roll their attitude.** Use `portents_oracle` for a reaction before you decide whether
   the NPC helps, and let a hostile result stand.
 - **Give them one want and one secret** — `npc-sparks` does this for you. Play the want
   openly and the secret only under pressure.
 - **Let them be right.** An NPC who correctly refuses the party's stupid plan is more
   memorable than one who goes along with it.
-- **Name them.** `portents_table { table: "names-common" }`. A named NPC that survives becomes
-  campaign furniture; give them their own `portents_remember` resource immediately or
-  you will forget them.
+- **Name them.** `portents_table` can help. Persist a named NPC and durable facts using the active integration rather than leaving them in conversation.
 
 ## Pacing a solo session
 
@@ -105,18 +88,15 @@ The temptation is to have NPCs be helpful, because you want the story to move. R
 
 This is normal and good. In order:
 
-1. `portents_oracle { kind: "yes_no" }` for whether the thing they are looking for exists.
-2. `portents_table` or `portents_deck` for what is actually there.
-3. Say the first interesting thing the results suggest, and write it with
-   `portents_remember` so it is canon from now on.
+1. Use `portents_oracle` for whether the thing they are looking for exists.
+2. Use `portents_table` or `portents_deck` for what is actually there.
 
 Never stall the player because you have nothing prepared. That is what the content packs
 are for.
 
 ## Failing forward
 
-A failed roll should change the situation, not just deny the action. `portents_oracle
-{ kind: "gm_move" }` gives you twenty ways to do that. The three most useful:
+After a failed roll, `portents_oracle` can offer a GM move that changes the situation rather than simply denying the action. Three useful outcomes:
 
 - They succeed, but it costs something concrete.
 - They fail, and now something else is also true.

@@ -36,6 +36,12 @@ export function sessionGuidance(registry: ContentRegistry, system: string, editi
 
 	return [
 		CORE_GUIDANCE,
+		[
+			"# Native campaign workflow",
+			"",
+			"Use `portents_campaign` actions `list`, `create`, `load`, and `brief` to select or resume a campaign.",
+			"Then use the registered sheet and recall tools on that session's selected campaign.",
+		].join("\n"),
 		found
 			? `# System guidance: ${found.id}\n\n${found.body}`
 			: [
