@@ -1,0 +1,43 @@
+{
+  "name": "@portents/ui",
+  "version": "0.0.0",
+  "description": "Browser-safe shared Portents gameplay DOM components.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "./dist/style.css"
+  ],
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./style.css": {
+      "development": "./src/style.css",
+      "default": "./dist/style.css"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-css.mjs",
+    "test": "node --conditions=development --test src/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@portents/client": "workspace:*",
+    "@portents/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@portents/client": "workspace:*",
+    "@portents/core": "workspace:*",
+    "@types/jsdom": "30.0.0",
+    "@types/node": "^26.6.11",
+    "jsdom": "31.0.1",
+    "typescript": "^7.0.2"
+  }
+}

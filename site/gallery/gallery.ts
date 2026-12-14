@@ -1,0 +1,642 @@
+import { PlayerInteractionSession } from "@portents/ui";
+import type { CommandRequest, CommandResponse } from "@portents/client";
+import { PROTOCOL_VERSION } from "@portents/client";
+import { mountButton, mountCard, mountField, mountStatus, mountTypography } from "@portents/ui";
+import type { MountedComponent, PendingUiAttempt, UiBridge } from "@portents/ui";
+
+const root = document.querySelector<HTMLElement>("#gallery-root")!;
+type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge";
+type ScenarioFactory = (stage: HTMLElement, scenario: string) => Runtime;
+type Runtime = { dispose(): void };
+const sections = ["Design system", "Gameplay", "Integration"];
+const registry = new Map<ComponentId, { section: string; label: string; scenarios: Map<string, ScenarioFactory> }>();
+const emptyRuntime: Runtime = { dispose() {} };
+const allowed = (id: ComponentId, section: string, label: string, scenarios: Record<string, ScenarioFactory>) =>
+	registry.set(id, { section, label, scenarios: new Map(Object.entries(scenarios)) });
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
+	const node = document.createElement(tag);
+	if (text !== undefined) node.textContent = text;
+	return node;
+}
+function component<T>(mount: (root: HTMLElement, props: T) => MountedComponent<T>, parent: HTMLElement, props: T): MountedComponent<T> {
+	const target = el("div");
+	target.dataset.theme = parent.closest<HTMLElement>(".gallery-stage")?.dataset.theme ?? "light";
+	parent.append(target);
+	return mount(target, props);
+}
+function mountSimpleStatus(stage: HTMLElement, message: string, kind: "info" | "success" | "warning" | "error" | "loading" = "info", stale = false): Runtime {
+	return { dispose: component(mountStatus, stage, { message, kind, stale }).destroy };
+}
+function mountCardScenario(stage: HTMLElement, empty = false): Runtime {
+	return {
+		dispose: component(mountCard, stage, {
+			title: empty ? "No cards yet" : "Production card",
+			body: empty ? "The empty state is ready for the next action." : "This is the shared @portents/ui card primitive.",
+			state: empty ? "empty" : "normal",
+		}).destroy,
+	};
+}
+function mountButtons(stage: HTMLElement, variant: string): Runtime {
+	const button = component(mountButton, stage, {
+		label: variant === "keyboard" ? "Keyboard action" : "Continue",
+		disabled: variant === "disabled",
+		busy: variant === "busy",
+		onPress: () => {
+			status.update({ message: "Action selected", kind: "success" });
+		},
+	});
+	const status = component(mountStatus, stage, {
+		message: variant === "busy" ? "Working…" : variant === "disabled" ? "Unavailable" : "Ready",
+		kind: variant === "disabled" ? "warning" : "info",
+	});
+	return {
+		dispose() {
+			button.destroy();
+			status.destroy();
+		},
+	};
+}
+function mountForm(stage: HTMLElement, variant: string): Runtime {
+	const form = el("form");
+	form.noValidate = variant !== "submitting";
+	stage.append(form);
+	const fieldRoot = el("div");
+	form.append(fieldRoot);
+	let value = variant === "empty" || variant === "keyboard" ? "" : "Mara";
+	let submitting = variant === "submitting";
+	let feedback: { destroy(): void } | undefined;
+	const field = component(mountField, fieldRoot, {
+		label: "Character name",
+		name: "character-name",
+		value,
+		error: variant === "invalid" ? "Enter a valid character name." : undefined,
+		disabled: submitting,
+		onChange: (next) => {
+			value = next;
+		},
+	});
+	const button = component(mountButton, form, { label: submitting ? "Saving" : "Save character", type: "submit", busy: submitting });
+	const submit = (event: SubmitEvent) => {
+		event.preventDefault();
+		if (!value.trim()) {
+			field.update({
+				label: "Character name",
+				name: "character-name",
+				value,
+				error: "Enter a character name before saving.",
+				onChange: (next) => {
+					value = next;
+				},
+			});
+			feedback?.destroy();
+			feedback = component(mountStatus, stage, { message: "Enter a character name before saving.", kind: "error" });
+			return;
+		}
+		field.update({
+			label: "Character name",
+			name: "character-name",
+			value,
+			disabled: true,
+			onChange: (next) => {
+				value = next;
+			},
+		});
+		button.update({ label: "Saving", type: "submit", busy: true });
+		feedback?.destroy();
+		feedback = component(mountStatus, stage, { message: "Saving character…", kind: "loading" });
+	};
+	form.addEventListener("submit", submit);
+	if (variant === "invalid") feedback = component(mountStatus, stage, { message: "Enter a valid character name.", kind: "error" });
+	if (variant === "submitting") feedback = component(mountStatus, stage, { message: "Saving character…", kind: "loading" });
+	return {
+		dispose() {
+			form.removeEventListener("submit", submit);
+			feedback?.destroy();
+			field.destroy();
+			button.destroy();
+			form.remove();
+		},
+	};
+}
+function sampleTokens(stage: HTMLElement): Runtime {
+	const items: HTMLElement[] = [];
+	for (const [label, token] of [
+		["Foreground", "--pu-fg"],
+		["Background", "--pu-bg"],
+		["Border", "--pu-border"],
+		["Accent", "--pu-accent"],
+		["Success", "--pu-success"],
+		["Warning", "--pu-warning"],
+		["Error", "--pu-error"],
+	]) {
+		const row = el("span", `${label} · semantic token`);
+		row.className = "gallery-swatch";
+		const swatch = el("i");
+		swatch.style.setProperty("--swatch", `var(${token})`);
+		row.prepend(swatch);
+		stage.append(row);
+		items.push(row);
+	}
+	const contrast = el("p", "Token examples inherit the production UI theme; use high-contrast preset to review contrast treatment.");
+	contrast.className = "portents-ui__body";
+	stage.append(contrast);
+	items.push(contrast);
+	return {
+		dispose() {
+			for (const item of items) item.remove();
+		},
+	};
+}
+function sampleSpacing(stage: HTMLElement): Runtime {
+	const items: HTMLElement[] = [];
+	for (const [label, size] of [
+		["Tight", ".5rem"],
+		["Default", ".75rem"],
+		["Comfortable", "1.5rem"],
+		["Spacious", "2rem"],
+	]) {
+		const row = el("p", `${label} spacing · ${size}`);
+		row.style.padding = size;
+		row.style.border = "1px solid var(--pu-border)";
+		stage.append(row);
+		items.push(row);
+	}
+	return {
+		dispose() {
+			for (const item of items) item.remove();
+		},
+	};
+}
+
+allowed("typography", "Design system", "Typography", {
+	normal: (stage) => ({
+		dispose: component(mountTypography, stage, {
+			title: "Typography samples",
+			body: "Body text for a tabletop game, with a readable measure and line height.",
+			label: "Form label",
+			code: "1d20 + 5",
+		}).destroy,
+	}),
+});
+allowed("theme-tokens", "Design system", "Theme tokens", {
+	normal: (stage) => {
+		const card = mountCardScenario(stage);
+		const tokens = sampleTokens(stage);
+		return {
+			dispose() {
+				tokens.dispose();
+				card.dispose();
+			},
+		};
+	},
+});
+allowed("spacing", "Design system", "Spacing", {
+	normal: (stage) => {
+		const card = mountCardScenario(stage);
+		const samples = sampleSpacing(stage);
+		return {
+			dispose() {
+				samples.dispose();
+				card.dispose();
+			},
+		};
+	},
+});
+allowed("cards", "Design system", "Cards", { normal: (stage) => mountCardScenario(stage), empty: (stage) => mountCardScenario(stage, true) });
+allowed("buttons", "Design system", "Buttons", {
+	normal: (stage) => mountButtons(stage, "normal"),
+	disabled: (stage) => mountButtons(stage, "disabled"),
+	busy: (stage) => mountButtons(stage, "busy"),
+	keyboard: (stage) => mountButtons(stage, "keyboard"),
+});
+allowed("status", "Design system", "Status", {
+	normal: (stage) => mountSimpleStatus(stage, "Ready", "success"),
+	loading: (stage) => mountSimpleStatus(stage, "Loading…", "loading"),
+	error: (stage) => mountSimpleStatus(stage, "The request is unavailable.", "error"),
+	stale: (stage) => mountSimpleStatus(stage, "This view is a snapshot and may be stale.", "warning", true),
+	retry: (stage) => mountSimpleStatus(stage, "Read failed · retry is available.", "info"),
+});
+allowed("form", "Design system", "Form", {
+	empty: (stage) => mountForm(stage, "empty"),
+	invalid: (stage) => mountForm(stage, "invalid"),
+	submitting: (stage) => mountForm(stage, "submitting"),
+	keyboard: (stage) => mountForm(stage, "keyboard"),
+});
+
+function createMockBridge(getMode: () => string, onRequest: (request: CommandRequest) => void, isAlive: () => boolean, delay: () => Promise<void>) {
+	let attempt: PendingUiAttempt | undefined;
+	let calls = 0;
+	let commits = 0;
+	const appliedKeys = new Set<string>();
+
+	const bridge: UiBridge = {
+		resourceId: "gallery:synthetic-portents",
+		async loadAttempt(campaignId) {
+			return attempt?.campaignId === campaignId ? attempt : undefined;
+		},
+		async saveAttempt(next) {
+			if (getMode() === "no-storage") return false;
+			attempt = next;
+			return true;
+		},
+		async clearAttempt(campaignId, key) {
+			if (attempt?.campaignId === campaignId && (key === undefined || attempt.request.idempotencyKey === key)) attempt = undefined;
+		},
+		async execute(request: CommandRequest): Promise<CommandResponse> {
+			calls++;
+			const mode = getMode();
+			onRequest(request);
+			if (mode === "delay") await delay();
+			if (!isAlive()) return { version: PROTOCOL_VERSION, result: { type: "empty" }, revision: 2 };
+			if (mode === "precommit-loss" && calls === 1) throw new Error("Synthetic connection lost before commit.");
+			if (mode === "unavailable") return { version: PROTOCOL_VERSION, error: { code: "UNAUTHORIZED", message: "Unavailable in this synthetic fixture." } };
+			const key = request.idempotencyKey ?? "";
+			if (!appliedKeys.has(key)) {
+				appliedKeys.add(key);
+				commits++;
+			}
+			if (mode === "postcommit-loss" && calls === 1) throw new Error("Synthetic reply lost after commit.");
+			return { version: PROTOCOL_VERSION, result: { type: "empty" }, revision: 2 };
+		},
+		get calls() {
+			return calls;
+		},
+		get commits() {
+			return commits;
+		},
+	};
+	return {
+		bridge,
+		get calls() {
+			return calls;
+		},
+		get commits() {
+			return commits;
+		},
+	};
+}
+function mountBridge(stage: HTMLElement, scenario: string): Runtime {
+	let alive = true;
+	const delayed: { handle: ReturnType<typeof setTimeout>; resolve: () => void }[] = [];
+	const delay = (): Promise<void> => {
+		const deferred = Promise.withResolvers<void>();
+		const pending = {
+			handle: setTimeout(() => {
+				delayed.splice(delayed.indexOf(pending), 1);
+				deferred.resolve();
+			}, 800),
+			resolve: deferred.resolve,
+		};
+		delayed.push(pending);
+		return deferred.promise;
+	};
+	let mode =
+		scenario === "disconnected"
+			? "precommit-loss"
+			: scenario === "unavailable"
+				? "unavailable"
+				: scenario === "recoverable"
+					? "postcommit-loss"
+					: scenario === "initializing"
+						? "delay"
+						: scenario === "no-storage"
+							? "no-storage"
+							: "success";
+	let mounted: { destroy(): void }[] = [];
+	const statusRoot = el("div");
+	stage.append(statusRoot);
+	const actions = el("div");
+	actions.className = "gallery-controls";
+	stage.append(actions);
+	const details = el("p");
+	details.setAttribute("aria-live", "polite");
+	stage.append(details);
+	const requestLog = el("pre", "[]");
+	requestLog.dataset.testid = "mock-request-envelopes";
+	requestLog.setAttribute("aria-label", "Canonical synthetic request envelopes");
+	stage.append(requestLog);
+	const requests: CommandRequest[] = [];
+	const metrics = el("p", "Attempts: 0 · committed effects: 0");
+	metrics.dataset.testid = "mock-metrics";
+	stage.append(metrics);
+	const statuses: Record<string, string> = {
+		connected: "Connected · synthetic bridge",
+		disconnected: "Disconnected · action delivery can be recovered",
+		initializing: "Initializing · response is delayed",
+		unavailable: "Bridge unavailable · no command sent",
+		stale: "Stale view · refresh before another action",
+		recoverable: "Action delivery is unconfirmed",
+		"no-storage": "Checkpoint storage unavailable",
+		"no-fullscreen": "Inline display · fullscreen capability unavailable",
+	};
+	const status = component(mountStatus, statusRoot, {
+		message: statuses[scenario] ?? "Connected · synthetic bridge",
+		kind: scenario === "unavailable" ? "warning" : "info",
+	});
+	mounted.push(status);
+	const stateControlDisposers = new Map<string, () => void>();
+	const bridgeHolder = createMockBridge(
+		() => mode,
+		(request) => {
+			if (!alive) return;
+			requests.push(structuredClone(request));
+			requestLog.textContent = JSON.stringify(requests, null, 2);
+			details.textContent = `Dispatch ${requests.length} · ${request.command.type}`;
+		},
+		() => alive,
+		delay,
+	);
+	let keyCounter = 0;
+	let session!: PlayerInteractionSession;
+	session = new PlayerInteractionSession(
+		{
+			bridge: bridgeHolder.bridge,
+			onRefresh: async () => 1,
+			createKey: () => `gallery-attempt-${++keyCounter}`,
+			onState: (state) => {
+				if (!alive) return;
+				const text =
+					state.kind === "unconfirmed"
+						? "Delivery is unconfirmed · recover exact saved action."
+						: state.kind === "sending"
+							? "Sending synthetic action…"
+							: state.kind === "idle"
+								? "Reconciled · ready for a new explicit action."
+								: state.message;
+				const checkpointNotice = session.checkpointSupported === false ? " · Attempt storage unavailable; recovery lasts only for this mount." : "";
+				status.update({
+					message: `${text ?? "Bridge unavailable"}${checkpointNotice}`,
+					kind: state.kind === "unconfirmed" || state.kind === "unresolved" ? "warning" : state.kind === "idle" ? "success" : "info",
+				});
+				metrics.textContent = `Attempts: ${bridgeHolder.calls} · committed effects: ${bridgeHolder.commits}`;
+				clearStateActions();
+				if (state.kind === "unconfirmed") {
+					showRecovery();
+					showAbandon();
+				}
+				if (state.kind === "unresolved") showAbandon();
+				if (state.kind === "abandoned" && !state.reconciled) showReconcile();
+				if (state.kind === "abandoned" && state.reconciled) showDiscard();
+				if (state.kind === "invalid-attempt") showDiscard();
+				if (state.kind === "reconciliation-required") showReconcile();
+			},
+		},
+		"synthetic-campaign",
+		1,
+	);
+	const addAction = (label: string, handler: () => void | Promise<void>) => {
+		const holder = el("div");
+		actions.append(holder);
+		mounted.push(
+			component(mountButton, holder, {
+				label,
+				onPress: () => {
+					void handler();
+				},
+			}),
+		);
+	};
+	const addStateAction = (key: string, label: string, handler: () => void | Promise<void>) => {
+		const holder = el("div");
+		holder.dataset.stateAction = key;
+		actions.append(holder);
+		const button = component(mountButton, holder, {
+			label,
+			onPress: () => {
+				void handler();
+			},
+		});
+		stateControlDisposers.set(key, () => {
+			button.destroy();
+			holder.remove();
+		});
+	};
+	const clearStateActions = () => {
+		for (const dispose of stateControlDisposers.values()) dispose();
+		stateControlDisposers.clear();
+	};
+	const showRecovery = () =>
+		addStateAction("recover", "Recover exact action", async () => {
+			try {
+				await session.recover();
+			} catch {
+				/* Session publishes the safe unconfirmed state. */
+			}
+		});
+	const showAbandon = () =>
+		addStateAction("abandon", "Abandon recovery", async () => {
+			await session.abandon();
+		});
+	const showReconcile = () =>
+		addStateAction("reconcile", "Refresh and reconcile", async () => {
+			await session.reconcile();
+		});
+	const showDiscard = () =>
+		addStateAction("discard", "Discard checkpoint", async () => {
+			await session.discard();
+		});
+	const selectLabel = el("label", "Simulated delivery mode ");
+	const select = el("select");
+	select.setAttribute("aria-label", "Simulated delivery mode");
+	for (const [value, label] of [
+		["success", "Success"],
+		["precommit-loss", "Loss before commit"],
+		["postcommit-loss", "Reply lost after commit"],
+		["unavailable", "Unavailable"],
+		["delay", "Delayed response"],
+		["no-storage", "No checkpoint storage"],
+	]) {
+		const option = el("option", label);
+		option.value = value;
+		option.selected = mode === value;
+		select.append(option);
+	}
+	select.addEventListener("change", () => {
+		mode = select.value;
+	});
+	selectLabel.append(select);
+	actions.append(selectLabel);
+	addAction("Reconnect and reconcile", async () => {
+		await session.restore();
+	});
+	addAction("Acknowledge synthetic roll", async () => {
+		try {
+			await session.submit({ type: "campaign.roll.acknowledge", campaignId: "synthetic-campaign", requestId: "synthetic-roll-1" });
+		} catch {
+			/* Expected for simulated transport loss. */
+		}
+	});
+	return {
+		dispose() {
+			alive = false;
+			for (const pending of delayed) {
+				clearTimeout(pending.handle);
+				pending.resolve();
+			}
+			delayed.length = 0;
+			for (const item of mounted) item.destroy();
+			clearStateActions();
+			session.setCampaign("disposed-campaign");
+			statusRoot.remove();
+			actions.remove();
+			details.remove();
+			requestLog.remove();
+			metrics.remove();
+		},
+	};
+}
+allowed(
+	"bridge",
+	"Integration",
+	"Mock bridge",
+	Object.fromEntries(
+		["connected", "disconnected", "initializing", "unavailable", "stale", "recoverable", "no-storage", "no-fullscreen"].map((scenario) => [
+			scenario,
+			(stage: HTMLElement) => mountBridge(stage, scenario),
+		]),
+	),
+);
+
+function parseLocation() {
+	const hash = location.hash.slice(1);
+	const [route, query = ""] = hash.split("?");
+	const [componentId, scenarioId] = route.split("/");
+	const params = new URLSearchParams(query);
+	const themes = ["system", "light", "dark", "contrast"];
+	const viewports = ["fluid", "320", "768", "1280"];
+	const directions = ["ltr", "rtl"];
+	const motions = ["system", "reduce"];
+	const rawTheme = params.get("theme") ?? "system";
+	const rawViewport = params.get("viewport") ?? "fluid";
+	const rawDirection = params.get("direction") ?? "ltr";
+	const rawMotion = params.get("motion") ?? "system";
+	return {
+		componentId,
+		scenarioId,
+		theme: themes.includes(rawTheme) ? rawTheme : "system",
+		viewport: viewports.includes(rawViewport) ? rawViewport : "fluid",
+		direction: directions.includes(rawDirection) ? rawDirection : "ltr",
+		motion: motions.includes(rawMotion) ? rawMotion : "system",
+		invalid: !themes.includes(rawTheme) || !viewports.includes(rawViewport) || !directions.includes(rawDirection) || !motions.includes(rawMotion),
+	};
+}
+function writeUrl(componentId: string, scenarioId: string, next: Partial<ReturnType<typeof parseLocation>>) {
+	const current = parseLocation();
+	const value = { ...current, ...next };
+	location.hash = `#${componentId}/${scenarioId}?theme=${value.theme}&viewport=${value.viewport}&direction=${value.direction}&motion=${value.motion}`;
+}
+let active: Runtime | undefined;
+let mediaListener: (() => void) | undefined;
+function render() {
+	active?.dispose();
+	active = undefined;
+	if (mediaListener) window.matchMedia("(prefers-color-scheme: dark)").removeEventListener("change", mediaListener);
+	const state = parseLocation();
+	const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+	const actualTheme = state.theme === "system" ? (systemDark ? "dark" : "light") : state.theme;
+	document.body.dataset.theme = actualTheme;
+	document.body.dataset.motion = state.motion;
+	root.replaceChildren();
+	const componentId = state.componentId as ComponentId | undefined;
+	if (!componentId) {
+		root.append(el("h1", "Component gallery"));
+		const layout = el("div");
+		layout.className = "gallery-layout";
+		const nav = el("nav");
+		nav.className = "gallery-nav";
+		nav.setAttribute("aria-label", "Gallery sections");
+		for (const section of sections) {
+			nav.append(el("h2", section));
+			for (const [id, item] of registry)
+				if (item.section === section) {
+					const a = el("a", item.label);
+					a.href = `#${id}/${item.scenarios.keys().next().value}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+					nav.append(a);
+					for (const scenario of item.scenarios.keys()) {
+						const sub = el("a", `${id}/${scenario}`);
+						sub.href = `#${id}/${scenario}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+						nav.append(sub);
+					}
+				}
+		}
+		const panel = el("section");
+		panel.className = "gallery-panel";
+		panel.append(
+			el("h2", "Design system"),
+			el("p", "Production @portents/ui typography, semantic tokens, spacing, cards, labeled forms, buttons and feedback."),
+		);
+		layout.append(nav, panel);
+		root.append(layout);
+		if (state.invalid) root.prepend(el("p", "Unsupported preset; using a supported default."));
+		return;
+	}
+	const item = registry.get(componentId);
+	const scenarioId = state.scenarioId;
+	const factory = scenarioId ? item?.scenarios.get(scenarioId) : undefined;
+	if (!item || !factory) {
+		const back = el("a", "← Gallery index");
+		back.href = `#?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+		root.append(el("h1", "Scenario not found"), back);
+		return;
+	}
+	const back = el("a", "← Gallery index");
+	back.href = `#?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+	const heading = el("h1", `${item.label} · ${scenarioId}`);
+	const controls = el("div");
+	controls.className = "gallery-controls";
+	const addSelect = (name: string, values: string[], selected: string, key: "theme" | "viewport" | "direction" | "motion") => {
+		const label = el("label", `${name} `);
+		const select = el("select");
+		select.setAttribute("aria-label", name);
+		for (const value of values) {
+			const option = el("option", value);
+			option.value = value;
+			option.selected = value === selected;
+			select.append(option);
+		}
+		select.addEventListener("change", () => writeUrl(componentId, scenarioId, { [key]: select.value }));
+		label.append(select);
+		controls.append(label);
+	};
+	addSelect("Theme", ["system", "light", "dark", "contrast"], state.theme, "theme");
+	addSelect("Viewport", ["fluid", "320", "768", "1280"], state.viewport, "viewport");
+	addSelect("Direction", ["ltr", "rtl"], state.direction, "direction");
+	addSelect("Motion", ["system", "reduce"], state.motion, "motion");
+	const reset = el("button", "Reset scenario");
+	reset.type = "button";
+	reset.addEventListener("click", () => {
+		active?.dispose();
+		active = factory(stage, scenarioId);
+	});
+	const notice = el(
+		"p",
+		state.invalid ? "Unsupported preset; using a supported default." : "Synthetic fixtures · simulated bridge; not real-host verification",
+	);
+	notice.className = "gallery-notice";
+	const scenarioNav = el("nav");
+	scenarioNav.setAttribute("aria-label", "Available scenarios");
+	for (const name of item.scenarios.keys()) {
+		const link = el("a", name);
+		link.href = `#${componentId}/${name}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+		scenarioNav.append(link);
+	}
+	const stage = el("section");
+	stage.className = "gallery-stage portents-ui";
+	stage.dir = state.direction;
+	stage.dataset.theme = actualTheme;
+	if (state.viewport !== "fluid") stage.style.setProperty("--preview-width", `${state.viewport}px`);
+	root.append(back, heading, controls, reset, notice, scenarioNav, stage);
+	active = factory(stage, scenarioId);
+	if (state.theme === "system") {
+		mediaListener = () => {
+			const theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+			document.body.dataset.theme = theme;
+			stage.dataset.theme = theme;
+			for (const scope of stage.querySelectorAll<HTMLElement>(".portents-ui")) scope.dataset.theme = theme;
+		};
+		window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", mediaListener);
+	}
+}
+window.addEventListener("hashchange", render);
+render();

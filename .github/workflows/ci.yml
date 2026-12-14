@@ -55,6 +55,11 @@ jobs:
 
       - name: Build
         run: pnpm -r build
+      - name: Install gallery browser
+        run: pnpm --filter @portents/site exec playwright install --with-deps chromium
+      - name: Test static gallery in Chromium
+        run: pnpm --filter @portents/site test:gallery
+
       - name: Check installed package artifacts
         run: pnpm check:installed-packages
       - name: Check production site artifacts

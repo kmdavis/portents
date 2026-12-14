@@ -8,7 +8,8 @@
     "build": "node build.mjs",
     "dev": "node build.mjs --watch --serve",
     "test": "node ../scripts/run-package-tests.mjs --conditions=development",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test:gallery": "playwright test --config gallery/playwright.config.ts"
   },
   "dependencies": {
     "@portents/content": "workspace:*",
@@ -16,6 +17,7 @@
     "@portents/guidance": "workspace:*",
     "@portents/client": "workspace:*",
     "@portents/engine": "workspace:*",
+    "@portents/ui": "workspace:*",
     "ai": "^7.1.0",
     "@ai-sdk/openai": "^4.0.129",
     "@ai-sdk/anthropic": "^4.0.114",
@@ -27,6 +29,7 @@
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "jsdom": "^31.0.1",
-    "@types/jsdom": "^30.0.0"
+    "@types/jsdom": "^30.0.0",
+    "@playwright/test": "1.66.0"
   }
 }
