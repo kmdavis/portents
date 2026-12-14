@@ -1,7 +1,6 @@
 # Combat
 
-System-specific turn structure is in this campaign's system guidance, which is
-already in your context. This file is the part that does not change with the rules.
+System-specific turn structure belongs in matching edition guidance when available; do not assume it is already in context. This file is the part that does not change with the rules.
 
 Solo combat has a specific failure mode: a lone character against four goblins is either
 trivial or lethal, with very little in between, and it takes twenty exchanges to find out
@@ -50,7 +49,7 @@ number as the printed stat block.
 ## Making the fight matter
 
 - **Give enemies a reason to stop.** Most creatures do not fight to the death. Morale
-  check at half strength: `portents_oracle { kind: "reaction" }` or a straight `portents_roll`.
+check at half strength: `portents_oracle` for a reaction or a straight `portents_roll`.
 - **Change the situation on round two.** Reinforcements, terrain collapse, a hostage,
   the fire spreading, a second objective. A static fight is a spreadsheet.
 - **Use conditions rather than only damage.** Frightened, grappled, prone, blinded,

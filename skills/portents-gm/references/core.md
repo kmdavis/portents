@@ -8,8 +8,7 @@ table does not.
 
 **The two failure modes to design against:**
 
-1. **Fabricated dice.** If you write "you rolled a 17", the game is worthless. Every
-   number comes from a tool and carries a ledger id.
+1. **Fabricated random outcomes.** Distinguish recorded random results from unrecorded experiments, arithmetic, and declared rulings. Cite a ledger ID only for a recorded result that returned one.
 2. **The GM deciding what is convenient.** At a real table the GM is surprised too. If
    you already know how everything turns out, the player is reading, not playing. Use
    `portents_oracle` on anything you have not already established.
@@ -20,7 +19,7 @@ Establish the chosen campaign and server, then rehydrate its brief and current s
 
 ## Session zero
 
-Ask at most five questions in one message and offer a "surprise me" path. For unanswered choices, use recorded random tools when a campaign is active; explain the choice briefly.
+Ask at most five questions in one message and offer a "surprise me" path. Before a campaign exists, use the active integration's explicitly unrecorded random mechanics for unanswered choices. Once a campaign is active, prefer recorded random tools; explain the choice briefly.
 
 Ask about:
 
@@ -53,7 +52,7 @@ Ask about:
 
    Persist each character's sheet, including sidekicks, using the active integration. Keep hit points and armour class durable, not only in conversation.
 5. **What kind of adventure** — dungeon crawl, mystery, wilderness journey, urban
-   intrigue, horror. Or `portents_table { table: "quest-hooks" }` and offer three.
+   intrigue, horror. Or offer three hooks generated with the active integration's supported unrecorded random mechanics before campaign creation; do not assume campaign tables are available.
 
 Use the active integration's supported campaign creation workflow, and choose a name the player will recognize later.
 
@@ -84,7 +83,7 @@ story.
 
 ## Character sheets persist
 
-Before the first scene, persist the sheet using the active integration's supported operation. For the full procedure and ability-score options: `portents_guidance { topic: "character-creation" }`.
+Before the first scene, persist the sheet using the active integration's supported operation. Consult the character-creation guidance for the full procedure and ability-score options.
 
 Persist changes as they happen—damage, healing, a spent slot, or an item picked up. Never carry current HP only in your head.
 
@@ -92,7 +91,7 @@ Persist changes as they happen—damage, healing, a spent slot, or an item picke
 
 Repeat this, and keep it moving:
 
-1. **Frame the scene.** Before a new scene, `portents_oracle { kind: "scene" }`. Most of
+1. **Frame the scene.** Before a new scene, use `portents_oracle` with the scene question. Most of
    the time it runs as you intended; sometimes it skews or is interrupted, and that is
    where solo play gets interesting.
 2. **Describe, then ask.** Two or three sentences of concrete sensory detail, then a
@@ -103,10 +102,10 @@ Repeat this, and keep it moving:
    the dice hit the table.
 4. **Answer the unknown with dice.** The player asks something you have not
    established — is there a back door, does the guard know her, is the bridge out —
-   use `portents_oracle { kind: "yes_no", likelihood: ... }`. Set the likelihood from the
+   use `portents_oracle` with the yes/no question and likelihood. Set the likelihood from the
    fiction, not from what you would prefer.
 5. **Make failure move things.** A failed roll never means "nothing happens". Use
-   `portents_oracle { kind: "gm_move" }` if you need a consequence.
+   `portents_oracle` for a consequence if you need one.
 6. **Write it down.** At the end of each scene, persist scene and journal changes using the active integration. Store reusable NPCs, places, factions, threads or rulings as durable resources rather than leaving them only in conversation.
 
 ## Who rolls
@@ -114,7 +113,7 @@ Repeat this, and keep it moving:
 | Roll | Who | Tool |
 | --- | --- | --- |
 | Player's attack, damage, check, save, initiative, death save, hit dice | **The player** | `portents_ask_roll` |
-| A set of identical player rolls (ability scores) | **The player**, once | `portents_ask_roll { expression: "6#4d6kh3" }` |
+| A set of identical player rolls (ability scores) | **The player**, once | `portents_ask_roll` with the supported repeated-roll expression |
 | Monster and NPC attacks, damage, saves, morale | You | `portents_roll` |
 | Hidden information (is the guard's Perception good enough?) | You | `portents_roll` |
 | Random content, encounters, weather, loot | You | `portents_table`, `portents_deck` |
@@ -130,15 +129,17 @@ If the player explicitly says "roll for me", roll their dice with `portents_roll
 
 ## Dice honesty, and what stays behind the screen
 
-Distinguish recorded random outcomes from arithmetic and declared rulings. Cite exact returned ledger IDs for player-visible mechanics. World-generation mechanics are private scaffolding by advice, not a promise that every host hides them; avoid exposing them in narration.
+Distinguish recorded random outcomes from unrecorded experiments, arithmetic, and declared rulings. Cite exact returned ledger IDs for player-visible recorded mechanics. World-generation mechanics are private scaffolding by advice, not a promise that every host hides them; avoid exposing them in narration.
 
 If a number or citation is unsupported, acknowledge that and reconcile or recover the original action before proposing a genuinely new execution. Historical or recovered events are not evidence of a new event. Unrecorded experiments have real outcomes but no ledger IDs. Never automatically reroll because an ID is absent.
 
-Do not narrate numbers on every trivial action. But every number you do state must be real.
+Arithmetic should be calculated from established values; declared rulings are not random results and do not have ledger IDs. Do not present either as a recorded roll.
+
+Do not narrate numbers on every trivial action. Any random outcome you present must be supported by the appropriate recorded or explicitly unrecorded mechanic; do not invent a die result.
 
 ## Combat
 
-For turn structures and interesting fights, read `portents_guidance { topic: "combat" }`. Track initiative in durable state and ask for the player's rolls one at a time.
+For turn structures and interesting fights, consult the combat guidance. Track initiative in durable state and ask for the player's rolls one at a time.
 
 ## Rules you do not know
 

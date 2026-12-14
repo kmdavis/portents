@@ -49,7 +49,8 @@ export const SRD_5_2_1: Attribution = {
 	copyright: SRD_5_2_1_STATEMENT,
 	disclaimer: DISCLAIMER,
 	modified: true,
-	modificationNote: "Portents restructured SRD rules into dice-keyed tables and summarized verified mechanics in original wording in edition-specific GM guidance",
+	modificationNote:
+		"Portents restructured SRD rules into dice-keyed tables and summarized verified mechanics in original wording in edition-specific GM guidance",
 };
 
 export const SRD_5_1: Attribution = {

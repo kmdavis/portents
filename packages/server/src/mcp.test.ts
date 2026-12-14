@@ -623,7 +623,14 @@ describe("authenticated MCP endpoint", () => {
 			assert.equal(structured(scene).revision, revision);
 			const journal = await connection.client.callTool({
 				name: "portents_journal",
-				arguments: { campaignId, heading: "Session", body: "The party reached the old bridge.", audience: "all", expectedRevision: revision, idempotencyKey: "guidance-journal" },
+				arguments: {
+					campaignId,
+					heading: "Session",
+					body: "The party reached the old bridge.",
+					audience: "all",
+					expectedRevision: revision,
+					idempotencyKey: "guidance-journal",
+				},
 			});
 			revision++;
 			assert.equal(structured(journal).revision, revision);
@@ -639,12 +646,7 @@ describe("authenticated MCP endpoint", () => {
 			revision++;
 			assert.equal(structured(privateNote).revision, revision);
 			const privateNoteResult = structured(privateNote).result;
-			assert.ok(
-				privateNoteResult &&
-					typeof privateNoteResult === "object" &&
-					"id" in privateNoteResult &&
-					typeof privateNoteResult.id === "string",
-			);
+			assert.ok(privateNoteResult && typeof privateNoteResult === "object" && "id" in privateNoteResult && typeof privateNoteResult.id === "string");
 			const privateNoteId = privateNoteResult.id;
 			const recalled = await connection.client.callTool({
 				name: "portents_gm_recall",

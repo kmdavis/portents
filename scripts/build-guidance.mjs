@@ -109,8 +109,13 @@ function buildSkill() {
 	for (const pkg of PACKAGES) {
 		const dir = join("packages", pkg, "guidance");
 		let files;
-		try { files = readdirSync(dir).filter((name) => name.endsWith(".md")).sort(); }
-		catch { continue; }
+		try {
+			files = readdirSync(dir)
+				.filter((name) => name.endsWith(".md"))
+				.sort();
+		} catch {
+			continue;
+		}
 		for (const file of files) {
 			const id = basename(file, ".md");
 			const aliases = ALIASES[id];
@@ -122,7 +127,9 @@ function buildSkill() {
 	}
 	const aliasesText = systems.map(({ id, title, aliases }) => `- \`${id}\` — ${title}: ${aliases.map((alias) => `\`${alias}\``).join(", ")}`).join("\n");
 	const links = [
-		"references/core.md", "references/mcp.md", "references/systems.md",
+		"references/core.md",
+		"references/mcp.md",
+		"references/systems.md",
 		...topics.map(({ id }) => `references/topic-${id}.md`),
 		...systems.map(({ id }) => `references/system-${id}.md`),
 	];
@@ -133,10 +140,7 @@ function buildSkill() {
 		if (!match) throw new Error("Skill entry must begin with YAML frontmatter.");
 		return `${match[1]}\n${marker}\n\n${match[2].trim()}\n`;
 	};
-	const packageTerms = new Map(["guidance", ...PACKAGES].map((pkg) => [
-		pkg,
-		JSON.parse(readText(join("packages", pkg, "package.json"))).license,
-	]));
+	const packageTerms = new Map(["guidance", ...PACKAGES].map((pkg) => [pkg, JSON.parse(readText(join("packages", pkg, "package.json"))).license]));
 	const sharedSources = [
 		"packages/guidance/guidance/skill.md",
 		"packages/guidance/guidance/core.md",
@@ -145,8 +149,10 @@ function buildSkill() {
 	];
 	const dndNotice = readText(join("packages", "content-dnd", "NOTICE.md")).trim();
 	const notices = [
-		"# Source notices", "",
-		"This generated directory preserves source declarations; it does not grant a license or clear distribution. Consult each source package's declared terms and the rights inventory before redistribution.", "",
+		"# Source notices",
+		"",
+		"This generated directory preserves source declarations; it does not grant a license or clear distribution. Consult each source package's declared terms and the rights inventory before redistribution.",
+		"",
 		...new Set([
 			...sharedSources.map((source) => `- \`${source}\`; \`packages/guidance/package.json\` declares \`${packageTerms.get("guidance")}\`.`),
 			...systems.map(({ source, pkg }) => `- \`${source}\`; \`packages/${pkg}/package.json\` declares \`${packageTerms.get(pkg)}\`.`),
@@ -154,23 +160,36 @@ function buildSkill() {
 			"- `licenses/content-rights.md` is a repository-declaration inventory, not clearance; applicable distribution restrictions remain in force.",
 		]),
 
-		"", "## Existing D&D attribution notice", "", dndNotice, "",
+		"",
+		"## Existing D&D attribution notice",
+		"",
+		dndNotice,
+		"",
 	].join("\n");
 	const outputs = new Map([
-		[join(destination, "SKILL.md"), marked(`${skill.trim()}\n\n## References\n\n${links.map((path) => `- [${path.split("/").at(-1)}](${path})`).join("\n")}`, true)],
+		[
+			join(destination, "SKILL.md"),
+			marked(`${skill.trim()}\n\n## References\n\n${links.map((path) => `- [${path.split("/").at(-1)}](${path})`).join("\n")}`, true),
+		],
 		[join(references, "core.md"), marked(core)],
 		[join(references, "mcp.md"), marked(mcp)],
-		[join(references, "systems.md"), marked(`# Available system references\n\nAliases follow the existing exact-selection table. Bundled references do not imply a connected server has a pack installed.\n\n${aliasesText}`)],
+		[
+			join(references, "systems.md"),
+			marked(
+				`# Available system references\n\nAliases follow the existing exact-selection table. Bundled references do not imply a connected server has a pack installed.\n\n${aliasesText}`,
+			),
+		],
 		[join(destination, "NOTICES.md"), marked(notices)],
 		...topics.map(({ id, body }) => [join(references, `topic-${id}.md`), marked(body)]),
 		...systems.map(({ id, body }) => [join(references, `system-${id}.md`), marked(body)]),
 	]);
 	const existing = [];
 	if (existsSync(destination)) {
-		const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-			const path = join(dir, entry.name);
-			return entry.isDirectory() ? walk(path) : entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
-		});
+		const walk = (dir) =>
+			readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+				const path = join(dir, entry.name);
+				return entry.isDirectory() ? walk(path) : entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
+			});
 		existing.push(...walk(destination));
 	}
 	for (const path of existing) {
@@ -184,7 +203,11 @@ function buildSkill() {
 	for (const [path, expected] of outputs) {
 		if (check) {
 			let current = "";
-			try { current = readText(path); } catch { /* missing is stale */ }
+			try {
+				current = readText(path);
+			} catch {
+				/* missing is stale */
+			}
 			if (current !== expected) {
 				console.error(`stale: ${path} — run \`pnpm build:guidance\``);
 				problems++;

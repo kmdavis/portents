@@ -133,7 +133,7 @@ export function systemPrompt(registry: ContentRegistry, session: ServerSession):
 		parts.push(
 			"# No campaign is open",
 			"",
-			"Use the browser campaign picker to create or switch campaigns. `portents_campaign { action: \"list\" }`",
+			'Use the browser campaign picker to create or switch campaigns. `portents_campaign { action: "list" }`',
 			"only inspects available campaigns; it does not create or select one. Then run session zero.",
 		);
 	}

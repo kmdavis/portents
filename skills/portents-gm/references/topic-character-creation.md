@@ -51,7 +51,7 @@ Add class-specific keys as needed: `Rage Uses`, `Ki Points`, `Superiority Dice`,
 
 ## Sections to fill
 
-`create` stubs these with `_TBD_`; fill them with `append_section` as you settle details.
+The active integration supplies the sheet operation; fill the relevant sections with settled details.
 
 - **Skills & Proficiencies** — the modifiers, not just the names. You will need the
   numbers to build `portents_ask_roll` expressions.
@@ -69,8 +69,7 @@ Add class-specific keys as needed: `Rage Uses`, `Ki Points`, `Superiority Dice`,
 ## Multiple characters
 
 A solo player running two or three characters is common and works fine. Create a sheet
-each, and set `set_active: true` on the one whose status belongs in the campaign banner.
-Ask for rolls per character by name, and keep each character's turn distinct in combat.
+each, and designate which character is active using the integration's supported operation. Ask for rolls per character by name, and keep each character's turn distinct in combat.
 
 ## Levelling up
 

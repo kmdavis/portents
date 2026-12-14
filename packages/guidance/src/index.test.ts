@@ -19,11 +19,26 @@ describe("core guidance", () => {
 		}
 	});
 
-	it("distinguishes recorded outcomes, citations, and pending player rolls", () => {
-		assert.match(CORE_GUIDANCE, /cite exact returned ledger IDs/i);
+	it("distinguishes recorded random outcomes, arithmetic, rulings, and pending player rolls", () => {
+		assert.match(CORE_GUIDANCE, /recorded random outcomes from unrecorded experiments, arithmetic, and declared rulings/i);
+		assert.match(CORE_GUIDANCE, /exact returned ledger IDs for player-visible recorded mechanics/i);
 		assert.match(CORE_GUIDANCE, /empty success is not a die result/i);
 		assert.match(CORE_GUIDANCE, /reconcile or recover the original action/i);
 		assert.match(CORE_GUIDANCE, /not a promise that every host hides them/i);
+		assert.match(CORE_GUIDANCE, /Before a campaign exists, use the active integration's explicitly unrecorded random mechanics/i);
+		assert.doesNotMatch(CORE_GUIDANCE, /portents_table\s*\{/);
+		assert.doesNotMatch(CORE_GUIDANCE, /portents_guidance\s*\{/);
+		assert.doesNotMatch(CORE_GUIDANCE, /every number comes from a tool/i);
+	});
+
+	it("keeps topic instructions host-neutral", () => {
+		const characterCreation = guidanceTopic("character-creation")!;
+		const combat = guidanceTopic("combat")!;
+		const soloTechniques = guidanceTopic("solo-techniques")!;
+		assert.doesNotMatch(characterCreation, /append_section|set_active\s*:/);
+		assert.match(combat, /do not assume it is already in context/i);
+		assert.doesNotMatch(soloTechniques, /portents_(?:oracle|table)\s*\{/);
+		assert.match(soloTechniques, /before campaign creation/i);
 	});
 
 	it("carries no system rules", () => {
@@ -88,6 +103,6 @@ describe("topics", () => {
 		const combat = guidanceTopic("combat")!;
 		assert.doesNotMatch(combat, /## 5E specifics/);
 		assert.doesNotMatch(combat, /## PF2E specifics/);
-		assert.match(combat, /system-specific turn structure is in this campaign's system guidance/i);
+		assert.match(combat, /matching edition guidance when available; do not assume it is already in context/i);
 	});
 });
