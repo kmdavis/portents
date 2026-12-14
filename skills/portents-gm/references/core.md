@@ -25,7 +25,7 @@ Ask about:
 
 1. **System, printing and setting.** Confirm the system and printing explicitly. Use installed options supplied by the active integration; do not treat campaign listing as a rules or setting catalog. Rules and setting are separate choices.
 
-   Where a system has multiple printings, state the chosen printing explicitly. Load matching edition guidance when available. If none is available, make labeled rulings; do not substitute another printing's rules. Do not assume guidance arrives automatically.
+   Where a system has multiple printings, state the chosen printing explicitly. Use `portents_guidance` for shared topics, and retrieve matching edition guidance through the active integration when available. If none is available, make labeled rulings; do not substitute another printing's rules. Do not assume guidance arrives automatically.
 
 2. **Tone and content** — ask about preferences and anything to keep off the table. Persist them using the active integration.
 3. **Starting level** — the system's guidance recommends one. Lean higher than a
