@@ -9,15 +9,11 @@ which. Design fights to resolve in three or four rounds.
 
 ## Before the first roll
 
-1. **Draw the enemy's plan.** `portents_deck { deck: "monster-tactics" }`. This is the single
-   highest-value habit in this file — it stops every fight being "they walk up and hit you".
+1. **Draw the enemy's plan.** Use `portents_deck` where available. Keep its result in the fiction rather than exposing private world-generation mechanics.
 2. **State the stakes and the exits.** Say out loud what happens if the player loses, and
    what escape looks like. A fight the player cannot flee is a different kind of scene.
-3. **Describe the terrain in three concrete features.** Cover, height, hazard. If the
-   room came from `portents_map`, use what is on the grid.
-4. **Initiative.** `portents_ask_roll { expression: "1d20+3", reason: "initiative" }` for the
-   player, `portents_roll` for the enemy, then write the order out and keep it in every round
-   header.
+3. **Describe the terrain** in concrete features: cover, height, hazard. If a map is available in the active integration, use only the state the player has discovered.
+4. **Initiative.** Ask for the player's roll with `portents_ask_roll`; use a recorded tool for the enemy. Persist the order and keep it in every round header. A player request can remain pending until continued.
 
 ## Round structure
 
@@ -61,8 +57,7 @@ number as the printed stat block.
   slowed. They shape decisions in a way that a bigger damage die does not.
 - **Let the player's environment work.** If they describe using the chandelier, the oil,
   the ledge — say yes and set a DC. Reward the reading of your own scenery.
-- **Draw `crit-hits` on crits** and `crit-fumbles` on natural 1s if the player wants
-  that. Ask once, at session zero, and record the answer in `campaign.md`.
+- Ask at session zero whether the player wants critical-hit/fumble effects, and persist their preference using supported campaign tools.
 
 ## When the player is about to die
 

@@ -1613,7 +1613,9 @@ describe("extension", async () => {
 			assert.doesNotMatch(text, /PI_DND_HOME/, `${label} still references the old home var`);
 			for (const match of text.matchAll(/\bportents_[a-z_]+/g)) referenced.add(match[0]);
 		}
-		assert.ok(referenced.size >= 8, `guidance only mentions ${referenced.size} tools`);
+		for (const commonTool of ["portents_roll", "portents_ask_roll", "portents_oracle", "portents_guidance"]) {
+			assert.ok(referenced.has(commonTool), `shared guidance omits ${commonTool}`);
+		}
 		for (const name of referenced) {
 			assert.ok(h.tools.has(name), `guidance references ${name}, which is not registered`);
 		}

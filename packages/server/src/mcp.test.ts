@@ -573,6 +573,185 @@ describe("authenticated MCP endpoint", () => {
 			await storage.close();
 		}
 	});
+	it("runs a durable guidance gameplay path across MCP and native commands", async () => {
+		const databasePath = join(temporaryDirectory(), "mcp-guidance.sqlite");
+		let storage = new SqliteStorage(databasePath);
+		const credentials = new LocalCredentialProvider(storage);
+		const owner = await credentials.issue("mcp-guidance");
+		let app = makeApp(storage);
+		let connection: ClientConnection | undefined;
+		let campaignId = "";
+		let rollAttempt: Record<string, unknown> | undefined;
+		let rollEnvelope: Record<string, unknown> | undefined;
+		let revision = 0;
+		try {
+			connection = await connect(app, owner.credential);
+			const unrecorded = await connection.client.callTool({ name: "portents_unrecorded_roll", arguments: { expression: "1d6" } });
+			const unrecordedEnvelope = structured(unrecorded);
+			assert.equal((unrecordedEnvelope.result as { type: string }).type, "roll");
+			assert.equal(unrecordedEnvelope.revision, undefined);
+			const total = (unrecordedEnvelope.result as { totals: readonly number[] }).totals[0]!;
+			assert.ok(total >= 1 && total <= 6);
+			const noCampaigns = await connection.client.callTool({ name: "portents_campaign_list", arguments: {} });
+			assert.equal((structured(noCampaigns).result as { campaigns: readonly unknown[] }).campaigns.length, 0);
+			const created = await connection.client.callTool({
+				name: "portents_campaign_create",
+				arguments: { name: "Guidance Walkthrough", system: "generic", idempotencyKey: "guidance-create" },
+			});
+			campaignId = (structured(created).result as { campaigns: readonly { id: string }[] }).campaigns[0]!.id;
+			assert.ok(campaignId);
+			rollAttempt = { campaignId, expression: "1d6", expectedRevision: 0, idempotencyKey: "guidance-roll-1" };
+			const recorded = await connection.client.callTool({ name: "portents_roll", arguments: rollAttempt });
+			rollEnvelope = structured(recorded);
+			assert.equal(rollEnvelope.revision, 1);
+			const roll = rollEnvelope.result as { type: string; ledger: readonly { id: string; kind: string }[] };
+			assert.equal(roll.type, "roll");
+			const ledgerId = roll.ledger[0]!.id;
+			assert.ok(ledgerId);
+			const verified = await connection.client.callTool({
+				name: "portents_gm_verify_roll",
+				arguments: { campaignId, id: ledgerId },
+			});
+			assert.equal(verified.isError, undefined);
+			assert.match(JSON.stringify(verified), new RegExp(ledgerId));
+			revision = 1;
+			const scene = await connection.client.callTool({
+				name: "portents_scene",
+				arguments: { campaignId, summary: "Guidance public scene", audience: "all", expectedRevision: revision, idempotencyKey: "guidance-scene" },
+			});
+			revision++;
+			assert.equal(structured(scene).revision, revision);
+			const journal = await connection.client.callTool({
+				name: "portents_journal",
+				arguments: { campaignId, heading: "Session", body: "The party reached the old bridge.", audience: "all", expectedRevision: revision, idempotencyKey: "guidance-journal" },
+			});
+			revision++;
+			assert.equal(structured(journal).revision, revision);
+			const privateNote = await connection.client.callTool({
+				name: "portents_remember",
+				arguments: {
+					campaignId,
+					resource: { kind: "note", name: "Guidance hidden note", body: "GUIDANCE_HIDDEN_SENTINEL", audience: ["gm"] },
+					expectedRevision: revision,
+					idempotencyKey: "guidance-private-note",
+				},
+			});
+			revision++;
+			assert.equal(structured(privateNote).revision, revision);
+			const privateNoteResult = structured(privateNote).result;
+			assert.ok(
+				privateNoteResult &&
+					typeof privateNoteResult === "object" &&
+					"id" in privateNoteResult &&
+					typeof privateNoteResult.id === "string",
+			);
+			const privateNoteId = privateNoteResult.id;
+			const recalled = await connection.client.callTool({
+				name: "portents_gm_recall",
+				arguments: { campaignId, id: privateNoteId },
+			});
+			assert.match(JSON.stringify(recalled), /GUIDANCE_HIDDEN_SENTINEL/);
+			const pending = await connection.client.callTool({
+				name: "portents_ask_roll",
+				arguments: {
+					campaignId,
+					requestId: "guidance-player-1",
+					expression: "1d6",
+					reason: "Test the bridge",
+					expectedRevision: revision,
+					idempotencyKey: "guidance-player-ask",
+				},
+			});
+			revision++;
+			assert.equal(structured(pending).revision, revision);
+			assert.equal((structured(pending).result as { type: string }).type, "empty");
+			assert.doesNotMatch(JSON.stringify(pending), /total|ledgerId/);
+			const pendingView = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+			assert.match(JSON.stringify(pendingView), /guidance-player-1/);
+			assert.doesNotMatch(JSON.stringify(pendingView), /GUIDANCE_HIDDEN_SENTINEL/);
+			await closeClient(connection);
+			connection = undefined;
+			await app.close();
+			await storage.close();
+			storage = new SqliteStorage(databasePath);
+			app = makeApp(storage);
+			connection = await connect(app, owner.credential);
+			const opened = await connection.client.callTool({ name: "portents_campaign_open", arguments: { campaignId } });
+			assert.match(JSON.stringify(opened), /Guidance Walkthrough/);
+			const brief = await connection.client.callTool({ name: "portents_gm_brief", arguments: { campaignId } });
+			assert.match(JSON.stringify(brief), /Guidance public scene/);
+			assert.match(JSON.stringify(brief), /The party reached the old bridge/);
+			const resumedView = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+			assert.match(JSON.stringify(resumedView), /guidance-player-1/);
+			assert.doesNotMatch(JSON.stringify(resumedView), /GUIDANCE_HIDDEN_SENTINEL/);
+			const replay = await connection.client.callTool({ name: "portents_roll", arguments: rollAttempt! });
+			assert.deepEqual(structured(replay), rollEnvelope);
+			const latest = await connection.client.callTool({ name: "portents_gm_brief", arguments: { campaignId } });
+			revision = structured(latest).revision as number;
+			const resolved = await postHttpCommand(
+				app,
+				owner.credential,
+				{ type: "campaign.roll.resolve", campaignId, requestId: "guidance-player-1" },
+				{ expectedRevision: revision, idempotencyKey: "guidance-native-resolve" },
+			);
+			assert.equal(resolved.status, 200);
+			assert.equal(resolved.body.result?.type, "roll");
+			const completed = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+			assert.match(JSON.stringify(completed), /guidance-player-1/);
+			assert.match(JSON.stringify(completed), /completed/);
+			assert.doesNotMatch(JSON.stringify(completed), /GUIDANCE_HIDDEN_SENTINEL/);
+		} finally {
+			if (connection) await closeClient(connection);
+			await app.close();
+			await storage.close();
+		}
+	});
+
+	it("sanitizes stale and conflicting player-roll failures while preserving visible state", async () => {
+		const storage = new SqliteStorage(join(temporaryDirectory(), "mcp-player-failure.sqlite"));
+		const credentials = new LocalCredentialProvider(storage);
+		const owner = await credentials.issue("mcp-player-failure");
+		const app = makeApp(storage);
+		let connection: ClientConnection | undefined;
+		try {
+			connection = await connect(app, owner.credential);
+			const created = await connection.client.callTool({
+				name: "portents_campaign_create",
+				arguments: { name: "Player failures", system: "generic", idempotencyKey: "player-failure-create" },
+			});
+			const campaignId = (structured(created).result as { campaigns: readonly { id: string }[] }).campaigns[0]!.id;
+			const askArgs = {
+				campaignId,
+				requestId: "visible-pending",
+				expression: "1d6",
+				reason: "PLAYER_FAILURE_SENTINEL",
+				expectedRevision: 0,
+				idempotencyKey: "visible-pending-key",
+			};
+			const accepted = await connection.client.callTool({ name: "portents_ask_roll", arguments: askArgs });
+			assert.equal(structured(accepted).revision, 1);
+			const failureAttempts = [
+				{ ...askArgs, expectedRevision: 0, idempotencyKey: "stale-player-key" },
+				{ ...askArgs, reason: "different payload", expectedRevision: 1 },
+			];
+			for (const attempt of failureAttempts) {
+				const failure = await connection.client.callTool({ name: "portents_ask_roll", arguments: attempt });
+				assert.equal(failure.isError, true);
+				assert.deepEqual(structured(failure).error, { code: "NOT_FOUND", message: "The requested resource is unavailable" });
+				assert.doesNotMatch(JSON.stringify(failure), /STALE_REVISION|IDEMPOTENCY_CONFLICT|PLAYER_FAILURE_SENTINEL/);
+				const refreshed = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
+				const envelope = structured(refreshed);
+				assert.equal(envelope.revision, 1);
+				assert.match(JSON.stringify(envelope), /visible-pending/);
+				assert.match(JSON.stringify(envelope), /PLAYER_FAILURE_SENTINEL/);
+				assert.doesNotMatch(JSON.stringify(envelope), /STALE_REVISION|IDEMPOTENCY_CONFLICT/);
+			}
+		} finally {
+			if (connection) await closeClient(connection);
+			await app.close();
+			await storage.close();
+		}
+	});
 
 	it("supports stateless 2025 protocol clients and rejects credentials before SDK dispatch", async () => {
 		const storage = new SqliteStorage(join(temporaryDirectory(), "mcp-compat.sqlite"));

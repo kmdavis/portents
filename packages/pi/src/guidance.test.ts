@@ -83,12 +83,12 @@ describe("guidance content", () => {
 		assert.doesNotMatch(legacy, /force barrage/i);
 	});
 
-	it("always includes the core loop", () => {
-		for (const system of ["5e", "pf2e", "pf1e", "generic", "Some Homebrew"]) {
-			const text = guidanceFor(system);
-			assert.match(text, /The scene loop/, `${system} lost the core guidance`);
-			assert.match(text, /portents_oracle/, `${system} lost the oracle instruction`);
-		}
+	it("includes shared policy and the native campaign workflow in the assembled prompt", () => {
+		const text = guidanceFor("generic");
+		assert.match(text, /The scene loop/);
+		assert.match(text, /pending state; an empty success is not a die result/i);
+		assert.match(text, /actions `list`, `create`, `load`, and `brief`/);
+		assert.match(text, /selected campaign/);
 	});
 
 	it("names the deep topics without inlining them", () => {

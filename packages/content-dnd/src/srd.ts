@@ -49,8 +49,7 @@ export const SRD_5_2_1: Attribution = {
 	copyright: SRD_5_2_1_STATEMENT,
 	disclaimer: DISCLAIMER,
 	modified: true,
-	modificationNote:
-		"entries restructured into this library's dice-keyed table shape and condensed to one line each; " + "mechanics summarised rather than reproduced in full",
+	modificationNote: "Portents restructured SRD rules into dice-keyed tables and summarized verified mechanics in original wording in edition-specific GM guidance",
 };
 
 export const SRD_5_1: Attribution = {
@@ -62,5 +61,58 @@ export const SRD_5_1: Attribution = {
 	copyright: SRD_5_1_STATEMENT,
 	disclaimer: DISCLAIMER,
 	modified: true,
-	modificationNote: "entries restructured into this library's dice-keyed table shape and condensed to one line each",
+	modificationNote: "Portents summarized verified SRD 5.1 mechanics in original wording in 2014-printing GM guidance",
 };
+
+/**
+ * Narrow guidance provenance records. These identify verified rule summaries
+ * without pretending guidance is a pack/table/deck item or assigning IDs to it.
+ */
+export const GUIDANCE_SRD_PROVENANCE = {
+	srd521: {
+		items:
+			"the listed 2024-printing features, surprise's disadvantage on initiative, combat options, advantage/disadvantage, death saves, concentration saves, and critical-hit dice",
+	},
+	srd51: {
+		items:
+			"2014 race ability modifiers and background rules, action economy, advantage/disadvantage, surprised creatures' first-turn limits and reaction timing, death saves, concentration saves, and critical-hit dice",
+		attribution: SRD_5_1_STATEMENT,
+		sourceUrl: "https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf",
+	},
+} as const;
+
+/** Guidance outputs carry mixed CC0 original writing and these scoped SRD summaries. */
+export const GUIDANCE_SRD_ITEMS = [
+	{
+		id: "guidance:dnd-5e-2024",
+		provenance: {
+			source: "SRD 5.2.1 rules summarized in the 2024-printing GM guidance",
+			license: "CC-BY-4.0",
+			attribution: SRD_5_2_1,
+		},
+	},
+	{
+		id: "guidance:dnd-5e-2014",
+		provenance: {
+			source: "SRD 5.1 rules summarized in the 2014-printing GM guidance",
+			license: "CC-BY-4.0",
+			attribution: SRD_5_1,
+		},
+	},
+] as const;
+
+export const GUIDANCE_NOTICE_SCOPE = [
+	"",
+	"## D&D edition guidance scope",
+	"",
+	"The two edition guidance sources mix the identified SRD summaries above with original",
+	"Portents advice, examples, procedures, and house rules. The latter are original writing",
+	"under this package's CC0-1.0 declaration; the sidekick recipe is explicitly labeled",
+	"unsupported homebrew and is not attributed to either SRD.",
+	"",
+	"The guidance source files, generated TypeScript copies, and portable skill references",
+	"listed above carry the same scoped provenance; generated form does not create a new",
+	"license or independent clearance. This notice does not alter the rights inventory's",
+	"release gates or constitute a distribution approval.",
+	"",
+].join("\n");

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { createRegistry } from "@portents/core";
+import { commonContent } from "@portents/content";
 import type { ServerSession, CampaignContext } from "./server-session.ts";
-import { stateDigest } from "./agent.ts";
+import { stateDigest, systemPrompt } from "./agent.ts";
 
 const campaign = {
 	id: "opaque-id",
@@ -64,5 +66,15 @@ describe("browser session state", () => {
 		} as unknown as ServerSession;
 		assert.equal(await stateDigest(session), undefined);
 		assert.equal(refreshed, false);
+	});
+	describe("native prompt instructions", () => {
+		it("uses the browser picker and preserves shared policy and pending-roll semantics", () => {
+			const session = { campaign: undefined } as unknown as ServerSession;
+			const prompt = systemPrompt(createRegistry(commonContent), session);
+			assert.match(prompt, /The scene loop/);
+			assert.match(prompt, /pending state; an empty success is not a die result/i);
+			assert.match(prompt, /browser campaign picker to create or switch campaigns/);
+			assert.match(prompt, /only inspects available campaigns; it does not create or select one/);
+		});
 	});
 });

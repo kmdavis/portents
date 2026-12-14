@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { createRegistry, rollTable, seededRandomSource, tableProblems } from "@portents/core";
+import { createRegistry, renderNotice, rollTable, seededRandomSource, tableProblems } from "@portents/core";
 import { licenceConformanceCases } from "@portents/core/testing";
 import { genericContent } from "@portents/content-generic";
 import { dnd2014Content, dnd2024Content, dndPacks, SRD_5_1_STATEMENT, SRD_5_2_1_STATEMENT } from "./index.ts";
+import { GUIDANCE_NOTICE_SCOPE, GUIDANCE_SRD_ITEMS } from "./srd.ts";
 
 const noticePath = fileURLToPath(new URL("../NOTICE.md", import.meta.url));
+const noticeText = existsSync(noticePath) ? readFileSync(noticePath, "utf8") : undefined;
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
 	license: string;
 	private?: boolean;
@@ -28,8 +30,6 @@ describe("licence conformance", () => {
 		allow: ["CC0-1.0", "CC-BY-4.0", "public domain"],
 		declaredLicense: manifest.license,
 		publishable: manifest.private !== true,
-		noticeExists: existsSync(noticePath),
-		notice: existsSync(noticePath) ? readFileSync(noticePath, "utf8") : undefined,
 	})) {
 		it(check.name, check.run);
 	}
@@ -53,6 +53,14 @@ describe("the SRD attribution statements", () => {
 		assert.match(notice, /System Reference Document 5\.2\.1/);
 		assert.match(notice, /Wizards of the Coast LLC/);
 		assert.match(notice, /Modified:\*\* yes/, "CC-BY §3(a)(1)(B) requires indicating modification");
+	});
+});
+
+describe("D&D guidance provenance", () => {
+	it("attributes the mixed-provenance guidance sources and all generated copies", () => {
+		const expected = renderNotice("@portents/content-dnd", [...items, ...GUIDANCE_SRD_ITEMS]);
+		assert.ok(expected);
+		assert.equal(noticeText, `${expected}${GUIDANCE_NOTICE_SCOPE}\n`);
 	});
 });
 

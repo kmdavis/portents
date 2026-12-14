@@ -106,12 +106,10 @@ export function systemPrompt(registry: ContentRegistry, session: ServerSession):
 		"## The two rules that matter most here",
 		"",
 		"1. **Never ask for a roll in prose.** If the player's character rolls something, call",
-		"   `portents_ask_roll`. It opens a dialog, they roll, and it returns the result to you in the",
-		'   same turn. Writing "make an Arcana check" and waiting is not asking -- it is stalling.',
-		"2. **Never cite a ledger id you did not receive from a tool call in this reply.** Ids from",
-		"   earlier turns describe earlier events. Reusing one to support a new result is the exact",
-		"   failure the ledger exists to make visible, and the harness now checks.",
-		"",
+		"   `portents_ask_roll`. It saves a pending request; an empty success is not a result. Retain",
+		"   its request id, inspect player-visible state, and wait for explicit continuation.",
+		"2. **Cite exact ledger ids returned for this event.** Earlier ids describe earlier events;",
+		"   never reuse one to support a new result.",
 		"The player may also roll for themselves with `/roll`. When they do, the result arrives as a",
 		"message from them; use it and do not ask again.",
 		"",
@@ -133,11 +131,10 @@ export function systemPrompt(registry: ContentRegistry, session: ServerSession):
 		);
 	} else {
 		parts.push(
-			"---",
 			"# No campaign is open",
 			"",
-			'Call portents_campaign { action: "list" } before anything else. It reports saved games and',
-			"which systems this build can run. Then run session zero, or open the game they name.",
+			"Use the browser campaign picker to create or switch campaigns. `portents_campaign { action: \"list\" }`",
+			"only inspects available campaigns; it does not create or select one. Then run session zero.",
 		);
 	}
 

@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderNotice } from "@portents/core";
 import { dndPacks } from "../src/index.ts";
+import { GUIDANCE_NOTICE_SCOPE, GUIDANCE_SRD_ITEMS } from "../src/srd.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const items = [];
@@ -21,11 +22,12 @@ for (const pack of dndPacks) {
 	for (const deck of pack.decks ?? []) items.push({ id: `deck:${deck.id}`, provenance: deck.provenance });
 	if (pack.provenance) items.push({ id: `pack:${pack.id}`, provenance: pack.provenance });
 }
-
+items.push(...GUIDANCE_SRD_ITEMS);
 const notice = renderNotice("@portents/content-dnd", items);
 if (notice === undefined) {
 	console.log("Nothing here requires attribution; no NOTICE.md written.");
 	process.exit(0);
 }
-writeFileSync(join(root, "NOTICE.md"), notice);
-console.log(`Wrote NOTICE.md (${notice.split("\n").length} lines)`);
+
+writeFileSync(join(root, "NOTICE.md"), `${notice}${GUIDANCE_NOTICE_SCOPE}\n`);
+console.log(`Wrote NOTICE.md (${(notice + GUIDANCE_NOTICE_SCOPE).split("\n").length} lines)`);

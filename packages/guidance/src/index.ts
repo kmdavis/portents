@@ -15,9 +15,8 @@
  * **System rules are not here.** They live on the content packs, keyed by system, so a
  * printing change touches one package. See `ContentRegistry.guidanceFor`.
  *
- * The prose names `portents_*` tools, which is a Portents convention rather than a pi
- * one -- any harness exposing the engine should use those names so this text stays
- * true. A harness that renames them needs its own preamble.
+ * The prose names common `portents_*` tool conventions, not a single host's complete
+ * schema. Each integration adds only the invocation preamble needed for its own tools.
  */
 
 import { CORE, TOPICS } from "./generated.ts";

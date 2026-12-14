@@ -19,11 +19,11 @@ describe("core guidance", () => {
 		}
 	});
 
-	it("states both dice rules, which prompting alone keeps losing", () => {
-		// The two rules that are load-bearing for solo play, and the reason a ledger
-		// exists at all.
-		assert.match(CORE_GUIDANCE, /Never state a die result|every number you do state must be real/i);
-		assert.match(CORE_GUIDANCE, /World generation: cite nothing/);
+	it("distinguishes recorded outcomes, citations, and pending player rolls", () => {
+		assert.match(CORE_GUIDANCE, /cite exact returned ledger IDs/i);
+		assert.match(CORE_GUIDANCE, /empty success is not a die result/i);
+		assert.match(CORE_GUIDANCE, /reconcile or recover the original action/i);
+		assert.match(CORE_GUIDANCE, /not a promise that every host hides them/i);
 	});
 
 	it("carries no system rules", () => {

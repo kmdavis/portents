@@ -26,10 +26,7 @@ stranger, and commit. Do not roll again because you did not like it.
 
 ## Clocks
 
-A clock is a countdown with visible segments: `portents_campaign { action: "clock",
-clock_name: "The ritual completes", segments: 6 }`. Advance it when the fiction says so —
-a failed roll, a wasted day, a noisy fight. Tell the player it advanced and how many
-segments are left. When it fills, it happens; the tool drops it from the list.
+A clock is a durable countdown with visible segments. Advance it when the fiction says so—a failed roll, wasted day, or noisy fight—and persist the change. Tell the player it advanced. When it fills, it happens.
 
 Three clocks is plenty. Good ones:
 
@@ -42,21 +39,10 @@ the player engages with them.
 
 ## Dungeons
 
-Generate the whole thing up front and reveal it a room at a time:
-
-```
-portents_map { rooms: 6, save_as: "grimhold-upper" }
-```
-
-The rooms are connected by construction rather than by luck, so there are no
-unreachable fragments. Then stock each room as the player reaches it, not before:
-
-1. `portents_table { table: "dungeon-room-purpose" }` for what the room was for.
-2. `portents_table { table: "dungeon-dressing" }` for the one detail they will remember.
-3. Roll `encounters-dungeon` when they make noise, linger, or force something.
-
-**Note the seed in the journal.** The same seed regenerates the exact map forever, so
-the dungeon survives a lost file.
+Reveal locations as the player reaches them. Persist authoritative maps and discovered
+areas using supported operations; a generated seed or unrecorded map is not a substitute
+for saved discovery, actors, or current state. Do not overwrite authoritative maps from
+player projections.
 
 Reveal rooms as they are entered. Describing a corridor the player has not walked hands
 them a map they did not earn.
@@ -84,9 +70,7 @@ The temptation is to have NPCs be helpful, because you want the story to move. R
   openly and the secret only under pressure.
 - **Let them be right.** An NPC who correctly refuses the party's stupid plan is more
   memorable than one who goes along with it.
-- **Name them.** `portents_table { table: "names-common" }`. A named NPC that survives becomes
-  campaign furniture; give them their own `portents_remember` resource immediately or
-  you will forget them.
+- **Name them.** `portents_table` can help. Persist a named NPC and durable facts using the active integration rather than leaving them in conversation.
 
 ## Pacing a solo session
 
@@ -107,8 +91,7 @@ This is normal and good. In order:
 
 1. `portents_oracle { kind: "yes_no" }` for whether the thing they are looking for exists.
 2. `portents_table` or `portents_deck` for what is actually there.
-3. Say the first interesting thing the results suggest, and write it with
-   `portents_remember` so it is canon from now on.
+3. Persist established facts with the active integration's supported resource operations.
 
 Never stall the player because you have nothing prepared. That is what the content packs
 are for.
