@@ -50,7 +50,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
-    "@types/better-sqlite3": "^7.6.13"
+    "@types/better-sqlite3": "^9.6.0"
   },
   "engines": {
     "node": ">=22.6"
