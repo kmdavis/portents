@@ -18,6 +18,8 @@
     "@portents/client": "workspace:*",
     "@portents/engine": "workspace:*",
     "@portents/ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "ai": "^7.1.0",
     "@ai-sdk/openai": "^4.0.129",
     "@ai-sdk/anthropic": "^4.0.114",

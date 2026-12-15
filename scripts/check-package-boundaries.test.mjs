@@ -70,6 +70,18 @@ test("keeps the shared UI package browser-safe and limited to client/core", () =
 	assert.ok(errors.some((error) => error.includes("@portents/ui") && error.includes("@portents/mcp")));
 });
 
+test("keeps React imports confined to the browser-specific UI subpath", () => {
+	const errors = check({
+		"packages/ui/src/index.ts": 'import { createElement } from "react";',
+	});
+	assert.ok(errors.some((error) => error.includes("@portents/ui") && error.includes("outside the ./react subpath")));
+
+	const exportedReactEntryErrors = check({
+		"packages/ui/src/react.tsx": 'import { createElement } from "react";',
+	});
+	assert.ok(!exportedReactEntryErrors.some((error) => error.includes("outside the ./react subpath")));
+});
+
 test("rejects forbidden workspace manifest coupling", () => {
 	const errors = check({
 		"packages/client/package.json": manifest("@portents/client", { dependencies: { "@portents/core": "workspace:*", "@portents/server": "workspace:*" } }),

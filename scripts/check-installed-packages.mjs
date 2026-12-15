@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = await mkdtemp(join(tmpdir(), "portents-installed-packages-"));
@@ -322,6 +322,7 @@ try {
 	const expected = {
 		client: ["@portents/client", "@portents/core"],
 		ui: ["@portents/client", "@portents/core", "@portents/ui"],
+		uiReact: ["@portents/client", "@portents/core", "@portents/ui"],
 		engine: [
 			"@portents/client",
 			"@portents/content",
@@ -386,6 +387,31 @@ try {
 	const clientConsumer = await installConsumer("client-consumer", ["@portents/client", "@portents/core"], packages);
 	await assertTree(clientConsumer, expected.client);
 	const uiConsumer = await installConsumer("ui-consumer", ["@portents/ui", "@portents/client", "@portents/core"], packages);
+	const uiReactConsumer = await installConsumer("ui-react-consumer", ["@portents/ui", "@portents/client", "@portents/core", "react", "react-dom"], packages, {
+		hostDependencies: { react: "19.3.1", "react-dom": "19.3.1" },
+	});
+	await assertTree(uiReactConsumer, expected.uiReact);
+	for (const [name, version] of [
+		["react", "19.3.1"],
+		["react-dom", "19.3.1"],
+	]) {
+		const directory = await installedPackageDirectory(uiReactConsumer, name);
+		const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+		assert.equal(manifest.version, version, `installed UI React peer ${name} version`);
+	}
+	const reactDomDirectory = await realpath(await installedPackageDirectory(uiReactConsumer, "react-dom"));
+	const reactDomRequire = createRequire(join(reactDomDirectory, "package.json"));
+	const schedulerEntry = reactDomRequire.resolve("scheduler");
+	const schedulerManifest = JSON.parse(await readFile(join(dirname(schedulerEntry), "package.json"), "utf8"));
+	assert.equal(schedulerManifest.version, "0.28.0", "installed React DOM scheduler version");
+	await runModule(
+		uiReactConsumer,
+		"assert-ui-react-installed.mjs",
+		`import assert from "node:assert/strict";
+import * as ui from "@portents/ui/react";
+assert.equal(typeof ui.UiProvider, "function");
+assert.equal(typeof ui.Button, "function");`,
+	);
 	await assertTree(uiConsumer, expected.ui);
 	await runModule(
 		uiConsumer,
@@ -394,7 +420,7 @@ try {
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as ui from "@portents/ui";
-assert.equal(typeof ui.mountButton, "function");
+assert.equal(typeof ui.PlayerInteractionSession, "function");
 const css = fileURLToPath(import.meta.resolve("@portents/ui/style.css"));
 assert.match(await readFile(css, "utf8"), /\\.portents-ui/);`,
 	);

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { buildGallery } from "./build.mjs";
 import { createServer } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const galleryDir = dirname(fileURLToPath(import.meta.url));
-const siteDir = dirname(galleryDir);
 const coordinator = !process.env.PORTENTS_GALLERY_TEST_OUTPUT;
 const output = process.env.PORTENTS_GALLERY_TEST_OUTPUT ?? mkdtempSync(join(tmpdir(), "portents-gallery-"));
 process.env.PORTENTS_GALLERY_TEST_OUTPUT = output;
@@ -27,7 +26,7 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
 	process.env.PORTENTS_GALLERY_TEST_PORT = String(port);
 }
 if (coordinator) {
-	execFileSync(process.execPath, [join(galleryDir, "build.mjs"), "--outdir", output], { cwd: siteDir, stdio: "inherit" });
+	await buildGallery({ outdir: output, testRenderer: true });
 	process.once("exit", () => rmSync(output, { recursive: true, force: true }));
 }
 
