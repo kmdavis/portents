@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
+import { buildGallery } from "./gallery/build.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "docs");
@@ -67,12 +68,14 @@ if (entryPoints.length === 0) {
 } else if (watch) {
 	const context = await esbuild.context(options);
 	await context.watch();
+	await buildGallery({ outdir: join(out, "gallery"), watch: true });
 	if (serve) {
 		const { host, port } = await context.serve({ servedir: out, port: 8000 });
 		console.log(`serving http://${host}:${port}`);
 	}
 } else {
 	await esbuild.build(options);
+	await buildGallery({ outdir: join(out, "gallery") });
 
 	// GitHub Pages may cache HTML, CSS and JavaScript independently. If a deployment
 	// adds markup that depends on new CSS, new HTML plus stale CSS can be worse than the

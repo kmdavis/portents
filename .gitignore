@@ -7,6 +7,7 @@ coverage/
 .tmp/
 scratch/
 manual/dist/
+site/test-results/
 
 # pi's own packages, symlinked in for the extension's typecheck (see
 # packages/pi/scripts/link-pi.mjs). Outside node_modules so pnpm does not try to

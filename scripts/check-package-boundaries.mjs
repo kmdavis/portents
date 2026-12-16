@@ -8,6 +8,17 @@ import { parse } from "@babel/parser";
 import { builtinModules } from "node:module";
 const forbidden = {
 	"@portents/client": new Set(["@portents/engine", "@portents/server", "@portents/mcp", "@portents/content", "@portents/guidance", "@portents/identity"]),
+	"@portents/ui": new Set([
+		"@portents/server",
+		"@portents/mcp",
+		"@portents/engine",
+		"@portents/content",
+		"@portents/guidance",
+		"@portents/identity",
+		"@portents/site",
+		"@portents/pi",
+		"@portents/cli",
+	]),
 	"@portents/engine": new Set(["@portents/server"]),
 	"@portents/mcp": new Set(["@portents/server", "@portents/engine", "@portents/identity", "@portents/content", "@portents/guidance"]),
 };
@@ -21,6 +32,7 @@ const browserPackages = new Set([
 	"@portents/engine",
 	"@portents/guidance",
 	"@portents/room",
+	"@portents/ui",
 	"@portents/setting-greywater",
 	"@portents/site",
 ]);
@@ -71,6 +83,7 @@ const externalPackageName = (specifier) => {
 const allowed = {
 	"@portents/cli": ["@portents/client", "@portents/content", "@portents/core", "@portents/server"],
 	"@portents/client": ["@portents/core"],
+	"@portents/ui": ["@portents/client", "@portents/core", "react", "react-dom"],
 	"@portents/content": ["@portents/content-dnd", "@portents/content-generic", "@portents/content-pf", "@portents/setting-greywater", "@portents/core"],
 	"@portents/content-dnd": ["@portents/content-generic", "@portents/core"],
 	"@portents/content-generic": ["@portents/core"],
@@ -89,7 +102,7 @@ const allowed = {
 		"@portents/mcp",
 	],
 	"@portents/setting-greywater": ["@portents/core"],
-	"@portents/site": ["@portents/client", "@portents/content", "@portents/core", "@portents/engine", "@portents/guidance"],
+	"@portents/site": ["@portents/client", "@portents/content", "@portents/core", "@portents/engine", "@portents/guidance", "@portents/ui", "react", "react-dom"],
 	"@portents/guidance": [],
 	"@portents/identity": [],
 	"@portents/core": [],
@@ -102,6 +115,12 @@ const placement = {
 		"@portents/server": ["devDependencies"],
 	},
 	"@portents/client": { "@portents/core": ["peerDependencies", "devDependencies"] },
+	"@portents/ui": {
+		"@portents/client": ["peerDependencies", "devDependencies"],
+		"@portents/core": ["peerDependencies", "devDependencies"],
+		react: ["peerDependencies", "devDependencies"],
+		"react-dom": ["devDependencies"],
+	},
 	"@portents/content": {
 		"@portents/content-dnd": ["dependencies"],
 		"@portents/content-generic": ["dependencies"],
@@ -138,11 +157,14 @@ const placement = {
 	},
 	"@portents/setting-greywater": { "@portents/core": ["peerDependencies", "devDependencies"] },
 	"@portents/site": {
+		react: ["dependencies"],
+		"react-dom": ["dependencies"],
 		"@portents/client": ["dependencies"],
 		"@portents/content": ["dependencies"],
 		"@portents/core": ["dependencies"],
 		"@portents/engine": ["dependencies"],
 		"@portents/guidance": ["dependencies"],
+		"@portents/ui": ["dependencies"],
 	},
 	"@portents/guidance": {},
 	"@portents/identity": {},
@@ -270,6 +292,11 @@ export function analyzePackageBoundaries(root) {
 					const runtimePackage = dependency ?? externalPackageName(specifier);
 					const test = isTestFile(file);
 					const nativeAdapterSource = isNativeAdapterSource(name, file, info.directory, test);
+					if (name === "@portents/ui" && ["react", "react-dom"].includes(runtimePackage)) {
+						const reactSource = path.relative(path.join(info.directory, "src"), file);
+						const reactEntry = reactSource === "react.tsx" || reactSource.startsWith(`react${path.sep}`);
+						if (!test && !reactEntry) errors.push(`${name} ${reactSource}:${line} imports ${runtimePackage} outside the ./react subpath`);
+					}
 					if (browserPackages.has(name) && !nativeAdapterSource && reachesNodeOnlyEntry(name, file, specifier, info)) {
 						errors.push(`${name} ${path.relative(info.directory, file)}:${line} reaches Node-only package entry via ${specifier}`);
 					}

@@ -92,6 +92,7 @@
     "@modelcontextprotocol/core@2.5.0",
     "@modelcontextprotocol/server@2.5.0",
     "@opentelemetry/api@1.9.1",
+    "@playwright/test@1.66.0",
     "@protobufjs/aspromise@1.1.2",
     "@protobufjs/base64@1.1.2",
     "@protobufjs/codegen@2.0.5",
@@ -135,6 +136,8 @@
     "@types/istanbul-lib-coverage@2.0.6",
     "@types/jsdom@30.0.0",
     "@types/node@26.6.11",
+    "@types/react-dom@19.2.3",
+    "@types/react@19.2.7",
     "@types/retry@0.12.0",
     "@types/tough-cookie@4.0.5",
     "@types/trusted-types@2.0.7",
@@ -182,6 +185,7 @@
     "color-name@1.1.4",
     "convert-source-map@2.0.0",
     "cross-spawn@7.1.1",
+    "csstype@3.2.4",
     "data-uri-to-buffer@4.0.1",
     "data-urls@8.0.0",
     "debug@4.4.3",
@@ -263,16 +267,21 @@
     "path-key@3.1.1",
     "path-scurry@3.0.3",
     "pkce-challenge@5.0.2",
+    "playwright-core@1.66.0",
+    "playwright@1.66.0",
     "proper-lockfile@4.1.2",
     "protobufjs@7.6.6",
     "proxy-agent-negotiate@1.1.0",
     "punycode@2.3.1",
     "quickjs-wasi@3.6.2",
+    "react-dom@19.3.1",
+    "react@19.3.1",
     "require-directory@2.1.1",
     "retry@0.12.0",
     "retry@0.13.1",
     "safe-buffer@5.2.1",
     "saxes@6.0.0",
+    "scheduler@0.28.0",
     "semver@7.8.5",
     "shebang-command@2.0.0",
     "shebang-regex@3.0.0",
@@ -1288,6 +1297,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1311,6 +1327,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1346,6 +1369,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1369,6 +1399,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1404,6 +1441,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1427,6 +1471,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1462,6 +1513,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1485,6 +1543,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1520,6 +1585,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1543,6 +1615,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1578,6 +1657,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1601,6 +1687,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1636,6 +1729,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1659,6 +1759,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1694,6 +1801,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1717,6 +1831,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1752,6 +1873,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1775,6 +1903,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1810,6 +1945,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1833,6 +1975,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1868,6 +2017,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1891,6 +2047,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1926,6 +2089,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -1949,6 +2119,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -1984,6 +2161,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -2013,6 +2197,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -2034,6 +2225,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -2375,6 +2573,30 @@
           "workspace": "@portents/server",
           "dependencyType": "runtime",
           "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@playwright/test",
+      "version": "1.66.0",
+      "license": "Apache-2.0",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+        },
+        {
+          "name": "NOTICE",
+          "sha256": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": true,
           "optional": false,
           "peer": false
         }
@@ -3164,6 +3386,13 @@
           "direct": true,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -3214,7 +3443,68 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@types/react",
+      "version": "19.2.7",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": true
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "@types/react-dom",
+      "version": "19.2.3",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": true,
           "optional": false,
@@ -3255,6 +3545,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -3319,6 +3616,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3358,6 +3662,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3409,6 +3720,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3448,6 +3766,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3499,6 +3824,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3538,6 +3870,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3589,6 +3928,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3628,6 +3974,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3679,6 +4032,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3718,6 +4078,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3769,6 +4136,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3808,6 +4182,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3859,6 +4240,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3898,6 +4286,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -3949,6 +4344,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -3988,6 +4390,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -4039,6 +4448,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -4078,6 +4494,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -4129,6 +4552,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": false,
@@ -4168,6 +4598,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": true,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": true,
@@ -4386,6 +4823,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -4402,6 +4846,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -4712,6 +5163,26 @@
       ]
     },
     {
+      "name": "csstype",
+      "version": "3.2.4",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
       "name": "data-uri-to-buffer",
       "version": "4.0.1",
       "license": "MIT",
@@ -4739,6 +5210,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -4779,6 +5257,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -4887,6 +5372,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -4910,6 +5402,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": true,
           "optional": false,
@@ -5444,6 +5943,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -5564,6 +6070,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -5584,6 +6097,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -5600,6 +6120,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -5640,6 +6167,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -5808,6 +6342,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": true,
           "optional": false,
@@ -5995,6 +6536,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -6347,6 +6895,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -6363,6 +6918,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -6499,6 +7061,54 @@
       ]
     },
     {
+      "name": "playwright",
+      "version": "1.66.0",
+      "license": "Apache-2.0",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+        },
+        {
+          "name": "NOTICE",
+          "sha256": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "playwright-core",
+      "version": "1.66.0",
+      "license": "Apache-2.0",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+        },
+        {
+          "name": "NOTICE",
+          "sha256": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
       "name": "proper-lockfile",
       "version": "4.1.2",
       "license": "MIT",
@@ -6570,6 +7180,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -6588,6 +7205,74 @@
           "workspace": "@portents/pi",
           "dependencyType": "dev",
           "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "react",
+      "version": "19.3.1",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": false,
+          "optional": false,
+          "peer": true
+        },
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": true
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": true
+        }
+      ]
+    },
+    {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
           "optional": false,
           "peer": false
         }
@@ -6681,6 +7366,40 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        }
+      ]
+    },
+    {
+      "name": "scheduler",
+      "version": "0.28.0",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "name": "LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+        }
+      ],
+      "uses": [
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "runtime",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -6949,6 +7668,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -6965,6 +7691,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -6989,6 +7722,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7005,6 +7745,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -7129,6 +7876,13 @@
           "peer": false
         },
         {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "portents-workspace",
           "dependencyType": "dev",
           "direct": true,
@@ -7188,6 +7942,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7232,6 +7993,13 @@
         },
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -7283,6 +8051,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7323,6 +8098,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7343,6 +8125,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7359,6 +8148,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
@@ -7471,6 +8267,13 @@
           "direct": false,
           "optional": false,
           "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
         }
       ]
     },
@@ -7487,6 +8290,13 @@
       "uses": [
         {
           "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
