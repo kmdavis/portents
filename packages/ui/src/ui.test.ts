@@ -105,6 +105,52 @@ test("transport loss keeps exact player envelope and recovery preserves newer re
 	assert.equal(currentState(session).revision, 10);
 });
 
+test("restored attempts cannot recover without a valid current player-view revision", async () => {
+	const bridge = fakeBridge();
+	bridge.saved = validAttempt(bridge);
+	const session = new PlayerInteractionSession({ bridge }, campaignId, 4);
+	await session.restore();
+	assert.equal(session.state.kind, "unconfirmed");
+	await assert.rejects(session.recover(), /refresh is required/);
+	assert.equal(bridge.sent.length, 0);
+	assert.equal(bridge.saved?.request.idempotencyKey, "stable-key");
+
+	const invalidBridge = fakeBridge();
+	invalidBridge.saved = validAttempt(invalidBridge);
+	const invalidSession = new PlayerInteractionSession({ bridge: invalidBridge, onRefresh: async () => -1 }, campaignId, 4);
+	await invalidSession.restore();
+	await assert.rejects(invalidSession.recover(), /valid current revision/);
+	assert.equal(invalidBridge.sent.length, 0);
+	assert.equal(invalidSession.state.kind, "unconfirmed");
+});
+
+test("successful action without a current-view refresh remains gated", async () => {
+	const bridge = fakeBridge();
+	const session = new PlayerInteractionSession({ bridge }, campaignId, 4);
+	await session.submit(ack());
+	assert.equal(session.state.kind, "reconciliation-required");
+	await assert.rejects(session.submit(ack("next")), /Refresh and reconcile/);
+	assert.equal(bridge.sent.length, 1);
+});
+
+test("abandoned reconciliation preserves the refreshed monotonic revision", async () => {
+	const bridge = fakeBridge();
+	bridge.execute = async () => {
+		throw new Error("uncertain");
+	};
+	let revision = 5;
+	const session = new PlayerInteractionSession({ bridge, onRefresh: async () => revision }, campaignId, 4);
+	await assert.rejects(session.submit(ack()));
+	await session.abandon();
+	assert.equal(session.state.kind, "abandoned");
+	assert.equal(session.state.revision, 5);
+	revision = 9;
+	await session.reconcile();
+	assert.equal(session.state.kind, "abandoned");
+	assert.equal(session.state.revision, 9);
+	assert.equal("reconciled" in session.state && session.state.reconciled, true);
+});
+
 test("recovery refresh cannot dispatch an old campaign after a switch", async () => {
 	const bridge = fakeBridge();
 	bridge.execute = async function (request) {
@@ -238,7 +284,7 @@ test("restoration is serialized against sends and blocks new sends until it sett
 	const bridge = fakeBridge();
 	const { promise: loadPromise, resolve: resolveLoad } = deferred<PendingUiAttempt | undefined>();
 	bridge.loadAttempt = async () => loadPromise;
-	const session = new PlayerInteractionSession({ bridge }, campaignId, 4);
+	const session = new PlayerInteractionSession({ bridge, onRefresh: async () => 4 }, campaignId, 4);
 	const restore = session.restore();
 	await assert.rejects(session.submit(ack()), /restoration/);
 	resolveLoad(undefined);

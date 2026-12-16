@@ -90,6 +90,34 @@ test("React field associates errors, emits controlled edits, and retains focus t
 	await act(async () => root.unmount());
 });
 
+test("React fields with the same name keep distinct label and error associations", async () => {
+	const container = rootContainer();
+	const root = createRoot(container);
+	const renderFields = () =>
+		createElement(
+			"div",
+			null,
+			createElement(Field, { label: "First character", name: "character", value: "", error: "First error" }),
+			createElement(Field, { label: "Second character", name: "character", value: "", error: "Second error" }),
+		);
+	await act(async () => root.render(renderFields()));
+	const labels = [...container.querySelectorAll("label")];
+	const inputs = [...container.querySelectorAll("input")];
+	const errors = [...container.querySelectorAll("[id$='-error']")];
+	assert.equal(labels.length, 2);
+	assert.equal(inputs.length, 2);
+	assert.equal(errors.length, 2);
+	assert.notEqual(inputs[0].id, inputs[1].id);
+	for (const id of [inputs[0].id, inputs[1].id]) assert.match(id, /^[A-Za-z][A-Za-z0-9_-]*$/);
+	assert.equal(labels[0].htmlFor, inputs[0].id);
+	assert.equal(labels[1].htmlFor, inputs[1].id);
+	assert.equal(inputs[0].getAttribute("aria-describedby"), errors[0].id);
+	assert.equal(inputs[1].getAttribute("aria-describedby"), errors[1].id);
+	assert.equal(errors[0].textContent, "First error");
+	assert.equal(errors[1].textContent, "Second error");
+	await act(async () => root.unmount());
+});
+
 test("status announces errors assertively and stale snapshots politely", async () => {
 	const container = rootContainer();
 	const root = createRoot(container);
