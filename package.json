@@ -27,15 +27,15 @@
     "licenses:update": "pnpm -r list --depth Infinity --json | node scripts/check-dependency-licenses.mjs --update"
   },
   "devDependencies": {
-    "@babel/parser": "^8.1.5",
-    "@biomejs/biome": "2.6.10",
+    "@babel/parser": "^8.1.8",
+    "@biomejs/biome": "2.6.11",
     "@portents/content": "workspace:*",
     "@portents/content-generic": "workspace:*",
     "@portents/core": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "c8": "11.0.0",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "yaml": "2.9.1"
   },
   "pnpm": {
