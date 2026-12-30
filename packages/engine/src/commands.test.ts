@@ -10,6 +10,18 @@ import { GameSession, executeCommand } from "@portents/engine";
 const request = (command: Record<string, unknown>) => ({ version: PROTOCOL_VERSION, command });
 
 describe("shared gameplay commands", () => {
+	it("keeps the distinctive suffix of a long journal match within the snippet budget", async () => {
+		const session = new GameSession({ storage: new MemoryStorage() });
+		const campaign = await session.createCampaign("Snippet", "generic");
+		for (const length of [203, 240]) {
+			const query = "x".repeat(length - 3) + "END";
+			await campaign.journal("Dock", "a".repeat(70) + query + "b".repeat(80));
+			const result = await executeCommand(session, request({ type: "journal.search", campaignId: campaign.slug, query, limit: 1 }));
+			assert.equal(result.type, "journal-matches");
+			if (result.type !== "journal-matches") return;
+			assert.equal(result.matches[0]?.snippet, "a".repeat(240 - length) + query);
+		}
+	});
 	it("keeps ephemeral command rolls unrecorded even when a campaign is selected", async () => {
 		const seed = "shared-command-parity";
 		const session = new GameSession({ storage: new MemoryStorage(), seed });

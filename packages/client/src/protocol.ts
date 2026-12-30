@@ -40,6 +40,15 @@ export const PROTOCOL_VERSION = 2 as const;
 export type CampaignCommand =
 	| { readonly type: "campaign.open" | "campaign.load" | "campaign.close" | "campaign.brief"; readonly campaignId: string }
 	| { readonly type: "campaign.metadata"; readonly campaignId: string }
+	| {
+			readonly type: "journal.search";
+			readonly campaignId: string;
+			readonly query: string;
+			readonly heading?: string;
+			readonly before?: string;
+			readonly limit?: number;
+	  }
+	| { readonly type: "journal.get"; readonly campaignId: string; readonly id: string }
 	| { readonly type: "campaign.journal"; readonly campaignId: string; readonly heading: string; readonly body: string; readonly audience?: "gm" | "all" }
 	| {
 			readonly type: "campaign.scene";
@@ -285,6 +294,12 @@ export type CommandResult =
 			readonly visible: readonly number[];
 			readonly sightRadius?: number;
 	  }
+	| {
+			readonly type: "journal-matches";
+			readonly matches: readonly { readonly id: string; readonly heading: string; readonly snippet: string }[];
+			readonly nextBefore?: string;
+	  }
+	| { readonly type: "journal-entry"; readonly id: string; readonly heading: string; readonly body: string; readonly audience: "gm" | "all" }
 	| { readonly type: "campaigns"; readonly campaigns: readonly { readonly id: string; readonly name: string; readonly system?: string }[] }
 	| { readonly type: "catalog"; readonly ids: readonly string[] }
 	| { readonly type: "clock"; readonly name: string; readonly filled: number; readonly segments: number; readonly note?: string }
@@ -346,6 +361,8 @@ export interface CommandResultMap {
 	"campaign.load": TextResult;
 	"campaign.close": EmptyResult;
 	"campaign.brief": TextResult;
+	"journal.search": Extract<CommandResult, { type: "journal-matches" }>;
+	"journal.get": Extract<CommandResult, { type: "journal-entry" }>;
 	"campaign.journal": EmptyResult;
 	"campaign.scene": EmptyResult;
 	"campaign.world": TextResult | EmptyResult;
@@ -590,6 +607,8 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.close": ["campaignId"],
 	"campaign.brief": ["campaignId"],
 	"campaign.metadata": ["campaignId"],
+	"journal.search": ["campaignId", "query", "heading", "before", "limit"],
+	"journal.get": ["campaignId", "id"],
 	"campaign.journal": ["campaignId", "heading", "body", "audience"],
 	"campaign.scene": ["campaignId", "summary", "location", "time", "tension", "audience"],
 	"campaign.world": ["campaignId", "section", "body"],
@@ -635,6 +654,8 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"campaign.close": ["campaignId"],
 	"campaign.brief": ["campaignId"],
 	"campaign.metadata": ["campaignId"],
+	"journal.search": ["campaignId", "query"],
+	"journal.get": ["campaignId", "id"],
 	"campaign.journal": ["campaignId", "heading", "body"],
 	"campaign.scene": ["campaignId", "summary"],
 	"campaign.world": ["campaignId"],
@@ -704,6 +725,9 @@ const stringFields = [
 	"query",
 	"topic",
 ];
+export function isJournalId(value: unknown): value is string {
+	return typeof value === "string" && /^j-[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value.slice(2)));
+}
 const numberFields = ["dc", "filled", "segments", "count", "rooms", "limit", "x", "y", "sightRadius", "modifier"];
 
 /** Parse untrusted data, rejecting unknown fields and values outside JSON. */
@@ -838,6 +862,19 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	}
 	if (type === "map.generate" && c.rooms !== undefined && (typeof c.rooms !== "number" || !Number.isInteger(c.rooms) || c.rooms < 1)) {
 		throw new ProtocolValidationError("Map room count must be a positive integer");
+	}
+	if (type === "journal.get" && !isJournalId(c.id)) throw new ProtocolValidationError("Invalid journal ID");
+	if (type === "journal.search") {
+		if (
+			typeof c.query !== "string" ||
+			!c.query.trim() ||
+			c.query.length > 256 ||
+			(c.heading !== undefined && (typeof c.heading !== "string" || !c.heading.trim() || c.heading.length > 256))
+		)
+			throw new ProtocolValidationError("Journal search terms must contain 1–256 characters");
+		if (c.before !== undefined && !isJournalId(c.before)) throw new ProtocolValidationError("Invalid journal cursor");
+		if (c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1 || c.limit > 20))
+			throw new ProtocolValidationError("Journal limit must be an integer from 1 to 20");
 	}
 	if (type === "recall" && c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1)) {
 		throw new ProtocolValidationError("Recall limit must be a positive integer");

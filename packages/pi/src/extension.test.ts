@@ -1091,6 +1091,8 @@ describe("extension", async () => {
 			"portents_map",
 			"portents_campaign",
 			"portents_sheet",
+			"portents_journal_search",
+			"portents_journal_get",
 			"portents_recall",
 			"portents_remember",
 			"portents_verify_roll",
@@ -1359,6 +1361,9 @@ describe("extension", async () => {
 				system: "generic",
 				setting: "portents/greywater",
 			});
+			await call("portents_campaign", { action: "journal", heading: "Dock", body: "A promise to Nesta." });
+			const page = JSON.parse(await call("portents_journal_search", { query: "promise" }));
+			assert.match(await call("portents_journal_get", { id: page.matches[0].id }), /A promise to Nesta/);
 			assert.match(await call("portents_recall", { query: "old shrine" }), /Old Riverside Shrine/);
 			await call("portents_campaign", { action: "load", name: harnessCampaignId });
 		});

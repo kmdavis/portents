@@ -515,6 +515,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			"portents_oracle",
 			"portents_map",
 			"portents_sheet",
+			"portents_journal_search",
+			"portents_journal_get",
 			"portents_recall",
 			"portents_remember",
 			"portents_guidance",
@@ -1419,6 +1421,30 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			},
 		});
 
+		pi.registerTool({
+			name: "portents_journal_search",
+			label: "Search GM journal",
+			description:
+				"Search GM-only history for past promises and decisions. Filter by scene heading. Pass nextBefore as before for older matches. Check corrections before quoting.",
+			parameters: Type.Object({
+				query: Type.String(),
+				heading: Type.Optional(Type.String()),
+				before: Type.Optional(Type.String()),
+				limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
+			}),
+			async execute(_id, params) {
+				return text(JSON.stringify(await command({ ...params, type: "journal.search", campaignId: requireCampaign().id })));
+			},
+		});
+		pi.registerTool({
+			name: "portents_journal_get",
+			label: "Read GM journal entry",
+			description: "Get exact GM journal text by ID from portents_journal_search. Keep GM-only information private.",
+			parameters: Type.Object({ id: Type.String() }),
+			async execute(_id, params) {
+				return text(JSON.stringify(await command({ type: "journal.get", campaignId: requireCampaign().id, id: params.id })));
+			},
+		});
 		pi.registerTool({
 			name: "portents_recall",
 			label: "Recall setting or campaign context",

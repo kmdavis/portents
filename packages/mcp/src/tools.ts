@@ -41,6 +41,8 @@ export type PortentsMcpToolName =
 	| "portents_sheet_status"
 	| "portents_sheet_section_set"
 	| "portents_sheet_section_append"
+	| "portents_gm_journal_search"
+	| "portents_gm_journal_get"
 	| "portents_gm_recall"
 	| "portents_remember"
 	| "portents_guidance"
@@ -188,6 +190,7 @@ const fields = {
 	abilities: stringRecord,
 	audience: enumString(["gm", "all", "player"]),
 	id: s(),
+	before: s(),
 	query: s(),
 	limit: integer(1),
 	topic: s(),
@@ -254,6 +257,8 @@ const resultTypes: Readonly<Record<Command["type"], readonly ResultType[]>> = {
 	"sheet.patchStatus": ["text"],
 	"sheet.setSection": ["empty"],
 	"sheet.appendSection": ["empty"],
+	"journal.search": ["journal-matches"],
+	"journal.get": ["journal-entry"],
 	recall: ["text"],
 	remember: ["remembered"],
 	"guidance.get": ["text"],
@@ -726,6 +731,24 @@ const specs: readonly Spec[] = [
 		required: ["campaignId", "requestId", "audience"],
 	},
 	{
+		name: "portents_gm_journal_search",
+		description: spoiler + "Find journal text newest first. Filter by scene heading, limit 1–20. Pass nextBefore as before to page back.",
+		type: "journal.search",
+		fields: ["campaignId", "query", "heading", "before", "limit"],
+		exposure: "gm",
+		readOnly: true,
+		required: ["campaignId", "query"],
+	},
+	{
+		name: "portents_gm_journal_get",
+		description: spoiler + "Read the exact journal entry by campaign-local ID from journal search.",
+		type: "journal.get",
+		fields: ["campaignId", "id"],
+		exposure: "gm",
+		readOnly: true,
+		required: ["campaignId", "id"],
+	},
+	{
 		name: "portents_gm_recall",
 		description: spoiler + "Search or retrieve campaign recall records.",
 		type: "recall",
@@ -878,6 +901,8 @@ export const PORTENTS_MCP_COMMAND_COVERAGE = {
 	"sheet.patchStatus": "portents_sheet_status",
 	"sheet.setSection": "portents_sheet_section_set",
 	"sheet.appendSection": "portents_sheet_section_append",
+	"journal.search": "portents_gm_journal_search",
+	"journal.get": "portents_gm_journal_get",
 	recall: "portents_gm_recall",
 	remember: "portents_remember",
 	"guidance.get": "portents_guidance",

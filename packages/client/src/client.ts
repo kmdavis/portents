@@ -1,5 +1,6 @@
 import { assertRollBudget, formatId, isRollEventKind, parse, parseId, splitRepeat } from "@portents/core";
 import {
+	isJournalId,
 	isProtocolActor,
 	isProtocolJsonValue,
 	isProtocolRecord,
@@ -492,6 +493,31 @@ function isResult(value: unknown): value is CommandResult {
 				(value.audience !== "player" ||
 					(value.scene === undefined && value.recentJournal === undefined && value.clocks.length === 0 && value.recentLedger.length === 0))
 			);
+		case "journal-entry":
+			return (
+				isJournalId(value.id) &&
+				typeof value.heading === "string" &&
+				typeof value.body === "string" &&
+				(value.audience === "gm" || value.audience === "all") &&
+				Object.keys(value).length === 5
+			);
+		case "journal-matches":
+			return (
+				Array.isArray(value.matches) &&
+				value.matches.length <= 20 &&
+				value.matches.every(
+					(m) =>
+						isProtocolRecord(m) &&
+						Object.keys(m).length === 3 &&
+						isJournalId(m.id) &&
+						typeof m.heading === "string" &&
+						m.heading.length <= 120 &&
+						typeof m.snippet === "string" &&
+						m.snippet.length <= 240,
+				) &&
+				(value.nextBefore === undefined || (isJournalId(value.nextBefore) && value.nextBefore === value.matches.at(-1)?.id)) &&
+				Object.keys(value).every((k) => ["type", "matches", "nextBefore"].includes(k))
+			);
 		case "player-view":
 			return isPlayerViewResult(value);
 		case "redacted":
@@ -544,6 +570,10 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 			return ["empty"];
 		case "campaign.roll.resolve":
 			return ["roll"];
+		case "journal.search":
+			return ["journal-matches"];
+		case "journal.get":
+			return ["journal-entry"];
 		case "campaign.context":
 			return ["context"];
 		case "campaign.playerView":
@@ -625,6 +655,8 @@ export function parseCommandResponseForRequest(request: CommandRequest, value: u
 	if (response.error !== undefined) return response;
 	if (response.result === undefined) throw new ProtocolValidationError("Protocol response has no result");
 	const { command } = request;
+	if (command.type === "journal.get" && response.result.type === "journal-entry" && response.result.id !== command.id)
+		throw new ProtocolValidationError("Journal ID does not match request");
 	if (command.type === "campaign.context" && response.result.type === "context" && response.result.audience !== command.audience) {
 		throw new ProtocolValidationError("Response context audience does not match the command");
 	}
