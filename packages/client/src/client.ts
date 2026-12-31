@@ -484,14 +484,30 @@ function isResult(value: unknown): value is CommandResult {
 				(value.rollAction === undefined || isContextRollAction(value.rollAction)) &&
 				contextRollsCorrelate(value) &&
 				(value.audience !== "player" || value.pendingRoll === undefined || (isProtocolRecord(value.pendingRoll) && typeof value.pendingRoll.id === "string")) &&
+				(value.agreements === undefined || typeof value.agreements === "string") &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
 				Object.keys(value).every((key) =>
-					["type", "audience", "campaign", "scene", "characters", "clocks", "pendingRoll", "rollAction", "recentJournal", "recentLedger", "resources"].includes(
-						key,
-					),
+					[
+						"type",
+						"audience",
+						"campaign",
+						"scene",
+						"characters",
+						"clocks",
+						"pendingRoll",
+						"rollAction",
+						"agreements",
+						"recentJournal",
+						"recentLedger",
+						"resources",
+					].includes(key),
 				) &&
 				(value.audience !== "player" ||
-					(value.scene === undefined && value.recentJournal === undefined && value.clocks.length === 0 && value.recentLedger.length === 0))
+					(value.scene === undefined &&
+						value.agreements === undefined &&
+						value.recentJournal === undefined &&
+						value.clocks.length === 0 &&
+						value.recentLedger.length === 0))
 			);
 		case "journal-entry":
 			return (
@@ -597,6 +613,7 @@ function expectedResultTypes(command: Command): readonly CommandResult["type"][]
 		case "campaign.map.save":
 			return ["remembered"];
 		case "campaign.close":
+		case "campaign.agreement":
 		case "campaign.journal":
 		case "campaign.scene":
 		case "campaign.setting":

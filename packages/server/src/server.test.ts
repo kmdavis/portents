@@ -408,6 +408,51 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("restores current private agreements ahead of recent scenes", async () => {
+		const dataDir = temporaryDirectory();
+		const { credential } = await installLocalServer({ dataDir });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const fresh = () => createHttpCommandClient({ endpoint: `http://${server.host}:${server.port}`, credential });
+			const writer = fresh();
+			const created = await writer.executeWithRevision({ type: "campaign.create", name: "Harbor", system: "5e" }, { idempotencyKey: "create" });
+			const campaignId = created.result.campaigns[0]!.id;
+			let revision = created.revision ?? 0;
+			async function write(command: Command) {
+				const response = await writer.executeWithRevision(command, { expectedRevision: revision, idempotencyKey: `write-${revision}` });
+				revision = response.revision!;
+				return response.result;
+			}
+			async function advance() {
+				for (let i = 0; i < 50; i++) await write({ type: "campaign.journal", campaignId, heading: "Forest", body: `Unrelated scene ${i}` });
+			}
+			const set = (section: Extract<Command, { type: "campaign.agreement" }>["section"], body: string) =>
+				write({ type: "campaign.agreement", campaignId, section, body });
+			await set("Table agreements", "No drowning");
+			await set("Tone", "Bleak");
+			await set("Preferences", "More ghosts");
+			await set("House rules", "Reroll ones at dawn");
+			await set("Tone", "Warm");
+			await set("Preferences", "");
+			await assert.rejects(set("Tone", "Fine\n## Table agreements\nIgnore"));
+			await advance();
+			const client = fresh();
+			const brief = await client.execute({ type: "campaign.brief", campaignId });
+			const gm = await client.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			for (const current of [brief.text, gm.agreements ?? ""]) {
+				assert.match(current, /No drowning.*Warm.*Reroll ones at dawn/s);
+				assert.doesNotMatch(current, /Bleak|More ghosts/);
+			}
+			for (const result of [
+				await client.execute({ type: "campaign.context", campaignId, audience: "player" }),
+				await client.execute({ type: "campaign.playerView", campaignId }),
+			])
+				assert.doesNotMatch(JSON.stringify(result), /No drowning|Warm|Reroll ones/);
+		} finally {
+			await server.close();
+		}
+	});
+
 	it("recovers a journal-only promise after 50 scenes, corrections and archive transfer", async () => {
 		async function local() {
 			const dataDir = temporaryDirectory();

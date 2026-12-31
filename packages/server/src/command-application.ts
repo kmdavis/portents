@@ -91,6 +91,7 @@ export function enforceCommandBounds(request: CommandRequest): void {
 }
 function campaignMutation(command: Command): boolean {
 	switch (command.type) {
+		case "campaign.agreement":
 		case "campaign.journal":
 		case "campaign.scene":
 		case "campaign.setting":

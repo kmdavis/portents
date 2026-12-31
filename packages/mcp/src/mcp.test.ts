@@ -22,6 +22,7 @@ const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unkn
 	portents_gm_brief: { campaignId },
 	portents_gm_context: { campaignId },
 	portents_player_view: { campaignId },
+	portents_gm_agreement: { campaignId, section: "Tone", body: "Quiet", expectedRevision: 0, idempotencyKey: "fixture-tone" },
 	portents_journal: { campaignId, heading: "Public note", body: "Body", audience: "all", expectedRevision: 0, idempotencyKey: "fixture-journal" },
 	portents_scene: { campaignId, summary: "Scene", audience: "gm", expectedRevision: 0, idempotencyKey: "fixture-scene" },
 	portents_setting: { campaignId, setting: "Setting", expectedRevision: 0, idempotencyKey: "fixture-setting" },
@@ -159,6 +160,7 @@ const expectedResultType = (descriptor: PortentsMcpToolDescriptor): CommandResul
 			return "context";
 		case "campaign.playerView":
 			return "player-view";
+		case "campaign.agreement":
 		case "campaign.journal":
 		case "campaign.scene":
 		case "campaign.setting":
@@ -353,6 +355,7 @@ describe("Portents MCP protocol and schema correspondence", () => {
 					"campaign.close",
 					"campaign.brief",
 					"campaign.metadata",
+					"campaign.agreement",
 					"campaign.journal",
 					"campaign.scene",
 					"campaign.world",
@@ -395,7 +398,7 @@ describe("Portents MCP protocol and schema correspondence", () => {
 					"ledger.verify",
 				].sort(),
 			);
-			assert.equal(Object.keys(PORTENTS_MCP_COMMAND_COVERAGE).length, 45);
+			assert.equal(Object.keys(PORTENTS_MCP_COMMAND_COVERAGE).length, 46);
 			for (const [type, mapping] of Object.entries(PORTENTS_MCP_COMMAND_COVERAGE)) {
 				const descriptorNames = PORTENTS_MCP_TOOLS.filter((tool) => tool.command.type === type)
 					.map((tool) => tool.name)

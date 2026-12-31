@@ -1091,6 +1091,7 @@ describe("extension", async () => {
 			"portents_map",
 			"portents_campaign",
 			"portents_sheet",
+			"portents_agreement",
 			"portents_journal_search",
 			"portents_journal_get",
 			"portents_recall",
@@ -1231,6 +1232,15 @@ describe("extension", async () => {
 			return { standing: result?.systemPrompt ?? "", state: result?.message?.content ?? "", message: result?.message };
 		}
 
+		it("refreshes private boundaries and drops removed preferences", async () => {
+			await call("portents_agreement", { section: "Table agreements", body: "No spiders" });
+			await call("portents_agreement", { section: "Preferences", body: "Cozy inns" });
+			assert.match((await brief()).state, /Cozy inns/);
+			await call("portents_agreement", { section: "Preferences", body: "" });
+			const { state } = await brief();
+			assert.match(state, /No spiders/);
+			assert.doesNotMatch(state, /Cozy inns/);
+		});
 		it("carries the state a compaction would lose", async () => {
 			await call("portents_campaign", {
 				action: "scene",

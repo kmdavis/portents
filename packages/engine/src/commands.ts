@@ -390,6 +390,9 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 				}
 				return { type: "journal-matches", matches };
 			}
+			case "campaign.agreement":
+				await (await getCampaign(command.campaignId)).setOverviewSection(command.section, command.body);
+				return { type: "empty" };
 			case "campaign.journal":
 				await (await getCampaign(command.campaignId)).journal(command.heading, command.body, command.audience);
 				return { type: "empty" };
@@ -806,7 +809,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						: !gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),
-					...(gm ? { recentJournal: await campaign.recentJournal(3) } : {}),
+					...(gm ? { agreements: campaign.agreements(), recentJournal: await campaign.recentJournal(3) } : {}),
 					recentLedger: gm
 						? campaign.ledger
 								.recent(10)

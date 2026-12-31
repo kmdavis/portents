@@ -44,6 +44,7 @@ import {
 import { commonContent } from "@portents/content";
 import { withCommandClient, type ConfiguredCommandClient } from "@portents/client/node";
 import { ProtocolCommandError } from "@portents/client";
+import { AGREEMENT_SECTIONS } from "@portents/client/protocol";
 import { ProtocolValidationError } from "@portents/client/protocol";
 import type { Command, CommandResult, PlayerViewResult, ResultFor } from "@portents/client/protocol";
 
@@ -359,6 +360,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					value.type === "campaign.map.save" ||
 					value.type === "table.roll" ||
 					value.type === "oracle.answer" ||
+					value.type === "campaign.agreement" ||
 					value.type === "campaign.journal" ||
 					value.type === "campaign.scene" ||
 					value.type === "campaign.setting" ||
@@ -515,6 +517,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			"portents_oracle",
 			"portents_map",
 			"portents_sheet",
+			"portents_agreement",
 			"portents_journal_search",
 			"portents_journal_get",
 			"portents_recall",
@@ -628,6 +631,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			const current = campaignFromContext(context, active.id);
 			campaign = current;
 			const lines: string[] = [];
+			if (context.agreements) lines.push(context.agreements);
 			if (knownSystem(current.system) && !current.edition) {
 				const printings = KNOWN_SYSTEMS.find((system) => system.id === current.system.toLowerCase())?.editions ?? [];
 				if (printings.length > 0) {
@@ -1418,6 +1422,20 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 					default:
 						throw new Error(`Unknown sheet action ${JSON.stringify(params.action)}`);
 				}
+			},
+		});
+
+		pi.registerTool({
+			name: "portents_agreement",
+			label: "Revise table agreement",
+			description:
+				"Check the GM brief first. Replace one complete private section after agreement, preserving other lines. Empty body clears it. Keep temporary rulings in the journal.",
+			parameters: Type.Object({ section: StringEnum([...AGREEMENT_SECTIONS]), body: Type.String({ maxLength: 2000 }) }),
+			async execute(_id, params) {
+				const section = AGREEMENT_SECTIONS.find((value) => value === params.section);
+				if (!section) throw new Error("Unknown agreement section");
+				await command({ type: "campaign.agreement", campaignId: requireCampaign().id, section, body: params.body });
+				return text("Updated " + params.section);
 			},
 		});
 

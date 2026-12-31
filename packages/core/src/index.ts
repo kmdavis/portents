@@ -454,6 +454,7 @@ export {
 	slugify,
 	SystemError,
 	systemLabel,
+	AGREEMENT_SECTIONS,
 	WORLD_SECTIONS,
 	type WorldSection,
 } from "./campaign/index.ts";
