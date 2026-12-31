@@ -44,7 +44,7 @@ import {
 import { commonContent } from "@portents/content";
 import { withCommandClient, type ConfiguredCommandClient } from "@portents/client/node";
 import { ProtocolCommandError } from "@portents/client";
-import { AGREEMENT_SECTIONS } from "@portents/client/protocol";
+import { AGREEMENT_SECTIONS, GOAL_STATES } from "@portents/client/protocol";
 import { ProtocolValidationError } from "@portents/client/protocol";
 import type { Command, CommandResult, PlayerViewResult, ResultFor } from "@portents/client/protocol";
 
@@ -632,6 +632,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			campaign = current;
 			const lines: string[] = [];
 			if (context.agreements) lines.push(context.agreements);
+			if (context.activeGoals) lines.push(context.activeGoals);
 			if (knownSystem(current.system) && !current.edition) {
 				const printings = KNOWN_SYSTEMS.find((system) => system.id === current.system.toLowerCase())?.editions ?? [];
 				if (printings.length > 0) {
@@ -1478,10 +1479,14 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				id: Type.Optional(Type.String({ description: "Exact stable resource id to read" })),
 				query: Type.Optional(Type.String({ description: "Words, name, or alias to find" })),
 				kind: Type.Optional(Type.String({ description: "Optional kind such as npc, place, faction, or thread" })),
+				goalState: Type.Optional(StringEnum([...GOAL_STATES], { description: "Filter kind goal by state before paging" })),
+				offset: Type.Optional(Type.Integer({ minimum: 0, description: "Pass nextOffset from the previous search with unchanged filters" })),
 				limit: Type.Optional(Type.Number({ description: "Maximum matches, 1 to 100" })),
 			}),
 			async execute(_id, params) {
 				const active = requireCampaign();
+				const goalState = GOAL_STATES.find((state) => state === params.goalState);
+				if (params.goalState !== undefined && goalState === undefined) throw new Error("Unknown goal state");
 				return text(
 					(
 						await command({
@@ -1490,6 +1495,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 							...(params.id === undefined ? {} : { id: params.id }),
 							...(params.query === undefined ? {} : { query: params.query }),
 							...(params.kind === undefined ? {} : { kind: params.kind }),
+							...(goalState === undefined ? {} : { goalState }),
+							...(params.offset === undefined ? {} : { offset: params.offset }),
 							...(params.limit === undefined ? {} : { limit: params.limit }),
 						})
 					).text,
@@ -1519,7 +1526,12 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				links: Type.Optional(Type.Array(Type.String())),
 				audience: Type.Optional(Type.Array(Type.String({ description: '"gm", "all", or "participant/<id>"' }))),
 				supersedes: Type.Optional(Type.String({ description: "Packaged resource id this updates" })),
-				metadata: Type.Optional(Type.Any({ description: "Additional flat frontmatter" })),
+				metadata: Type.Optional(
+					Type.Any({
+						description:
+							"Additional flat frontmatter For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
+					}),
+				),
 			}),
 			async execute(_id, params) {
 				const active = requireCampaign();

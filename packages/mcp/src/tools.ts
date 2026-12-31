@@ -1,4 +1,4 @@
-import { AGREEMENT_SECTIONS } from "@portents/client/protocol";
+import { AGREEMENT_SECTIONS, GOAL_STATES } from "@portents/client/protocol";
 import type { Command, CommandResult } from "@portents/client";
 import { commandOutputSchema, type JsonSchema } from "./result-schemas.ts";
 
@@ -195,6 +195,8 @@ const fields = {
 	before: s(),
 	query: s(),
 	limit: integer(1),
+	goalState: enumString(GOAL_STATES),
+	offset: integer(0),
 	topic: s(),
 	resource,
 	map,
@@ -764,16 +766,19 @@ const specs: readonly Spec[] = [
 	},
 	{
 		name: "portents_gm_recall",
-		description: spoiler + "Search or retrieve campaign recall records.",
+		description:
+			spoiler + "Search or retrieve campaign recall records. Use kind goal with goalState active for active goals. Pass nextOffset as offset for more matches.",
 		type: "recall",
-		fields: ["campaignId", "id", "query", "kind", "limit"],
+		fields: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset"],
 		exposure: "gm",
 		readOnly: true,
 		required: ["campaignId"],
 	},
 	{
 		name: "portents_remember",
-		description: spoiler + "Persist a campaign resource for recall.",
+		description:
+			spoiler +
+			"Persist a campaign resource for recall. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
 		type: "remember",
 		fields: ["campaignId", "resource"],
 		exposure: "gm",

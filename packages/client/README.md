@@ -119,3 +119,40 @@ Campaign creation nests level-two headings in premise, tone and safety under
 their own sections. If a legacy brief warns about unexpected or duplicate
 headings, review the original campaign.md with the table before relying on the
 summary. The warning does not rewrite the source.
+
+## Campaign goals
+
+Use `remember` with a campaign resource like this one. MCP uses `portents_remember`
+with the nested resource. Pi uses the resource fields directly.
+
+```json
+{
+  "kind": "goal", "name": "Reopen the ferry", "audience": ["gm"],
+  "links": ["campaign/harbor/npc/captain"],
+  "metadata": {
+    "origin": "commitment", "state": "active", "targetLevel": 5,
+    "progress": "Met the captain", "journalId": "j-1",
+    "nextQuestion": "Who will sponsor us?"
+  }
+}
+```
+
+Choose `aspiration` for a player's wish, `commitment` for an agreement or `plan`
+for a private possibility. Plans must stay GM-only. Use an optional fictional
+`milestone` with or without a numeric `targetLevel`. Both targets and `journalId`
+are optional. To review overflow, call `recall` with `kind: "goal"` and
+`goalState: "active"`. Filtering precedes the page limit (default 20, maximum
+100). Repeat with the same filters and the returned `nextOffset` as `offset`
+until no next offset appears. Restart if records change. Omit the state filter
+for history. Read relevant entries by exact ID without list options. To revise, pass
+the returned path and complete updated metadata. Keep the ID and set state to
+`active`, `paused`, `resolved` or `abandoned`. Record consequential changes in
+the journal before replacing current progress.
+
+The GM brief, `activeGoals` context and Pi show three active goals, prioritizing
+commitments, then aspirations, then possibilities. Within each group, current
+or next-level targets take priority when all sheets have one matching positive
+level. When three commitments would hide a due or next-level aspiration, the
+nearest such aspiration gets the third slot as an opportunity. Confirm pacing
+with the player when levels are unclear. The summary never resolves
+a goal automatically.

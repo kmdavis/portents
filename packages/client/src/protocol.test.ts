@@ -6,6 +6,14 @@ import { createCommandClient, parseCommandResponse, ProtocolCommandError } from 
 import { parseCommandRequest, ProtocolValidationError, PROTOCOL_VERSION, serializeCommandRequest } from "./protocol.ts";
 
 describe("typed gameplay protocol", () => {
+	it("validates list-only goal filters and offsets", () => {
+		const list = { type: "recall", campaignId: "c", kind: "goal", goalState: "active", offset: 20 };
+		const parse = (command: unknown) => parseCommandRequest({ version: PROTOCOL_VERSION, command });
+		assert.deepEqual(parse(list).command, list);
+		for (const invalid of [{ kind: "npc" }, { goalState: "unknown" }, { offset: -1 }, { offset: 0.1 }, { offset: "1" }, { id: "goal/test" }])
+			assert.throws(() => parse({ ...list, ...invalid }), ProtocolValidationError);
+	});
+
 	it("accepts and serializes a supported standalone command", () => {
 		const request = { version: PROTOCOL_VERSION, command: { type: "dice.roll", expression: "2d20kh1+5" } };
 		assert.deepEqual(parseCommandRequest(request), request);

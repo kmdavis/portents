@@ -30,6 +30,7 @@
  * writes; the benefit is that the file on disk is always the truth.
  */
 
+import { activeGoals, isGoal, partyLevel } from "./goals.ts";
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
 import { isRollEventKind, Ledger } from "../ledger/ledger.ts";
 import { appendToSectionBody, lastSections, sectionBody, sectionHeadings, setSectionBody } from "../markdown/sections.ts";
@@ -42,6 +43,8 @@ import {
 	formatSettingImageMap,
 	isResourceSegment,
 	parseResourceDocument,
+	queryResourcePage,
+	formatResourceList,
 	queryResourceRecords,
 	type ResourceAudience,
 	type ResourceDocument,
@@ -54,7 +57,17 @@ import {
 import { type Frontmatter, parseDocument, type Scalar, stringifyDocument } from "../sheets/frontmatter.ts";
 import type { ContentRegistry } from "../packs/registry.ts";
 import { genericSheet, type SheetTemplate } from "../sheets/template.ts";
-import { createSheet, type CreateSheetInput, parseSheet, patchStatus, type Sheet, sheetProblems, statusDigest, stringifySheet } from "../sheets/sheet.ts";
+import {
+	createSheet,
+	type CreateSheetInput,
+	parseSheet,
+	patchStatus,
+	type Sheet,
+	sheetProblems,
+	status,
+	statusDigest,
+	stringifySheet,
+} from "../sheets/sheet.ts";
 import {
 	defaultEdition,
 	describeRules,
@@ -958,6 +971,14 @@ export class Campaign {
 		const [kind] = path.split("/");
 		const expectedPrefix = `campaign/${this.slug}/`;
 		const problems: string[] = [];
+		if (resource.kind === "goal") {
+			if (!isGoal(resource.metadata)) problems.push("Goals need origin, state, progress and nextQuestion. Check targetLevel, milestone and journalId.");
+			if (resource.metadata?.origin === "plan" && resource.audience?.some((value) => value !== "gm")) problems.push("Tentative GM plans must remain GM-only");
+			if (resource.name.length > 120 || resource.id.length > 240) problems.push("Use a goal name up to 120 characters and ID up to 240 characters");
+			const existing = await this.readResource(path);
+			if (existing && existing.resource.id !== resource.id) problems.push("A goal's ID cannot change");
+			if (!existing && (await this.resourceById(resource.id))) problems.push("Goal ID already in use");
+		}
 		if (resource.settingId) {
 			problems.push("campaign resources must not claim to be immutable packaged setting canon");
 		}
@@ -978,6 +999,8 @@ export class Campaign {
 		if (!input.path && input.kind && input.name) {
 			existing = await this.readResource(campaignResourcePath(input.kind, slugify(input.name)));
 		}
+		if (existing?.resource.kind === "goal" && !input.path)
+			throw new CampaignError("Goal already exists. Review its exact ID and supply its path to revise it.");
 		const kind = input.kind ?? existing?.resource.kind;
 		const name = input.name ?? existing?.resource.name;
 		if (!kind) throw new CampaignError("Remembering a resource needs a kind");
@@ -1035,6 +1058,26 @@ export class Campaign {
 						)
 				: [];
 		return [...local, ...packaged];
+	}
+
+	async goalSummary(): Promise<string> {
+		const goals = await this.listResources("goal");
+		if (!goals.length) return "";
+		const statuses = [];
+		for (const name of await this.listCharacters()) {
+			const sheet = await this.readCharacter(name);
+			statuses.push(sheet ? status(sheet) : {});
+		}
+		return activeGoals(
+			goals.map((record) => record.resource),
+			partyLevel(statuses),
+		);
+	}
+
+	async recallForGM(query: Omit<ResourceQuery, "audience">): Promise<string> {
+		const records = await this.allResources(query.kind);
+		const { matches, nextOffset } = queryResourcePage(records, { ...query, audience: "gm" });
+		return formatResourceList(matches, nextOffset);
 	}
 
 	async queryResources(query: ResourceQuery = {}): Promise<ResourceRecord[]> {
@@ -1212,6 +1255,8 @@ export class Campaign {
 
 		const agreements = this.agreements();
 		if (agreements) lines.push("", agreements);
+		const goals = await this.goalSummary();
+		if (goals) lines.push("", goals);
 		const scene = this.scene;
 		lines.push("", "## Where we are", "");
 		if (scene) {

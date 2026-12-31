@@ -61,6 +61,66 @@ it("resumes the original overview without a migration", async () => {
 	for (const value of [INPUT.premise, INPUT.tone, INPUT.safety]) assert.ok(brief.includes(value));
 });
 
+it("filters before the recall cap and exposes the last active goal on the next page", async () => {
+	const { campaign } = await fresh();
+	for (let i = 0; i < 102; i++)
+		await campaign.rememberResource({
+			kind: "goal",
+			name: i === 0 ? "Already done" : "Task " + String(i).padStart(3, "0"),
+			metadata: { origin: "aspiration", state: i === 0 ? "resolved" : "active", progress: "Started", nextQuestion: "What next?" },
+		});
+	const query = { kind: "goal", goalState: "active", limit: 100 } as const;
+	const page = await campaign.recallForGM(query);
+	assert.doesNotMatch(page, /Already done|Task 101/);
+	assert.match(page, /Task 100.*nextOffset: 100/s);
+	const last = await campaign.recallForGM({ ...query, offset: 100 });
+	assert.match(last, /Task 101/);
+	assert.doesNotMatch(last, /Task 100|nextOffset/);
+	assert.match(await campaign.recallForGM({ kind: "goal" }), /Already done/);
+});
+
+it("reserves a slot for an imminent aspiration ahead of distant commitments and private plans", async () => {
+	const { campaign } = await fresh();
+	await campaign.createCharacter({ name: "Ada", status: { Level: "4" } });
+	for (const [origin, targetLevel] of [
+		["commitment", 18],
+		["commitment", 19],
+		["commitment", 20],
+		["aspiration", 5],
+		["plan", 4],
+	] as const) {
+		await campaign.rememberResource({
+			kind: "goal",
+			name: "Target " + targetLevel,
+			metadata: { origin, targetLevel, state: "active", progress: "Open", nextQuestion: "Any leads?" },
+		});
+	}
+	const brief = await campaign.brief();
+	assert.match(brief, /Party level 4.*Target 18.*Target 19.*aspiration, opportunity only.*Target 5.*\+2 more active/s);
+	assert.doesNotMatch(brief, /Target 20|Target 4/);
+});
+
+it("keeps fictional milestones without inventing levels and requires deliberate revisions", async () => {
+	const { campaign } = await fresh();
+	const metadata = {
+		origin: "aspiration",
+		state: "active",
+		progress: "Found the bell",
+		nextQuestion: "Who can repair it?",
+		milestone: "Before the spring feast",
+	};
+	const goal = { kind: "goal", name: "Ring again", metadata };
+	const { path, resource } = await campaign.rememberResource(goal);
+	assert.match(await campaign.goalSummary(), /aspiration.*Before the spring feast/);
+	assert.doesNotMatch(await campaign.goalSummary(), /level/i);
+	await assert.rejects(campaign.rememberResource(goal), /already exists/);
+	await assert.rejects(campaign.rememberResource({ path, id: "campaign/the-bell-of-wrenfield/goal/changed" }), /ID cannot change/);
+	await assert.rejects(campaign.rememberResource({ path, metadata: { ...metadata, targetLevel: 0 } }), /targetLevel/);
+	await campaign.rememberResource({ path, metadata: { ...metadata, targetLevel: 5 } });
+	assert.match(await campaign.goalSummary(), /Party level unclear/);
+	assert.equal((await campaign.readResource(path))?.resource.id, resource.id);
+});
+
 async function fresh() {
 	const d = deps();
 	return { d, campaign: await Campaign.create(d, INPUT) };

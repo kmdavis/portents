@@ -1232,6 +1232,15 @@ describe("extension", async () => {
 			return { standing: result?.systemPrompt ?? "", state: result?.message?.content ?? "", message: result?.message };
 		}
 
+		it("surfaces the next commitment and removes it when paused", async () => {
+			const metadata = { origin: "commitment", state: "active", progress: "Seeking passage", nextQuestion: "Who sails?", targetLevel: 5 };
+			await call("portents_remember", { kind: "goal", name: "Voyage", metadata });
+			assert.match((await brief()).state, /Voyage.*level 5/);
+			await call("portents_remember", { path: "goal/voyage.md", metadata: { ...metadata, state: "paused" } });
+			assert.doesNotMatch(await call("portents_recall", { kind: "goal", goalState: "active" }), /Voyage/);
+			assert.match(await call("portents_recall", { kind: "goal", goalState: "paused", offset: 0 }), /Voyage/);
+			assert.doesNotMatch((await brief()).state, /Voyage/);
+		});
 		it("refreshes private boundaries and drops removed preferences", async () => {
 			await call("portents_agreement", { section: "Table agreements", body: "No spiders" });
 			await call("portents_agreement", { section: "Preferences", body: "Cozy inns" });

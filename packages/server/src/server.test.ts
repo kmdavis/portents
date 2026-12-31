@@ -453,6 +453,70 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("prioritizes active commitments after 50 scenes and keeps plans private", async () => {
+		const dataDir = temporaryDirectory();
+		const { credential } = await installLocalServer({ dataDir });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const fresh = () => createHttpCommandClient({ endpoint: `http://${server.host}:${server.port}`, credential });
+			const writer = fresh();
+			const created = await writer.executeWithRevision({ type: "campaign.create", name: "Harbor", system: "5e" }, { idempotencyKey: "create" });
+			const campaignId = created.result.campaigns[0]!.id;
+			let revision = created.revision ?? 0;
+			async function write(command: Command) {
+				const response = await writer.executeWithRevision(command, { expectedRevision: revision, idempotencyKey: `write-${revision}` });
+				revision = response.revision!;
+				return response.result;
+			}
+			async function advance() {
+				for (let i = 0; i < 50; i++) await write({ type: "campaign.journal", campaignId, heading: "Forest", body: `Unrelated scene ${i}` });
+			}
+			await write({ type: "sheet.create", campaignId, character: "Ada", status: { Level: "4" } });
+			const metadata = { origin: "commitment", state: "active", progress: "Met the captain", nextQuestion: "Who will sponsor us?", journalId: "j-1" };
+			await write({ type: "campaign.journal", campaignId, heading: "Quay", body: "Met the captain" });
+			for (const [name, targetLevel] of [
+				["Ascend", 20],
+				["Cross", 10],
+				["Voyage", 5],
+			] as const)
+				await write({
+					type: "remember",
+					campaignId,
+					resource: { kind: "goal", name, links: ["campaign/harbor/npc/captain"], metadata: { ...metadata, targetLevel } },
+				});
+			const plan = { kind: "goal", name: "Secret mutiny", metadata: { ...metadata, origin: "plan", milestone: "First crossing" } };
+			await assert.rejects(write({ type: "remember", campaignId, resource: { ...plan, audience: ["all"] } }));
+			await write({ type: "remember", campaignId, resource: plan });
+			await advance();
+			const client = fresh();
+			const brief = await client.execute({ type: "campaign.brief", campaignId });
+			const gm = await client.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			for (const summary of [brief.text, gm.activeGoals ?? ""]) assert.match(summary, /Party level 4.*Voyage.*level 5.*Cross.*Ascend.*1 more active/s);
+			assert.match((await client.execute({ type: "recall", campaignId, kind: "goal" })).text, /Secret mutiny.*plan/);
+			for (const result of [
+				await client.execute({ type: "campaign.playerView", campaignId }),
+				await client.execute({ type: "campaign.context", campaignId, audience: "player" }),
+			])
+				assert.doesNotMatch(JSON.stringify(result), /mutiny|captain|sponsor/i);
+			for (const state of ["paused", "active", "resolved", "abandoned"]) {
+				await write({
+					type: "remember",
+					campaignId,
+					resource: { path: "goal/voyage.md", name: "Revised voyage", metadata: { ...metadata, state, targetLevel: 5 } },
+				});
+				const exact = await client.execute({ type: "recall", campaignId, id: "campaign/harbor/goal/voyage" });
+				assert.match(exact.text, /Revised voyage.*npc\/captain.*sponsor.*j-1/s);
+				assert.ok(exact.text.includes(state));
+				const current = (await client.execute({ type: "campaign.brief", campaignId })).text;
+				assert.equal(current.includes("Revised voyage"), state === "active");
+			}
+			await write({ type: "sheet.create", campaignId, character: "Ben", status: { level: "7" } });
+			assert.match((await client.execute({ type: "campaign.brief", campaignId })).text, /Party level unclear.*tentative GM plan/s);
+		} finally {
+			await server.close();
+		}
+	});
+
 	it("recovers a journal-only promise after 50 scenes, corrections and archive transfer", async () => {
 		async function local() {
 			const dataDir = temporaryDirectory();

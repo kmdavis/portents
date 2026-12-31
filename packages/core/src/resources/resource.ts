@@ -6,6 +6,7 @@
  * the same document. Pack records are immutable; campaign records are mutable overlays.
  */
 
+import { isGoal, type GOAL_STATES } from "../campaign/goals.ts";
 import type { Provenance } from "../packs/attribution.ts";
 import { type Frontmatter, type FrontmatterValue, parseDocument, stringifyDocument } from "../sheets/frontmatter.ts";
 
@@ -269,6 +270,8 @@ export interface ResourceQuery {
 	readonly kind?: string;
 	readonly settingId?: string;
 	readonly audience?: ResourceAudience;
+	readonly goalState?: (typeof GOAL_STATES)[number];
+	readonly offset?: number;
 	readonly limit?: number;
 }
 
@@ -282,6 +285,7 @@ function normalized(value: string): string {
 /** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
+	if (resource.kind === "goal" && resource.metadata?.origin === "plan") return false;
 	if (viewer === "all" || viewer.startsWith("participant/")) {
 		return isVisibleInProjection(resourceAudience(resource), "player");
 	}
@@ -328,9 +332,18 @@ function matchRank(resource: ResourceDocument, text: string): number | undefined
 
 /** Deterministic local lookup. No embeddings, summaries, or hidden index. */
 export function queryResourceRecords(records: readonly ResourceRecord[], query: ResourceQuery = {}): ResourceRecord[] {
+	return queryResourcePage(records, query).matches;
+}
+
+export function queryResourcePage(records: readonly ResourceRecord[], query: ResourceQuery = {}) {
 	const ranked: Array<{ record: ResourceRecord; rank: number }> = [];
 	for (const record of records) {
 		const resource = record.resource;
+		if (
+			query.goalState !== undefined &&
+			(record.origin !== "campaign" || resource.kind !== "goal" || !isGoal(resource.metadata) || resource.metadata.state !== query.goalState)
+		)
+			continue;
 		if (query.kind && resource.kind !== query.kind) continue;
 		if (query.settingId && resource.settingId !== query.settingId) continue;
 		if (query.audience && !resourceVisibleTo(resource, query.audience)) continue;
@@ -345,18 +358,22 @@ export function queryResourceRecords(records: readonly ResourceRecord[], query: 
 		return 0;
 	});
 	const limit = Math.max(1, Math.min(query.limit ?? 20, 100));
-	return ranked.slice(0, limit).map(({ record }) => record);
+	const offset = query.offset ?? 0;
+	if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError("Invalid resource offset");
+	const matches = ranked.slice(offset, offset + limit).map(({ record }) => record);
+	return { matches, nextOffset: offset + matches.length < ranked.length ? offset + matches.length : undefined };
 }
 
-export function formatResourceList(records: readonly ResourceRecord[]): string {
+export function formatResourceList(records: readonly ResourceRecord[], nextOffset?: number): string {
 	if (records.length === 0) return "No matching setting or campaign resources.";
 	return [
 		"Resources:",
 		...records.map((record) => {
 			const origin = record.origin === "pack" ? `pack:${record.packId}` : `campaign:${record.path}`;
-			return `- \`${record.resource.id}\` — **${record.resource.name}** (${record.resource.kind}, ${origin})`;
+			return `- \`${record.resource.id}\` — **${record.resource.name}** (${record.resource.kind}, ${origin})${record.resource.kind === "goal" ? ` — ${record.resource.metadata?.origin} / ${record.resource.metadata?.state}` : ""}`;
 		}),
 		"",
+		...(nextOffset === undefined ? [] : [`More matches. Repeat the same query with offset ${nextOffset} (nextOffset: ${nextOffset}).`]),
 		"Read one by passing its exact `id`.",
 	].join("\n");
 }
@@ -369,6 +386,10 @@ export function formatResourceRecord(record: ResourceRecord): string {
 	if (resource.aliases?.length) lines.push(`- **Aliases:** ${resource.aliases.join(", ")}`);
 	if (resource.tags?.length) lines.push(`- **Tags:** ${resource.tags.join(", ")}`);
 	if (resource.links?.length) lines.push(`- **Links:** ${resource.links.map((id) => `\`${id}\``).join(", ")}`);
+	if (resource.kind === "goal") {
+		lines.push(`- **Audience:** ${resourceAudience(resource).join(", ")}`, `- **Goal fields:** ${JSON.stringify(resource.metadata ?? {})}`);
+		if (resource.metadata?.origin === "plan") lines.push("Tentative GM plan only. Unconfirmed.");
+	}
 	if (resource.supersedes) lines.push(`- **Updates:** \`${resource.supersedes}\``);
 	lines.push("", resource.body || "_No prose recorded._");
 	return `${lines.join("\n")}\n`;

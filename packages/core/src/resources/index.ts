@@ -9,6 +9,7 @@ export {
 	isResourceSegment,
 	MAX_RESOURCE_CHARACTERS,
 	parseResourceDocument,
+	queryResourcePage,
 	queryResourceRecords,
 	RESOURCE_SCHEMA_VERSION,
 	resourceAudience,
