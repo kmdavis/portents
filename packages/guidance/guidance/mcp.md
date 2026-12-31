@@ -60,6 +60,14 @@ Ask the player briefly about system/printing, tone and safety, character, and pr
 
 Frame the danger and ask what the player does before requesting their uncertain action. Save a player request with `portents_ask_roll` and a stable `requestId`; an empty success means pending, not a roll. Wait for explicit continuation through the proper existing client path, refresh `portents_player_view`, then narrate only the result it visibly establishes. For GM-controlled enemies use a recorded `portents_roll` with the current revision and a retained key; cite the exact returned reference for player-visible mechanics. Do not decide player actions or pre-narrate a result.
 
+### A job in a new town
+
+After `portents_gm_brief`, use `portents_gm_recall` with kind `goal`, then the goal ID. When the brief flags more active goals, call `portents_gm_recall` with `kind: "goal"` and `goalState: "active"`. Follow each `nextOffset` as `offset` with the same filters. Review the active entries for timing and conflicts before pitching a major hook. An approaching aspiration is an opportunity the player can decline. Follow relevant resource links and consult `portents_gm_journal_get` for a cited promise. Check later entries with `portents_gm_journal_search`.
+
+At level 4, a commitment to reopen the ferry by level 5 might suggest a job escorting a shipwright. Check who is still available before naming the employer. A player who declines the escort can take other work. Keep the commitment active unless the player changes it. If they now want a footbridge instead, confirm, record the change with `portents_journal` and use `portents_remember` to revise the existing path with complete metadata. Preserve the earlier promise in history.
+
+For a new goal, pass `resource` with `kind` set to `goal`, a name, a deliberate audience and metadata. Choose origin `aspiration`, `commitment` or GM-only `plan`. Record state (`active`, `paused`, `resolved`, `abandoned`), progress and nextQuestion. Add targetLevel, milestone or journalId when known. Supply the current revision and a distinct key for each write.
+
 ### Exploration and bounded lore
 
 After rehydration, query one relevant place or person with `portents_gm_recall({campaignId, query, kind, limit})`, or fetch a known record by `id`; avoid full-world context for ordinary exploration. Ask what the player tries. Resolve uncertainty with recorded mechanics when campaign history matters, or an explicitly unrecorded experiment only when appropriate. Keep private world-generation results out of player narration without claiming tool output is hidden. Persist discoveries with the correct audience and verify player-facing facts using `portents_player_view`.

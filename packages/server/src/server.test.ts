@@ -517,6 +517,154 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("discovers conflicting aspirations past 100 resolved goals from a fresh GM client", async () => {
+		const dataDir = temporaryDirectory();
+		const { credential } = await installLocalServer({ dataDir });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const fresh = () => createHttpCommandClient({ endpoint: `http://${server.host}:${server.port}`, credential });
+			const writer = fresh();
+			const created = await writer.executeWithRevision({ type: "campaign.create", name: "Harbor", system: "5e" }, { idempotencyKey: "create" });
+			const campaignId = created.result.campaigns[0]!.id;
+			let revision = created.revision ?? 0;
+			async function write(command: Command) {
+				const response = await writer.executeWithRevision(command, { expectedRevision: revision, idempotencyKey: `write-${revision}` });
+				revision = response.revision!;
+				return response.result;
+			}
+			async function advance() {
+				for (let i = 0; i < 50; i++) await write({ type: "campaign.journal", campaignId, heading: "Forest", body: `Unrelated scene ${i}` });
+			}
+			await write({ type: "sheet.create", campaignId, character: "Ada", status: { level: "4" } });
+			for (let i = 0; i < 100; i++) {
+				await write({
+					type: "remember",
+					campaignId,
+					resource: {
+						kind: "goal",
+						name: `Archive ${String(i).padStart(3, "0")}`,
+						metadata: { origin: "commitment", state: "resolved", progress: "Done", nextQuestion: "None" },
+					},
+				});
+			}
+			for (const [name, targetLevel] of [
+				["Crown", 18],
+				["Return", 19],
+				["Voyage", 20],
+				["Ferry", 5],
+				["Festival", 5],
+			] as const) {
+				await write({
+					type: "remember",
+					campaignId,
+					resource: {
+						kind: "goal",
+						name,
+						metadata: {
+							origin: targetLevel === 5 ? "aspiration" : "commitment",
+							state: "active",
+							targetLevel,
+							progress: "Open",
+							nextQuestion: "Available on midsummer day?",
+						},
+					},
+				});
+			}
+			await advance();
+			const gm = fresh();
+			const brief = await gm.execute({ type: "campaign.brief", campaignId });
+			assert.match(brief.text, /Party level 4.*Ferry.*2 more active.*goalState "active"/s);
+			assert.doesNotMatch(brief.text, /Festival/);
+			const query = { type: "recall", campaignId, kind: "goal", goalState: "active", limit: 2 } as const;
+			const found: string[] = [];
+			let offset = 0;
+			for (let page = 0; page < 3; page++) {
+				const result = await gm.execute({ ...query, offset });
+				assert.doesNotMatch(result.text, /Archive/);
+				found.push(...Array.from(result.text.matchAll(/^- `([^`]+)`.* — aspiration \/ active$/gm), (match) => match[1]!));
+				const next = result.text.match(/nextOffset: (\d+)/);
+				if (!next) {
+					assert.equal(page, 2);
+					break;
+				}
+				offset = Number(next[1]);
+			}
+			assert.deepEqual(
+				found.map((id) => id.split("/").at(-1)),
+				["ferry", "festival"],
+			);
+			await write({ type: "campaign.journal", campaignId, heading: "Town", body: "Declined one job." });
+			for (const id of found) {
+				const entry = await gm.execute({ type: "recall", campaignId, id });
+				assert.match(entry.text, /active.*targetLevel.*5.*midsummer day/s);
+			}
+		} finally {
+			await server.close();
+		}
+	});
+
+	it("resumes planning without a transcript and separates declining a hook from revising the goal", async () => {
+		const dataDir = temporaryDirectory();
+		const { credential } = await installLocalServer({ dataDir });
+		const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+		try {
+			const fresh = () => createHttpCommandClient({ endpoint: `http://${server.host}:${server.port}`, credential });
+			const writer = fresh();
+			const created = await writer.executeWithRevision({ type: "campaign.create", name: "Harbor", system: "5e" }, { idempotencyKey: "create" });
+			const campaignId = created.result.campaigns[0]!.id;
+			let revision = created.revision ?? 0;
+			async function write(command: Command) {
+				const response = await writer.executeWithRevision(command, { expectedRevision: revision, idempotencyKey: `write-${revision}` });
+				revision = response.revision!;
+				return response.result;
+			}
+			async function advance() {
+				for (let i = 0; i < 50; i++) await write({ type: "campaign.journal", campaignId, heading: "Forest", body: `Unrelated scene ${i}` });
+			}
+			await write({ type: "sheet.create", campaignId, character: "Ada", status: { level: "4" } });
+			await write({ type: "campaign.agreement", campaignId, section: "Table agreements", body: "Avoid drowning imagery" });
+			await write({ type: "campaign.journal", campaignId, heading: "Promise", body: "We agreed to reopen the ferry." });
+			await write({ type: "remember", campaignId, resource: { kind: "npc", name: "Shipwright", body: "Available for hire" } });
+			const metadata = {
+				origin: "commitment",
+				state: "active",
+				targetLevel: 5,
+				progress: "Promise made",
+				nextQuestion: "Who can repair the ferry?",
+				journalId: "j-1",
+			};
+			await write({ type: "remember", campaignId, resource: { kind: "goal", name: "Reopen the ferry", metadata, links: ["campaign/harbor/npc/shipwright"] } });
+			await advance();
+			const gm = fresh();
+			const brief = (await gm.execute({ type: "campaign.brief", campaignId })).text;
+			assert.match(brief, /Avoid drowning imagery.*Party level 4.*Reopen the ferry.*level 5/s);
+			const id = "campaign/harbor/goal/reopen-the-ferry";
+			assert.ok((await gm.execute({ type: "recall", campaignId, kind: "goal" })).text.includes(id));
+			assert.match((await gm.execute({ type: "recall", campaignId, id })).text, /npc\/shipwright.*j-1/s);
+			assert.match((await gm.execute({ type: "recall", campaignId, id: "campaign/harbor/npc/shipwright" })).text, /Available for hire/);
+			const promise = { type: "journal.get", campaignId, id: "j-1" } as const;
+			assert.match((await gm.execute(promise)).body, /reopen the ferry/);
+			await write({ type: "campaign.journal", campaignId, heading: "Town", body: "Declined the escort." });
+			assert.match((await fresh().execute({ type: "campaign.brief", campaignId })).text, /commitment.*Reopen the ferry/);
+			await write({ type: "campaign.journal", campaignId, heading: "Revision", body: "Agreed on a footbridge instead." });
+			await write({
+				type: "remember",
+				campaignId,
+				resource: {
+					path: "goal/reopen-the-ferry.md",
+					name: "Build a footbridge",
+					metadata: { ...metadata, progress: "New agreement", nextQuestion: "Where to cross?", journalId: "j-53" },
+				},
+			});
+			const resumed = fresh();
+			assert.match((await resumed.execute({ type: "campaign.brief", campaignId })).text, /commitment.*Build a footbridge/);
+			assert.match((await resumed.execute(promise)).body, /reopen the ferry/);
+			assert.match((await resumed.execute({ type: "recall", campaignId, id })).text, /Build a footbridge.*j-53/s);
+		} finally {
+			await server.close();
+		}
+	});
+
 	it("recovers a journal-only promise after 50 scenes, corrections and archive transfer", async () => {
 		async function local() {
 			const dataDir = temporaryDirectory();
