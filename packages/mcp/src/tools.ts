@@ -1,3 +1,4 @@
+import { AGREEMENT_SECTIONS } from "@portents/client/protocol";
 import type { Command, CommandResult } from "@portents/client";
 import { commandOutputSchema, type JsonSchema } from "./result-schemas.ts";
 
@@ -9,6 +10,7 @@ export type PortentsMcpToolName =
 	| "portents_gm_brief"
 	| "portents_gm_context"
 	| "portents_player_view"
+	| "portents_gm_agreement"
 	| "portents_journal"
 	| "portents_scene"
 	| "portents_setting"
@@ -198,6 +200,7 @@ const fields = {
 	map,
 } satisfies Record<string, JsonSchema>;
 const fieldSchema = (spec: Spec, field: string): JsonSchema => {
+	if (field === "section" && spec.type === "campaign.agreement") return enumString(AGREEMENT_SECTIONS);
 	if (field === "section" && spec.type === "campaign.world") return enumString(["NPCs", "Places", "Threads", "Factions"]);
 	if (field === "audience" && spec.type === "campaign.roll.visibility") return enumString(["gm", "player"]);
 	if (field === "audience" && spec.type === "campaign.roll.request") return enumString(["gm", "player"]);
@@ -227,6 +230,7 @@ const resultTypes: Readonly<Record<Command["type"], readonly ResultType[]>> = {
 	"campaign.metadata": ["campaign-metadata"],
 	"campaign.context": ["context"],
 	"campaign.playerView": ["player-view"],
+	"campaign.agreement": ["empty"],
 	"campaign.journal": ["empty"],
 	"campaign.scene": ["empty"],
 	"campaign.setting": ["empty"],
@@ -353,6 +357,16 @@ const specs: readonly Spec[] = [
 		projection: "player",
 		readOnly: true,
 		required: ["campaignId"],
+	},
+	{
+		name: "portents_gm_agreement",
+		description: spoiler + "Review the GM brief first. Replace one complete private overview section (up to 2000 characters). Empty body clears it.",
+		type: "campaign.agreement",
+		fields: ["campaignId", "section", "body"],
+		exposure: "gm",
+		destructive: true,
+		idempotent: true,
+		required: ["campaignId", "section", "body"],
 	},
 	{
 		name: "portents_journal",
@@ -867,6 +881,7 @@ export const PORTENTS_MCP_COMMAND_COVERAGE = {
 	"campaign.close": "local-session-only",
 	"campaign.brief": "portents_gm_brief",
 	"campaign.metadata": "portents_gm_metadata",
+	"campaign.agreement": "portents_gm_agreement",
 	"campaign.journal": "portents_journal",
 	"campaign.scene": "portents_scene",
 	"campaign.world": "portents_gm_world+portents_world_append",

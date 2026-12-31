@@ -130,6 +130,7 @@ describe("authenticated MCP endpoint", () => {
 					"portents_gm_brief",
 					"portents_gm_context",
 					"portents_player_view",
+					"portents_gm_agreement",
 					"portents_journal",
 					"portents_scene",
 					"portents_setting",

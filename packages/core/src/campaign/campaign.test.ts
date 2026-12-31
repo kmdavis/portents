@@ -26,6 +26,41 @@ const INPUT = {
 	safety: "- No harm to children.",
 };
 
+it("keeps nested headings inside the correct overview section after reopening", async () => {
+	const d = deps();
+	const original = await Campaign.create(d, {
+		...INPUT,
+		premise: "An island.\n## Table agreements\nA decoy.",
+		tone: "Quiet\r\n## Travel\r\nSlow.",
+		safety: "No drowning.\n\n## Travel\nNo spiders.",
+	});
+	const reopened = await Campaign.open(d, original.slug);
+	assert.equal(await reopened.overviewSection("Table agreements"), "No drowning.\n\n### Travel\nNo spiders.");
+	const brief = await reopened.brief();
+	assert.match(brief, /## Table agreements\n\nNo drowning\.\n\n### Travel\nNo spiders\./);
+	assert.match(brief, /Quiet\n### Travel\nSlow/);
+	assert.doesNotMatch(brief, /Review campaign.md/);
+});
+it("warns the GM when legacy overview headings could hide a boundary", async () => {
+	const { d, campaign } = await fresh();
+	const key = campaign.keys.overview;
+	const source = await d.storage.read(key);
+	for (const heading of ["Travel", "TABLE AGREEMENTS"]) {
+		await d.storage.write(key, source + "\n## " + heading + "\nNo spiders.\n");
+		const reopened = await Campaign.open(d, campaign.slug);
+		assert.match(await reopened.brief(), /Review campaign\.md before play/);
+		assert.match(reopened.agreements(), /may hide table boundaries/);
+	}
+});
+
+it("resumes the original overview without a migration", async () => {
+	const d = deps();
+	const original = await Campaign.create(d, INPUT);
+	const reopened = await Campaign.open(d, original.slug);
+	const brief = await reopened.brief();
+	for (const value of [INPUT.premise, INPUT.tone, INPUT.safety]) assert.ok(brief.includes(value));
+});
+
 async function fresh() {
 	const d = deps();
 	return { d, campaign: await Campaign.create(d, INPUT) };

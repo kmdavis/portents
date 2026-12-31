@@ -20,6 +20,7 @@ import {
 	splitRepeat,
 	StorageError,
 	StorageUnavailableError,
+	AGREEMENT_SECTIONS,
 	WORLD_SECTIONS,
 	isRollEventKind,
 } from "@portents/core";
@@ -35,6 +36,8 @@ import type {
 	TileSource,
 	WorldSection,
 } from "@portents/core";
+export { AGREEMENT_SECTIONS };
+
 export const PROTOCOL_VERSION = 2 as const;
 
 export type CampaignCommand =
@@ -49,6 +52,7 @@ export type CampaignCommand =
 			readonly limit?: number;
 	  }
 	| { readonly type: "journal.get"; readonly campaignId: string; readonly id: string }
+	| { readonly type: "campaign.agreement"; readonly campaignId: string; readonly section: (typeof AGREEMENT_SECTIONS)[number]; readonly body: string }
 	| { readonly type: "campaign.journal"; readonly campaignId: string; readonly heading: string; readonly body: string; readonly audience?: "gm" | "all" }
 	| {
 			readonly type: "campaign.scene";
@@ -339,6 +343,7 @@ export type CommandResult =
 				readonly status: "pending" | "completed" | "acknowledged";
 				readonly result?: { readonly lines: readonly string[]; readonly totals: readonly number[]; readonly ledger: readonly LedgerReference[] };
 			};
+			readonly agreements?: string;
 			readonly recentJournal?: string;
 			readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[];
 			readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[];
@@ -363,6 +368,7 @@ export interface CommandResultMap {
 	"campaign.brief": TextResult;
 	"journal.search": Extract<CommandResult, { type: "journal-matches" }>;
 	"journal.get": Extract<CommandResult, { type: "journal-entry" }>;
+	"campaign.agreement": EmptyResult;
 	"campaign.journal": EmptyResult;
 	"campaign.scene": EmptyResult;
 	"campaign.world": TextResult | EmptyResult;
@@ -609,6 +615,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.metadata": ["campaignId"],
 	"journal.search": ["campaignId", "query", "heading", "before", "limit"],
 	"journal.get": ["campaignId", "id"],
+	"campaign.agreement": ["campaignId", "section", "body"],
 	"campaign.journal": ["campaignId", "heading", "body", "audience"],
 	"campaign.scene": ["campaignId", "summary", "location", "time", "tension", "audience"],
 	"campaign.world": ["campaignId", "section", "body"],
@@ -656,6 +663,7 @@ const required: Readonly<Record<string, readonly string[]>> = {
 	"campaign.metadata": ["campaignId"],
 	"journal.search": ["campaignId", "query"],
 	"journal.get": ["campaignId", "id"],
+	"campaign.agreement": ["campaignId", "section", "body"],
 	"campaign.journal": ["campaignId", "heading", "body"],
 	"campaign.scene": ["campaignId", "summary"],
 	"campaign.world": ["campaignId"],
@@ -842,6 +850,11 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (type === "oracle.answer" && c.kind === "reaction" && c.modifier !== undefined && !Number.isInteger(c.modifier)) {
 		throw new ProtocolValidationError("Reaction modifier must be an integer");
 	}
+	if (
+		type === "campaign.agreement" &&
+		(!oneOf(AGREEMENT_SECTIONS, c.section) || typeof c.body !== "string" || c.body.length > 2000 || /^##\s/m.test(c.body.trim()) || c.body.includes("\r"))
+	)
+		throw new ProtocolValidationError("Choose one agreement section and supply up to 2000 characters without level-two headings");
 	if (type === "campaign.world" && c.section !== undefined && !oneOf(WORLD_SECTIONS, c.section)) {
 		throw new ProtocolValidationError("Unknown campaign world section");
 	}

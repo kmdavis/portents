@@ -67,6 +67,15 @@ import {
 	systemLabel,
 } from "./editions.ts";
 
+// A level-two heading starts a sibling in campaign.md. Nest user headings instead.
+function overviewProse(value?: string): string {
+	return (value ?? "")
+		.replace(/\r\n?/g, "\n")
+		.trim()
+		.replace(/^##(?=\s)/gm, "###");
+}
+
+export const AGREEMENT_SECTIONS = ["Table agreements", "Premise", "Tone", "Preferences", "House rules"] as const;
 export const WORLD_SECTIONS = ["NPCs", "Places", "Threads", "Factions"] as const;
 const JOURNAL_AUDIENCE_MARKER = "<!-- portents:journal-audience:all:v1 -->";
 const JOURNAL_AUDIENCE_ESCAPE = `\\${JOURNAL_AUDIENCE_MARKER}`;
@@ -400,7 +409,7 @@ export class Campaign {
 		};
 
 		const body = [
-			`# ${input.name.trim()}`,
+			`# ${input.name.trim().replace(/[\r\n]+/g, " ")}`,
 			"",
 			"## Rules",
 			"",
@@ -416,15 +425,15 @@ export class Campaign {
 			"",
 			"## Premise",
 			"",
-			input.premise?.trim() || "_TBD_",
+			overviewProse(input.premise) || "_TBD_",
 			"",
 			"## Tone",
 			"",
-			input.tone?.trim() || "_TBD_",
+			overviewProse(input.tone) || "_TBD_",
 			"",
 			"## Table agreements",
 			"",
-			input.safety?.trim() || "_Lines and veils: TBD_",
+			overviewProse(input.safety) || "_Lines and veils: TBD_",
 			"",
 		].join("\n");
 
@@ -815,9 +824,25 @@ export class Campaign {
 		return next[which];
 	}
 
+	/** Never compete with the recent-scene or resource budget. */
+	agreements(): string {
+		const headings = sectionHeadings(this.#body).map((h) => h.toLowerCase());
+		const known = new Set([...AGREEMENT_SECTIONS, "Rules", "Setting", "Current scene", "Clocks"].map((h) => h.toLowerCase()));
+		const ambiguous = new Set(headings).size !== headings.length || headings.some((heading) => !known.has(heading));
+		const current = AGREEMENT_SECTIONS.flatMap((section) => {
+			const body = sectionBody(this.#body, section);
+			return body && body !== "_TBD_" && body !== "_Lines and veils: TBD_" ? [`## ${section}\n\n${body}`] : [];
+		});
+		if (ambiguous)
+			current.unshift(
+				"**Review campaign.md before play.** Unexpected or duplicate headings may hide table boundaries. Confirm the full agreements with the table.",
+			);
+		return current.join("\n\n");
+	}
+
 	/** Replace a prose section of the overview. Premise, Tone, Table agreements. */
 	async setOverviewSection(heading: string, body: string): Promise<void> {
-		this.#body = setSectionBody(this.#body, heading, body);
+		this.#body = setSectionBody(this.#body, heading, overviewProse(body));
 		await this.#save();
 	}
 
@@ -1185,6 +1210,8 @@ export class Campaign {
 			if (maps.length > 0) lines.push(`**Setting maps.** ${maps.map((record) => `\`${record.map.id}\``).join(", ")}`);
 		}
 
+		const agreements = this.agreements();
+		if (agreements) lines.push("", agreements);
 		const scene = this.scene;
 		lines.push("", "## Where we are", "");
 		if (scene) {

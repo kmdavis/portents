@@ -16,6 +16,7 @@ export {
 	type RememberResourceInput,
 	type Scene,
 	slugify,
+	AGREEMENT_SECTIONS,
 	WORLD_SECTIONS,
 	type WorldSection,
 } from "./campaign.ts";

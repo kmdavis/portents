@@ -104,3 +104,18 @@ the existing GM-only `## ` section parser. Indexed entries retain their original
 boundaries even when the body contains headings. Lossless archive transfer preserves
 the IDs under the receiving campaign. Reordering or deleting history outside Portents
 can invalidate references.
+
+## Table agreements
+
+Review the GM brief or the GM context's `agreements` before play. Replace a single
+overview section with `campaign.agreement` using the current revision and an
+idempotency key. Choose `Table agreements` for boundaries, `Premise`, `Tone`,
+`Preferences` or `House rules`. Send the entire section as `body` (up to 2,000
+characters without level-two headings), or an empty string to clear it. Pi exposes
+`portents_agreement` and MCP exposes `portents_gm_agreement`. Existing overview
+prose stays in place. Only GM reads include these sections.
+
+Campaign creation nests level-two headings in premise, tone and safety under
+their own sections. If a legacy brief warns about unexpected or duplicate
+headings, review the original campaign.md with the table before relying on the
+summary. The warning does not rewrite the source.

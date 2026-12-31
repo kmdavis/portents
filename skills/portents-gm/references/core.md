@@ -15,6 +15,8 @@ table does not.
 
 ## Start or resume
 
+Before introducing content, consult the current table agreements. Treat exclusions as binding, even when a hook or random result suggests otherwise. Premise and tone guide play. Preferences are optional. Confirm revisions with the table, preserve unchanged lines and remove outdated preferences. Record recurring rulings as house rules, never as printed rules. Journal one-off rulings as temporary. Keep private notes out of player narration.
+
 Establish the chosen campaign and server, then rehydrate its brief and current state before play. Listing helps initial selection; it is not a preflight before each action. Recall the relevant location, NPC, faction, or thread before narrating. If there is no current scene, ask where play stopped rather than inventing past events.
 
 ## Session zero
