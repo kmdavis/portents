@@ -1479,6 +1479,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				id: Type.Optional(Type.String({ description: "Exact stable resource id to read" })),
 				query: Type.Optional(Type.String({ description: "Words, name, or alias to find" })),
 				kind: Type.Optional(Type.String({ description: "Optional kind such as npc, place, faction, or thread" })),
+				updateOffset: Type.Optional(Type.Integer({ minimum: 0, description: "Read more direct updates with the same exact ID and returned updateOffset" })),
 				goalState: Type.Optional(StringEnum([...GOAL_STATES], { description: "Filter kind goal by state before paging" })),
 				offset: Type.Optional(Type.Integer({ minimum: 0, description: "Pass nextOffset from the previous search with unchanged filters" })),
 				limit: Type.Optional(Type.Number({ description: "Maximum matches, 1 to 100" })),
@@ -1495,6 +1496,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 							...(params.id === undefined ? {} : { id: params.id }),
 							...(params.query === undefined ? {} : { query: params.query }),
 							...(params.kind === undefined ? {} : { kind: params.kind }),
+							...(params.updateOffset === undefined ? {} : { updateOffset: params.updateOffset }),
 							...(goalState === undefined ? {} : { goalState }),
 							...(params.offset === undefined ? {} : { offset: params.offset }),
 							...(params.limit === undefined ? {} : { limit: params.limit }),
@@ -1525,7 +1527,9 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				tags: Type.Optional(Type.Array(Type.String())),
 				links: Type.Optional(Type.Array(Type.String())),
 				audience: Type.Optional(Type.Array(Type.String({ description: '"gm", "all", or "participant/<id>"' }))),
-				supersedes: Type.Optional(Type.String({ description: "Packaged resource id this updates" })),
+				supersedes: Type.Optional(
+					Type.String({ description: "Original resource ID this updates. Use a distinct path and set metadata.certainty to confirmed, rumor or possibility" }),
+				),
 				metadata: Type.Optional(
 					Type.Any({
 						description:

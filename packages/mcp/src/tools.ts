@@ -131,6 +131,7 @@ const map: JsonSchema = closed(
 	["ascii", "svg", "seed"],
 );
 const resource: JsonSchema = closed({
+	supersedes: s("Resource ID updated by this campaign account. Set metadata.certainty to confirmed, rumor or possibility."),
 	path: s(),
 	id: s(),
 	kind: s(),
@@ -195,6 +196,7 @@ const fields = {
 	before: s(),
 	query: s(),
 	limit: integer(1),
+	updateOffset: integer(0),
 	goalState: enumString(GOAL_STATES),
 	offset: integer(0),
 	topic: s(),
@@ -767,9 +769,10 @@ const specs: readonly Spec[] = [
 	{
 		name: "portents_gm_recall",
 		description:
-			spoiler + "Search or retrieve campaign recall records. Use kind goal with goalState active for active goals. Pass nextOffset as offset for more matches.",
+			spoiler +
+			"Search or retrieve records with linked developments. For more direct updates pass the same ID and returned updateOffset. Use kind goal with goalState active for active goals. Pass nextOffset as offset for more matches.",
 		type: "recall",
-		fields: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset"],
+		fields: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset", "updateOffset"],
 		exposure: "gm",
 		readOnly: true,
 		required: ["campaignId"],

@@ -181,6 +181,7 @@ export type Command =
 			readonly query?: string;
 			readonly kind?: string;
 			readonly limit?: number;
+			readonly updateOffset?: number;
 			readonly goalState?: (typeof GOAL_STATES)[number];
 			readonly offset?: number;
 	  }
@@ -661,7 +662,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"sheet.patchStatus": ["campaignId", "character", "status"],
 	"sheet.setSection": ["campaignId", "character", "section", "body"],
 	"sheet.appendSection": ["campaignId", "character", "section", "body"],
-	recall: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset"],
+	recall: ["campaignId", "id", "query", "kind", "limit", "updateOffset", "goalState", "offset"],
 	remember: ["campaignId", "resource"],
 	"guidance.get": ["topic"],
 	"ledger.verify": ["campaignId", "id"],
@@ -900,6 +901,12 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 		if (c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1 || c.limit > 20))
 			throw new ProtocolValidationError("Journal limit must be an integer from 1 to 20");
 	}
+	if (
+		type === "recall" &&
+		c.updateOffset !== undefined &&
+		(typeof c.id !== "string" || !c.id.trim() || typeof c.updateOffset !== "number" || !Number.isSafeInteger(c.updateOffset) || c.updateOffset < 0)
+	)
+		throw new ProtocolValidationError("An update offset requires an exact resource ID and a nonnegative safe integer");
 	if (type === "recall") {
 		if (c.goalState !== undefined && (c.kind !== "goal" || c.id !== undefined || !oneOf(GOAL_STATES, c.goalState)))
 			throw new ProtocolValidationError("Use goalState with a goal list, not an exact ID");

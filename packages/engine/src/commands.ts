@@ -188,7 +188,7 @@ async function projectPlayerView(campaign: Campaign): Promise<PlayerViewResult> 
 
 	const maps: PlayerViewResult["maps"][number][] = [];
 	for (const { resource } of await campaign.allResources("map")) {
-		if (!isVisibleInProjection(resource.audience, "player")) continue;
+		if (!resourceVisibleTo(resource, "all")) continue;
 		const tileSource: TileSource = { id: resource.id, name: resource.name, art: resource.body.split("\n") };
 		let tile;
 		try {
@@ -876,7 +876,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 			case "recall": {
 				const campaign = await getCampaign(command.campaignId);
 				if (command.id !== undefined) {
-					return text(await campaign.requireRecallById(command.id));
+					return text(await campaign.requireRecallById(command.id, command.updateOffset));
 				}
 				return text(
 					await campaign.recallForGM({ text: command.query, kind: command.kind, goalState: command.goalState, limit: command.limit, offset: command.offset }),

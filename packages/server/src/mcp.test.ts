@@ -646,7 +646,14 @@ describe("authenticated MCP endpoint", () => {
 				name: "portents_remember",
 				arguments: {
 					campaignId,
-					resource: { kind: "note", name: "Guidance hidden note", body: "GUIDANCE_HIDDEN_SENTINEL", audience: ["gm"] },
+					resource: {
+						kind: "note",
+						name: "Guidance hidden note",
+						supersedes: "portents/greywater/npc/nesta",
+						metadata: { certainty: "rumor" },
+						body: "GUIDANCE_HIDDEN_SENTINEL",
+						audience: ["gm"],
+					},
 					expectedRevision: revision,
 					idempotencyKey: "guidance-private-note",
 				},
@@ -660,6 +667,7 @@ describe("authenticated MCP endpoint", () => {
 				name: "portents_gm_recall",
 				arguments: { campaignId, id: privateNoteId },
 			});
+			assert.match(JSON.stringify(recalled), /rumor.*GUIDANCE_HIDDEN_SENTINEL/s);
 			assert.match(JSON.stringify(recalled), /GUIDANCE_HIDDEN_SENTINEL/);
 			const pending = await connection.client.callTool({
 				name: "portents_ask_roll",

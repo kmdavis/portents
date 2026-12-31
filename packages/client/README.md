@@ -156,3 +156,24 @@ level. When three commitments would hide a due or next-level aspiration, the
 nearest such aspiration gets the third slot as an opportunity. Confirm pacing
 with the player when levels are unclear. The summary never resolves
 a goal automatically.
+
+## Changes to setting lore
+
+Write a new campaign resource for each development. Point `supersedes` at the
+stable ID of the account it updates and set `metadata.certainty` to `confirmed`,
+`rumor` or `possibility`. Keep possibilities GM-only. Omitted certainty stays
+unclassified. Record the source in the body. Never overwrite an old account
+just to add a new one.
+
+GM recall by ID, name or alias follows explicit updates across kinds, including
+siblings that refer to the same original. It shows up to eight excerpts of 240
+characters from at most 32 visited records. Confirmed accounts sort first, then
+stable IDs break ties. Display order does not establish chronology. Check the
+journal when accounts conflict. Ordinary links do not propagate visibility.
+
+Exact GM reads put direct updates of the requested ID ahead of sibling
+accounts. If there are more than eight, repeat the same exact `recall` with the
+returned `updateOffset` in the client, MCP or Pi. Later pages list only direct
+updates alongside the original. Restart from the first page if the set of
+updates changes. Private possibilities stay hidden even if an older document
+marks them public.

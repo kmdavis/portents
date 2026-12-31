@@ -121,6 +121,63 @@ it("keeps fictional milestones without inventing levels and requires deliberate 
 	assert.equal((await campaign.readResource(path))?.resource.id, resource.id);
 });
 
+it("still traverses later corrections beneath direct updates", async () => {
+	const { campaign } = await freshWithSetting();
+	const first = await campaign.rememberResource({ kind: "event", name: "Crossing", supersedes: SHRINE_ID, body: "First report" });
+	await campaign.rememberResource({
+		kind: "event",
+		name: "Return",
+		supersedes: first.resource.id,
+		body: "Later correction",
+		metadata: { certainty: "confirmed" },
+	});
+	assert.match(await campaign.requireRecallById(SHRINE_ID), /First report.*Later correction/s);
+});
+
+it("prioritizes exact corrections over forty siblings and pages every direct update", async () => {
+	const { campaign } = await freshWithSetting();
+	const parent = `campaign/${campaign.slug}/event/e39`;
+	const update = (name: string, supersedes: string, body: string) =>
+		campaign.rememberResource({ kind: "event", name, supersedes, body, metadata: { certainty: "confirmed" } });
+	for (let i = 0; i < 40; i++) {
+		const name = "e" + String(i).padStart(2, "0");
+		await update(name, SHRINE_ID, "Account " + name);
+	}
+	await update("z", parent, "Correction on this branch");
+	const exact = await campaign.requireRecallById(parent);
+	assert.match(exact, /Correction on this branch/);
+	assert.ok(exact.indexOf("Correction on this branch") < exact.indexOf("Account e00"));
+	const found: string[] = [];
+	for (let offset = 0; offset < 40; offset += 8) {
+		const page = await campaign.requireRecallById(SHRINE_ID, offset);
+		found.push(...(page.match(/Account e[0-9]{2}/g) ?? []));
+		if (offset < 32) assert.ok(page.includes(`updateOffset: ${offset + 8}`));
+		else assert.doesNotMatch(page, /updateOffset/);
+	}
+	assert.equal(new Set(found).size, 40);
+	assert.equal(found.length, 40);
+	assert.match(await campaign.requireRecallById(SHRINE_ID, 40), /No more direct updates/);
+});
+
+it("bounds cyclic, competing and dangling developments deterministically", async () => {
+	const { campaign } = await freshWithSetting();
+	const prefix = `campaign/${campaign.slug}/event/`;
+	const update = (name: string, supersedes: string) =>
+		campaign.rememberResource({ kind: "event", name, supersedes, body: "A".repeat(500), metadata: { certainty: "confirmed" } });
+	await update("North", prefix + "south");
+	await update("South", prefix + "north");
+	await update("Lost", prefix + "absent");
+	assert.match(await campaign.requireRecallById(prefix + "north"), /Cycle in update/);
+	assert.match(await campaign.requireRecallById(prefix + "lost"), /Missing source/);
+	for (let i = 0; i < 40; i++) await update("Account " + i, SHRINE_ID);
+	const first = await campaign.requireRecallById(SHRINE_ID);
+	assert.equal(first, await campaign.requireRecallById(SHRINE_ID));
+	assert.equal(first.match(/- confirmed /g)?.length, 8);
+	assert.match(first, /unresolved contradictions/);
+	assert.match(first, /truncated/);
+	assert.ok(first.length < 5000);
+});
+
 async function fresh() {
 	const d = deps();
 	return { d, campaign: await Campaign.create(d, INPUT) };

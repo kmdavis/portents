@@ -1384,6 +1384,15 @@ describe("extension", async () => {
 			const page = JSON.parse(await call("portents_journal_search", { query: "promise" }));
 			assert.match(await call("portents_journal_get", { id: page.matches[0].id }), /A promise to Nesta/);
 			assert.match(await call("portents_recall", { query: "old shrine" }), /Old Riverside Shrine/);
+			await call("portents_remember", {
+				kind: "event",
+				name: "Retirement",
+				supersedes: "portents/greywater/npc/nesta",
+				metadata: { certainty: "confirmed" },
+				body: "She retired to the coast.",
+			});
+			assert.match(await call("portents_recall", { id: "portents/greywater/npc/nesta", updateOffset: 1 }), /No more direct updates/);
+			assert.match(await call("portents_recall", { query: "shrine keeper" }), /confirmed.*retired to the coast/s);
 			await call("portents_campaign", { action: "load", name: harnessCampaignId });
 		});
 

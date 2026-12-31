@@ -17,6 +17,8 @@ Before introducing content, consult the current table agreements. Treat exclusio
 
 Establish the chosen campaign and server, then rehydrate its brief and current state before play. Listing helps initial selection; it is not a preflight before each action. Recall the relevant location, NPC, faction, or thread before narrating. If there is no current scene, ask where play stopped rather than inventing past events.
 
+When a person or place changes, keep the original account. Save each development as a separate resource pointing back to the account it updates. Distinguish confirmed events from rumors and private possibilities. Check conflicting accounts against the journal and ask when the evidence is inconclusive. A later rumor cannot undo an established event.
+
 ## Plan opportunities around active goals
 
 At setup or whenever a wish comes up, ask what the player hopes to change. Record an aspiration in their terms. Agree on the scope and timing before turning it into a commitment. Keep tentative GM plans private and label them as possibilities.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { createSheet, EntityNotFoundError, formatRoll, InvalidKeyError, roll, seededRandomSource, StorageError, StorageUnavailableError } from "@portents/core";
+import { resourceVisibleTo, stringifyResourceDocument } from "@portents/core";
 import { MemoryStorage } from "@portents/core/memory";
 import { createCommandClient } from "@portents/client";
 import { PROTOCOL_VERSION, ProtocolValidationError, parseCommandRequest } from "@portents/client/protocol";
@@ -836,6 +837,44 @@ describe("shared gameplay commands", () => {
 		);
 		assert.equal(result.type, "roll");
 		assert.equal((await session.loadCampaign(campaign.slug)).ledger.recent(10).length, 1);
+	});
+
+	it("keeps imported possibilities private even with an explicit public audience", async () => {
+		const storage = new MemoryStorage();
+		const session = new GameSession({ storage });
+		const campaign = await session.createCampaign("Import", "generic");
+		const campaignId = campaign.slug;
+		const id = "campaign/import/event/secret";
+		const marker = "UNCONFIRMED_FUTURE_729";
+		await storage.write(
+			campaign.keys.resource("event/secret.md"),
+			stringifyResourceDocument({
+				schemaVersion: 1,
+				id,
+				kind: "event",
+				name: "Possible fate",
+				supersedes: "pack/npc/keeper",
+				body: marker,
+				metadata: { certainty: "possibility" },
+				audience: ["all"],
+			}),
+		);
+		const record = await campaign.readResource("event/secret.md");
+		assert.ok(record);
+		assert.equal(resourceVisibleTo(record.resource, "gm"), true);
+		for (const audience of ["all", "participant/ada"] as const) {
+			assert.equal(resourceVisibleTo(record.resource, audience), false);
+			assert.deepEqual(await campaign.queryResources({ audience, text: marker }), []);
+		}
+		const recall = request({ type: "recall", campaignId, id });
+		assert.match(JSON.stringify(await executeCommand(session, recall)), new RegExp(marker));
+		for (const result of [
+			await executeCommand(session, { ...recall, projection: "player" }),
+			await executeCommand(session, request({ type: "campaign.playerView", campaignId })),
+			await executeCommand(session, request({ type: "campaign.context", campaignId, audience: "player" })),
+		]) {
+			assert.doesNotMatch(JSON.stringify(result), /UNCONFIRMED_FUTURE_729|Possible fate|event\/secret/);
+		}
 	});
 
 	it("omits unclassified material from player context", async () => {
