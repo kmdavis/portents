@@ -12,6 +12,22 @@ import { describe, it } from "node:test";
 import { CORE_GUIDANCE, GUIDANCE_TOPICS, guidanceTopic, isGuidanceTopic } from "./index.ts";
 
 describe("core guidance", () => {
+	it("ties adventure preparation to goals without deciding outcomes", () => {
+		for (const rule of [
+			/aspiration/i,
+			/before inventing a mission/i,
+			/active goals/i,
+			/if the brief reports more active goals.*page through the active goal list.*approaching targets and conflicts/i,
+			/read relevant goals by ID/i,
+			/later corrections/i,
+			/unrelated job/i,
+			/reroll an oracle/i,
+			/level changes/i,
+			/declining one hook does not abandon/i,
+			/renegotiate openly/i,
+		])
+			assert.match(CORE_GUIDANCE, rule);
+	});
 	it("ships the session loop", () => {
 		assert.ok(CORE_GUIDANCE.length > 4000, `core guidance is only ${CORE_GUIDANCE.length} chars`);
 		for (const heading of ["The scene loop", "Who rolls", "Session zero"]) {

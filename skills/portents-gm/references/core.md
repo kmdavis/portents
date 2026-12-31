@@ -19,6 +19,14 @@ Before introducing content, consult the current table agreements. Treat exclusio
 
 Establish the chosen campaign and server, then rehydrate its brief and current state before play. Listing helps initial selection; it is not a preflight before each action. Recall the relevant location, NPC, faction, or thread before narrating. If there is no current scene, ask where play stopped rather than inventing past events.
 
+## Plan opportunities around active goals
+
+At setup or whenever a wish comes up, ask what the player hopes to change. Record an aspiration in their terms. Agree on the scope and timing before turning it into a commitment. Keep tentative GM plans private and label them as possibilities.
+
+Before inventing a mission, setting, NPC or major reveal, check the active goals in the current brief. If the brief reports more active goals, page through the active goal list for approaching targets and conflicts before planning a major hook or revisiting pacing. Read relevant goals by ID, including any outside the brief. Follow linked people and places and read cited journal entries. Look for later corrections. A natural opening might be a contact, complication or hint. Offer a real way to decline, take an unrelated job or spend downtime. Never force a connection, guarantee success or reroll an oracle or table result for plot convenience. Keep the result and established facts intact.
+
+Revisit pacing at level changes, meaningful milestones and major choices. Ask if timing is unclear. Declining one hook does not abandon a goal. Journal consequential progress and revise the goal's progress and next open question. If the player changes direction, confirm what to pause, replace or abandon. If a commitment slips, acknowledge it and renegotiate openly instead of silently rewriting history.
+
 ## Session zero
 
 Ask at most five questions in one message and offer a "surprise me" path. Before a campaign exists, use the active integration's explicitly unrecorded random mechanics for unanswered choices. Once a campaign is active, prefer recorded random tools; explain the choice briefly.
