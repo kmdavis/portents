@@ -363,6 +363,33 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 					campaigns: [{ id: campaignIdFor(campaign.slug), name: campaign.name, system: campaign.systemLine }],
 				};
 			}
+			case "journal.get":
+			case "journal.search": {
+				const campaign = await getCampaign(command.campaignId);
+				// Use the same legacy/index boundaries as player view. Positions are stable under append.
+				const entries = await campaign.journalEntries(Number.MAX_SAFE_INTEGER);
+				if (command.type === "journal.get") {
+					const entry = entries[Number(command.id.slice(2)) - 1];
+					if (!entry) throw new ProtocolValidationError("Journal entry not found", "NOT_FOUND");
+					return { type: "journal-entry", id: command.id, ...entry };
+				}
+				const term = command.query.trim().toLowerCase();
+				const heading = command.heading?.trim().toLowerCase();
+				const matches: { id: string; heading: string; snippet: string }[] = [];
+				const end = command.before ? Number(command.before.slice(2)) - 1 : entries.length;
+				for (let i = Math.min(end, entries.length) - 1; i >= 0; i--) {
+					const entry = entries[i]!;
+					const title = entry.heading.toLowerCase();
+					if (heading && !title.includes(heading)) continue;
+					const index = entry.body.toLowerCase().indexOf(term);
+					if (index < 0 && !title.includes(term)) continue;
+					if (matches.length === (command.limit ?? 10)) return { type: "journal-matches", matches, nextBefore: matches[matches.length - 1]!.id };
+					const context = Math.min(60, Math.max(0, 240 - term.length));
+					const start = Math.max(0, index - context);
+					matches.push({ id: `j-${i + 1}`, heading: entry.heading.slice(0, 120), snippet: entry.body.slice(start, start + 240) });
+				}
+				return { type: "journal-matches", matches };
+			}
 			case "campaign.journal":
 				await (await getCampaign(command.campaignId)).journal(command.heading, command.body, command.audience);
 				return { type: "empty" };
@@ -870,6 +897,7 @@ export async function executeCommand(session: GameSession, input: unknown, optio
 	const request = parseCommandRequest(input);
 	if (request.projection !== "player") return executeCommandRaw(session, request, options);
 
+	if (request.command.type === "journal.get" || request.command.type === "journal.search") return { type: "redacted" };
 	const result = await executeCommandRaw(session, request, options);
 	if (
 		request.command.type === "campaign.playerView" ||

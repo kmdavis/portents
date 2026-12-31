@@ -168,6 +168,8 @@ describe("authenticated MCP endpoint", () => {
 					"portents_player_roll_decline",
 					"portents_player_roll_acknowledge",
 					"portents_gm_roll_visibility",
+					"portents_gm_journal_search",
+					"portents_gm_journal_get",
 					"portents_gm_recall",
 					"portents_remember",
 					"portents_guidance",
@@ -634,6 +636,11 @@ describe("authenticated MCP endpoint", () => {
 			});
 			revision++;
 			assert.equal(structured(journal).revision, revision);
+			const page = await connection.client.callTool({ name: "portents_gm_journal_search", arguments: { campaignId, query: "bridge" } });
+			assert.match(JSON.stringify(structured(page).result), /j-1/);
+			const exact = await connection.client.callTool({ name: "portents_gm_journal_get", arguments: { campaignId, id: "j-1" } });
+			assert.equal(structured(exact).revision, revision);
+			assert.match(JSON.stringify(structured(exact).result), /The party reached the old bridge/);
 			const privateNote = await connection.client.callTool({
 				name: "portents_remember",
 				arguments: {

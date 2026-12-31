@@ -63,3 +63,44 @@ Durable action JSON files are part of campaign archives, preserving pending, com
 ## Stateless map movement
 
 Map movement is a stateless transition over a caller-supplied tile and actor snapshot. `map.moveActor` returns updated actor positions and visibility sets; the caller owns persistence and player/GM projection. The command does not grant access to a hidden map or make UI hiding a security boundary.
+
+## Citing an earlier scene
+
+When a promise or ruling is missing from recent GM context, search for a name or phrase.
+Read the original before quoting it and check newer matches for corrections.
+
+```ts
+const search = { type: "journal.search", campaignId, query: "ferryman", heading: "Dock", limit: 5 } as const;
+const page = await client.execute(search);
+for (const match of page.matches) {
+  console.log(match.id, match.heading, match.snippet);
+}
+if (page.nextBefore) {
+  const older = await client.execute({ ...search, before: page.nextBefore });
+  console.log(older.matches);
+}
+const first = page.matches[0];
+if (first) {
+  const entry = await client.execute({ type: "journal.get", campaignId, id: first.id });
+  console.log(entry.heading, entry.body, entry.audience);
+}
+```
+
+Both commands are GM reads. Player projections return only a redaction, even for missing IDs.
+Use `campaign.playerView` for the public journal. MCP exposes `portents_gm_journal_search`
+and `portents_gm_journal_get`. Pi exposes `portents_journal_search` and `portents_journal_get`
+for the active campaign.
+
+Search uses a case-insensitive literal substring of the heading or body. The optional
+`heading` filter narrows results to matching scene headings. Each term accepts 1–256
+characters. Results run newest first, 10 per page by default (1–20), with up to 120
+characters of heading and 240 of body. Reuse the same filters with the exclusive
+`before` cursor. Later appends do not shift older pages. The server scans the stored
+journal on each request. Only exact lookup returns the full selected entry.
+
+Cite the campaign and the entry ID together. IDs count entries from `j-1` in append order.
+Duplicate headings and corrections each get their own ID. Legacy Markdown follows
+the existing GM-only `## ` section parser. Indexed entries retain their original
+boundaries even when the body contains headings. Lossless archive transfer preserves
+the IDs under the receiving campaign. Reordering or deleting history outside Portents
+can invalidate references.

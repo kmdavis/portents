@@ -107,6 +107,19 @@ const scene = obj({ summary: str, location: str, time: str, tension: str }, ["su
 
 /** Schemas for every discriminant in the canonical CommandResult union. */
 export const commandResultSchemas: Readonly<Record<CommandResult["type"], JsonSchema>> = {
+	"journal-entry": variant("journal-entry", { id: str, heading: str, body: str, audience: { enum: ["gm", "all"] } }, ["id", "heading", "body", "audience"]),
+	"journal-matches": variant(
+		"journal-matches",
+		{
+			matches: {
+				type: "array",
+				maxItems: 20,
+				items: obj({ id: str, heading: { ...str, maxLength: 120 }, snippet: { ...str, maxLength: 240 } }, ["id", "heading", "snippet"]),
+			},
+			nextBefore: str,
+		},
+		["matches"],
+	),
 	text: variant("text", { text: str, ledger: ledgerRefs }, ["text"]),
 	"campaign-metadata": variant(
 		"campaign-metadata",

@@ -408,6 +408,82 @@ describe("local and self-hosted command server", () => {
 		}
 	});
 
+	it("recovers a journal-only promise after 50 scenes, corrections and archive transfer", async () => {
+		async function local() {
+			const dataDir = temporaryDirectory();
+			const { credential } = await installLocalServer({ dataDir });
+			const server = await startServer({ dataDir, host: "127.0.0.1", port: 0 });
+			return { server, endpoint: `http://${server.host}:${server.port}`, credential };
+		}
+		const source = await local();
+		try {
+			const writer = createHttpCommandClient(source);
+			const created = await writer.executeWithRevision({ type: "campaign.create", name: "Harbor", system: "generic" }, { idempotencyKey: "create-harbor" });
+			const campaignId = created.result.campaigns[0]!.id;
+			let revision = created.revision ?? 0;
+			async function append(heading: string, body: string) {
+				const response = await writer.executeWithRevision(
+					{ type: "campaign.journal", campaignId, heading, body },
+					{ expectedRevision: revision, idempotencyKey: `scene-${revision}` },
+				);
+				revision = response.revision!;
+			}
+			const body = "We promised the ferryman two silver at dawn.";
+			await append("North Dock", body);
+			for (let i = 0; i < 50; i++) await append("Forest", `Unrelated scene ${i}`);
+			await append("South Dock", "The ferryman's cousin promised nothing.");
+			const client = createHttpCommandClient(source);
+			const context = await client.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.doesNotMatch(context.recentJournal ?? "", /two silver/);
+			const search = { type: "journal.search", campaignId, query: "FERRYMAN", limit: 1 } as const;
+			const newest = await client.execute(search);
+			assert.equal(newest.nextBefore, "j-52");
+			assert.equal(newest.matches[0]?.heading, "South Dock");
+			await append("North Dock", "Correction: the ferryman accepts copper.");
+			const older = await client.execute({ ...search, before: newest.nextBefore! });
+			assert.deepEqual(older.matches, [{ id: "j-1", heading: "North Dock", snippet: body }]);
+			assert.equal(older.nextBefore, undefined);
+			const filtered = await client.execute({ ...search, heading: "north", limit: 2 });
+			assert.deepEqual(
+				filtered.matches.map((m) => m.id),
+				["j-53", "j-1"],
+			);
+			const get = { type: "journal.get", campaignId, id: older.matches[0]!.id } as const;
+			const original = await client.execute(get);
+			assert.equal(original.body, body);
+			for (const command of [search, get, { ...get, id: "j-999" }])
+				assert.deepEqual(await client.execute(command, { projection: "player" }), { type: "redacted" });
+			const player = await client.execute({ type: "campaign.playerView", campaignId });
+			assert.doesNotMatch(JSON.stringify(player), /ferryman|j-53|copper/i);
+			for (const invalid of [
+				{ ...search, limit: 21 },
+				{ ...search, query: " " },
+				{ ...search, before: "j-01" },
+				{ ...get, id: "j-0" },
+				{ ...get, id: "j-999" },
+			])
+				await assert.rejects(async () => client.execute(invalid));
+			await append("Departure", "The ship sails.");
+			assert.deepEqual(await client.execute(get), original);
+			const archive = await fetch(`${source.endpoint}/api/campaigns/${campaignId}/archive`, { headers: { authorization: `Bearer ${source.credential}` } });
+			assert.equal(archive.status, 200);
+			const target = await local();
+			try {
+				const imported = await fetch(`${target.endpoint}/api/campaigns/import`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${target.credential}`, "content-type": "application/json", "Idempotency-Key": "import-harbor" },
+					body: await archive.text(),
+				});
+				assert.equal(imported.status, 201);
+				const restored = (await imported.json()) as { campaignId: string };
+				assert.deepEqual(await createHttpCommandClient(target).execute({ ...get, campaignId: restored.campaignId }), original);
+			} finally {
+				await target.server.close();
+			}
+		} finally {
+			await source.server.close();
+		}
+	});
 	it("validates audience-specific durable results through the authenticated HTTP client", async () => {
 		const directory = temporaryDirectory();
 		const installation = await installLocalServer({ dataDir: directory });
@@ -2026,6 +2102,14 @@ describe("local and self-hosted command server", () => {
 			});
 			assert.equal(legacyImport.status, 201, JSON.stringify(await legacyImport.clone().json()));
 			const importedLegacy = (await legacyImport.json()) as { campaignId: string; slug: string };
+			const legacyRead = await postCommand(app, customRecipient.credential, { type: "journal.get", campaignId: importedLegacy.campaignId, id: "j-1" });
+			assert.deepEqual(legacyRead.body.result, {
+				type: "journal-entry",
+				id: "j-1",
+				heading: "PRIVATE_ARCHIVE_JOURNAL_HEADING",
+				body: "PRIVATE_ARCHIVE_JOURNAL_SENTINEL",
+				audience: "gm",
+			});
 			const legacyImportedRoot = `campaigns/${importedLegacy.campaignId}/campaigns/archive-source`;
 			assert.equal(await storage.read(`${legacyImportedRoot}/actions/completed_1.json`), `${JSON.stringify(historicalAction)}\n`);
 			assert.equal(await storage.read(`${legacyImportedRoot}/rolls.jsonl`), archive.files.find((file) => file.path === "rolls.jsonl")!.contents);

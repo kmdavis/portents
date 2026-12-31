@@ -54,6 +54,8 @@ const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unkn
 	portents_sheet_status: { campaignId, status: { hp: "10" }, expectedRevision: 0, idempotencyKey: "fixture-sheet-status" },
 	portents_sheet_section_set: { campaignId, section: "Abilities", body: "Might", expectedRevision: 0, idempotencyKey: "fixture-section-set" },
 	portents_sheet_section_append: { campaignId, section: "Abilities", body: "Might", expectedRevision: 0, idempotencyKey: "fixture-section-append" },
+	portents_gm_journal_search: { campaignId, query: "promise" },
+	portents_gm_journal_get: { campaignId, id: "j-1" },
 	portents_gm_recall: { campaignId },
 	portents_remember: { campaignId, resource: { kind: "note", name: "Fixture", body: "Text" }, expectedRevision: 0, idempotencyKey: "fixture-remember" },
 	portents_guidance: { topic: "safety" },
@@ -73,6 +75,8 @@ const rollResultFixture: Extract<CommandResult, { type: "roll" }> = {
 };
 
 const resultFixtures: Readonly<Record<CommandResult["type"], CommandResult>> = {
+	"journal-entry": { type: "journal-entry", id: "j-1", heading: "Dock", body: "promise", audience: "gm" },
+	"journal-matches": { type: "journal-matches", matches: [{ id: "j-1", heading: "Dock", snippet: "promise" }] },
 	text: { type: "text", text: "fixture" },
 	"campaign-metadata": { type: "campaign-metadata", campaign: { name: "Fixture", system: "generic", systemLine: "generic", sessions: 0, rolls: 0, draws: 0 } },
 	roll: rollResultFixture,
@@ -168,6 +172,10 @@ const expectedResultType = (descriptor: PortentsMcpToolDescriptor): CommandResul
 		case "sheet.setSection":
 		case "sheet.appendSection":
 			return "empty";
+		case "journal.get":
+			return "journal-entry";
+		case "journal.search":
+			return "journal-matches";
 		case "campaign.clock":
 			return "clock";
 		case "campaign.world":
@@ -382,10 +390,12 @@ describe("Portents MCP protocol and schema correspondence", () => {
 					"recall",
 					"remember",
 					"guidance.get",
+					"journal.search",
+					"journal.get",
 					"ledger.verify",
 				].sort(),
 			);
-			assert.equal(Object.keys(PORTENTS_MCP_COMMAND_COVERAGE).length, 43);
+			assert.equal(Object.keys(PORTENTS_MCP_COMMAND_COVERAGE).length, 45);
 			for (const [type, mapping] of Object.entries(PORTENTS_MCP_COMMAND_COVERAGE)) {
 				const descriptorNames = PORTENTS_MCP_TOOLS.filter((tool) => tool.command.type === type)
 					.map((tool) => tool.name)
