@@ -6,6 +6,13 @@ import { createCommandClient, parseCommandResponse, ProtocolCommandError } from 
 import { parseCommandRequest, ProtocolValidationError, PROTOCOL_VERSION, serializeCommandRequest } from "./protocol.ts";
 
 describe("typed gameplay protocol", () => {
+	it("accepts update offsets only for exact resource reads", () => {
+		const command = { type: "recall", campaignId: "campaign", id: "pack/npc/keeper", updateOffset: 8 };
+		const parse = (input: unknown) => parseCommandRequest({ version: PROTOCOL_VERSION, command: input });
+		assert.deepEqual(parse(command).command, command);
+		for (const updateOffset of [-1, 0.5, "8", Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => parse({ ...command, updateOffset }), ProtocolValidationError);
+		assert.throws(() => parse({ type: "recall", campaignId: "campaign", query: "keeper", updateOffset: 1 }), ProtocolValidationError);
+	});
 	it("validates list-only goal filters and offsets", () => {
 		const list = { type: "recall", campaignId: "c", kind: "goal", goalState: "active", offset: 20 };
 		const parse = (command: unknown) => parseCommandRequest({ version: PROTOCOL_VERSION, command });

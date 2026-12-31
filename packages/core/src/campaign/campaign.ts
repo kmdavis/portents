@@ -30,6 +30,7 @@
  * writes; the benefit is that the file on disk is always the truth.
  */
 
+import { developments } from "./developments.ts";
 import { activeGoals, isGoal, partyLevel } from "./goals.ts";
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
 import { isRollEventKind, Ledger } from "../ledger/ledger.ts";
@@ -39,12 +40,12 @@ import type { RandomSource } from "../ports/random.ts";
 import type { Storage } from "../ports/storage.ts";
 import {
 	type CampaignResourceRecord,
+	formatResourceList,
 	formatResourceRecord,
 	formatSettingImageMap,
 	isResourceSegment,
 	parseResourceDocument,
 	queryResourcePage,
-	formatResourceList,
 	queryResourceRecords,
 	type ResourceAudience,
 	type ResourceDocument,
@@ -971,6 +972,14 @@ export class Campaign {
 		const [kind] = path.split("/");
 		const expectedPrefix = `campaign/${this.slug}/`;
 		const problems: string[] = [];
+		if (
+			resource.supersedes &&
+			resource.metadata?.certainty !== undefined &&
+			!["confirmed", "rumor", "possibility"].some((value) => value === resource.metadata?.certainty)
+		)
+			problems.push("Update certainty must be confirmed, rumor or possibility");
+		if (resource.supersedes && resource.metadata?.certainty === "possibility" && resource.audience?.some((value) => value !== "gm"))
+			problems.push("Possibilities must remain GM-only");
 		if (resource.kind === "goal") {
 			if (!isGoal(resource.metadata)) problems.push("Goals need origin, state, progress and nextQuestion. Check targetLevel, milestone and journalId.");
 			if (resource.metadata?.origin === "plan" && resource.audience?.some((value) => value !== "gm")) problems.push("Tentative GM plans must remain GM-only");
@@ -1030,7 +1039,10 @@ export class Campaign {
 
 	async resourceById(id: string): Promise<ResourceRecord | undefined> {
 		const local = (await this.listResources()).find((record) => record.resource.id === id);
-		if (local) return local;
+		return local ?? this.#packagedResource(id);
+	}
+
+	#packagedResource(id: string): ResourceRecord | undefined {
 		const resource = this.#deps.registry?.resource(id);
 		if (!resource) return undefined;
 		return {
@@ -1074,12 +1086,6 @@ export class Campaign {
 		);
 	}
 
-	async recallForGM(query: Omit<ResourceQuery, "audience">): Promise<string> {
-		const records = await this.allResources(query.kind);
-		const { matches, nextOffset } = queryResourcePage(records, { ...query, audience: "gm" });
-		return formatResourceList(matches, nextOffset);
-	}
-
 	async queryResources(query: ResourceQuery = {}): Promise<ResourceRecord[]> {
 		return queryResourceRecords(await this.allResources(query.kind), query);
 	}
@@ -1092,15 +1098,23 @@ export class Campaign {
 		}));
 	}
 
-	async recallById(id: string): Promise<string | undefined> {
-		const resource = await this.resourceById(id);
-		if (resource) return formatResourceRecord(resource);
+	/** Search for the GM. Include updates of other kinds even when filtering the initial matches. */
+	async recallForGM(query: Omit<ResourceQuery, "audience">): Promise<string> {
+		const records = await this.allResources();
+		const { matches, nextOffset } = queryResourcePage(records, { ...query, audience: "gm" });
+		return formatResourceList(matches, nextOffset) + developments(matches, records);
+	}
+
+	async recallById(id: string, updateOffset = 0): Promise<string | undefined> {
+		const records = await this.allResources();
+		const resource = records.find((record) => record.resource.id === id) ?? this.#packagedResource(id);
+		if (resource) return formatResourceRecord(resource) + developments([resource], records, updateOffset);
 		const map = this.settingImageMaps().find((record) => record.map.id === id);
 		return map ? formatSettingImageMap(map) : undefined;
 	}
 
-	async requireRecallById(id: string): Promise<string> {
-		const result = await this.recallById(id);
+	async requireRecallById(id: string, updateOffset = 0): Promise<string> {
+		const result = await this.recallById(id, updateOffset);
 		if (result === undefined) throw new EntityNotFoundError("resource", id);
 		return result;
 	}

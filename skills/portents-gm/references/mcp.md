@@ -72,6 +72,8 @@ For a new goal, pass `resource` with `kind` set to `goal`, a name, a deliberate 
 
 ### Exploration and bounded lore
 
+Use `portents_remember` with a new resource path per development. Set `resource.supersedes` to the original ID and `resource.metadata.certainty` to `confirmed`, `rumor` or GM-only `possibility`. With `portents_gm_recall`, follow the original ID or search its aliases and inspect the linked accounts. Resolve conflicts from evidence, never from display order.
+
 After rehydration, query one relevant place or person with `portents_gm_recall({campaignId, query, kind, limit})`, or fetch a known record by `id`; avoid full-world context for ordinary exploration. Ask what the player tries. Resolve uncertainty with recorded mechanics when campaign history matters, or an explicitly unrecorded experiment only when appropriate. Keep private world-generation results out of player narration without claiming tool output is hidden. Persist discoveries with the correct audience and verify player-facing facts using `portents_player_view`.
 
 ### Save, resume, and ambiguous attempt

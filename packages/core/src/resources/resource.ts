@@ -285,6 +285,7 @@ function normalized(value: string): string {
 /** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
+	if (resource.supersedes && resource.metadata?.certainty === "possibility") return false;
 	if (resource.kind === "goal" && resource.metadata?.origin === "plan") return false;
 	if (viewer === "all" || viewer.startsWith("participant/")) {
 		return isVisibleInProjection(resourceAudience(resource), "player");
