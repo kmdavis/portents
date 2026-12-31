@@ -454,6 +454,7 @@ export {
 	slugify,
 	SystemError,
 	systemLabel,
+	GOAL_STATES,
 	AGREEMENT_SECTIONS,
 	WORLD_SECTIONS,
 	type WorldSection,

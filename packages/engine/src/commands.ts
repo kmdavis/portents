@@ -2,9 +2,9 @@ import {
 	appendToSection,
 	createPile,
 	formatCard,
-	formatResourceList,
 	isRollEventKind,
 	isVisibleInProjection,
+	resourceVisibleTo,
 	queryResourceRecords,
 	moveActor,
 	parseTile,
@@ -182,7 +182,7 @@ async function projectPlayerView(campaign: Campaign): Promise<PlayerViewResult> 
 		.filter((entry) => isVisibleInProjection([entry.audience], "player"))
 		.map(({ heading, body }) => ({ heading, body }));
 	const resources = (await campaign.allResources())
-		.filter(({ resource }) => resource.kind !== "map" && isVisibleInProjection(resource.audience, "player"))
+		.filter(({ resource }) => resource.kind !== "map" && resourceVisibleTo(resource, "all"))
 		.sort((left, right) => (left.resource.id < right.resource.id ? -1 : left.resource.id > right.resource.id ? 1 : 0))
 		.map(({ resource }) => ({ id: resource.id, kind: resource.kind, name: resource.name, body: resource.body }));
 
@@ -751,7 +751,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 							: {};
 					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
-				const records = (await campaign.allResources()).filter(({ resource }) => gm || resource.kind !== "map");
+				const records = (await campaign.allResources()).filter(({ resource }) => resource.kind !== "goal" && (gm || resource.kind !== "map"));
 				const resources = queryResourceRecords(records, { audience: gm ? "gm" : "all", limit: 100 }).map(({ resource }) => ({
 					id: resource.id,
 					kind: resource.kind,
@@ -809,7 +809,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						: !gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),
-					...(gm ? { agreements: campaign.agreements(), recentJournal: await campaign.recentJournal(3) } : {}),
+					...(gm ? { agreements: campaign.agreements(), activeGoals: await campaign.goalSummary(), recentJournal: await campaign.recentJournal(3) } : {}),
 					recentLedger: gm
 						? campaign.ledger
 								.recent(10)
@@ -878,13 +878,9 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 				if (command.id !== undefined) {
 					return text(await campaign.requireRecallById(command.id));
 				}
-				const records = await campaign.queryResources({
-					text: command.query,
-					kind: command.kind,
-					limit: command.limit,
-					audience: "gm",
-				});
-				return text(formatResourceList(records));
+				return text(
+					await campaign.recallForGM({ text: command.query, kind: command.kind, goalState: command.goalState, limit: command.limit, offset: command.offset }),
+				);
 			}
 			case "remember": {
 				const written = await (await getCampaign(command.campaignId)).rememberResource(command.resource);

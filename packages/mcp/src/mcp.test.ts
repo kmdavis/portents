@@ -57,7 +57,7 @@ const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unkn
 	portents_sheet_section_append: { campaignId, section: "Abilities", body: "Might", expectedRevision: 0, idempotencyKey: "fixture-section-append" },
 	portents_gm_journal_search: { campaignId, query: "promise" },
 	portents_gm_journal_get: { campaignId, id: "j-1" },
-	portents_gm_recall: { campaignId },
+	portents_gm_recall: { campaignId, kind: "goal", goalState: "active", limit: 2, offset: 2 },
 	portents_remember: { campaignId, resource: { kind: "note", name: "Fixture", body: "Text" }, expectedRevision: 0, idempotencyKey: "fixture-remember" },
 	portents_guidance: { topic: "safety" },
 	portents_gm_verify_roll: { campaignId, id: "ledger-1" },

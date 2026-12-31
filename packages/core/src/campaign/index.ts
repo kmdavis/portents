@@ -38,3 +38,5 @@ export {
 	SystemError,
 	systemLabel,
 } from "./editions.ts";
+
+export { GOAL_STATES } from "./goals.ts";

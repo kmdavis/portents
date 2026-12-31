@@ -20,6 +20,7 @@ import {
 	splitRepeat,
 	StorageError,
 	StorageUnavailableError,
+	GOAL_STATES,
 	AGREEMENT_SECTIONS,
 	WORLD_SECTIONS,
 	isRollEventKind,
@@ -36,7 +37,7 @@ import type {
 	TileSource,
 	WorldSection,
 } from "@portents/core";
-export { AGREEMENT_SECTIONS };
+export { AGREEMENT_SECTIONS, GOAL_STATES };
 
 export const PROTOCOL_VERSION = 2 as const;
 
@@ -173,7 +174,16 @@ export type Command =
 			readonly section: string;
 			readonly body: string;
 	  }
-	| { readonly type: "recall"; readonly campaignId: string; readonly id?: string; readonly query?: string; readonly kind?: string; readonly limit?: number }
+	| {
+			readonly type: "recall";
+			readonly campaignId: string;
+			readonly id?: string;
+			readonly query?: string;
+			readonly kind?: string;
+			readonly limit?: number;
+			readonly goalState?: (typeof GOAL_STATES)[number];
+			readonly offset?: number;
+	  }
 	| { readonly type: "remember"; readonly campaignId: string; readonly resource: RememberResourceInput }
 	| { readonly type: "guidance.get"; readonly topic: string }
 	| {
@@ -344,6 +354,7 @@ export type CommandResult =
 				readonly result?: { readonly lines: readonly string[]; readonly totals: readonly number[]; readonly ledger: readonly LedgerReference[] };
 			};
 			readonly agreements?: string;
+			readonly activeGoals?: string;
 			readonly recentJournal?: string;
 			readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[];
 			readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[];
@@ -650,7 +661,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"sheet.patchStatus": ["campaignId", "character", "status"],
 	"sheet.setSection": ["campaignId", "character", "section", "body"],
 	"sheet.appendSection": ["campaignId", "character", "section", "body"],
-	recall: ["campaignId", "id", "query", "kind", "limit"],
+	recall: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset"],
 	remember: ["campaignId", "resource"],
 	"guidance.get": ["topic"],
 	"ledger.verify": ["campaignId", "id"],
@@ -888,6 +899,12 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 		if (c.before !== undefined && !isJournalId(c.before)) throw new ProtocolValidationError("Invalid journal cursor");
 		if (c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1 || c.limit > 20))
 			throw new ProtocolValidationError("Journal limit must be an integer from 1 to 20");
+	}
+	if (type === "recall") {
+		if (c.goalState !== undefined && (c.kind !== "goal" || c.id !== undefined || !oneOf(GOAL_STATES, c.goalState)))
+			throw new ProtocolValidationError("Use goalState with a goal list, not an exact ID");
+		if (c.offset !== undefined && (c.id !== undefined || typeof c.offset !== "number" || !Number.isSafeInteger(c.offset) || c.offset < 0))
+			throw new ProtocolValidationError("List offset must be a nonnegative safe integer without an exact ID");
 	}
 	if (type === "recall" && c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1)) {
 		throw new ProtocolValidationError("Recall limit must be a positive integer");
