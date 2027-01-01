@@ -485,6 +485,7 @@ function isResult(value: unknown): value is CommandResult {
 				contextRollsCorrelate(value) &&
 				(value.audience !== "player" || value.pendingRoll === undefined || (isProtocolRecord(value.pendingRoll) && typeof value.pendingRoll.id === "string")) &&
 				(value.agreements === undefined || typeof value.agreements === "string") &&
+				(value.timeline === undefined || typeof value.timeline === "string") &&
 				(value.activeGoals === undefined || typeof value.activeGoals === "string") &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
 				Object.keys(value).every((key) =>
@@ -499,6 +500,7 @@ function isResult(value: unknown): value is CommandResult {
 						"rollAction",
 						"agreements",
 						"activeGoals",
+						"timeline",
 						"recentJournal",
 						"recentLedger",
 						"resources",
@@ -507,6 +509,7 @@ function isResult(value: unknown): value is CommandResult {
 				(value.audience !== "player" ||
 					(value.scene === undefined &&
 						value.agreements === undefined &&
+						value.timeline === undefined &&
 						value.activeGoals === undefined &&
 						value.recentJournal === undefined &&
 						value.clocks.length === 0 &&

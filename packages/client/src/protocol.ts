@@ -57,6 +57,7 @@ export type CampaignCommand =
 	| { readonly type: "campaign.journal"; readonly campaignId: string; readonly heading: string; readonly body: string; readonly audience?: "gm" | "all" }
 	| {
 			readonly type: "campaign.scene";
+			readonly day?: number;
 			readonly campaignId: string;
 			readonly summary: string;
 			readonly location?: string;
@@ -72,6 +73,10 @@ export type CampaignCommand =
 			readonly campaignId: string;
 			readonly name: string;
 			readonly filled?: number;
+			readonly dueDay?: number;
+			readonly clearDeadline?: boolean;
+			readonly close?: "resolved" | "retired";
+			readonly outcome?: string;
 			readonly segments?: number;
 			readonly body?: string;
 			readonly audience?: "gm" | "all";
@@ -356,6 +361,7 @@ export type CommandResult =
 			};
 			readonly agreements?: string;
 			readonly activeGoals?: string;
+			readonly timeline?: string;
 			readonly recentJournal?: string;
 			readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[];
 			readonly resources: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly body: string }[];
@@ -629,11 +635,11 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"journal.get": ["campaignId", "id"],
 	"campaign.agreement": ["campaignId", "section", "body"],
 	"campaign.journal": ["campaignId", "heading", "body", "audience"],
-	"campaign.scene": ["campaignId", "summary", "location", "time", "tension", "audience"],
+	"campaign.scene": ["campaignId", "summary", "location", "time", "tension", "audience", "day"],
 	"campaign.world": ["campaignId", "section", "body"],
 	"campaign.setting": ["campaignId", "setting"],
 	"campaign.system": ["campaignId", "system"],
-	"campaign.clock": ["campaignId", "name", "filled", "segments", "body", "audience"],
+	"campaign.clock": ["campaignId", "name", "filled", "segments", "body", "audience", "dueDay", "clearDeadline", "close", "outcome"],
 	"campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
 	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience", "kind", "actor"],
@@ -882,6 +888,17 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	if (type === "deck.pile" && !oneOf(["status", "shuffle", "recent"], c.operation)) {
 		throw new ProtocolValidationError("Deck pile operation must be status, shuffle or recent");
 	}
+	if (c.clearDeadline !== undefined && (typeof c.clearDeadline !== "boolean" || (c.clearDeadline && c.dueDay !== undefined)))
+		throw new ProtocolValidationError("Choose a deadline or clear it");
+	for (const day of [c.day, c.dueDay])
+		if (day !== undefined && (typeof day !== "number" || !Number.isSafeInteger(day) || day < 0))
+			throw new ProtocolValidationError("Expected a nonnegative fiction day");
+	if (
+		type === "campaign.clock" &&
+		(c.close !== undefined || c.outcome !== undefined) &&
+		(!oneOf(["resolved", "retired"], c.close) || typeof c.outcome !== "string" || !c.outcome.trim() || c.outcome.length > 500 || /[\r\n]/.test(c.outcome))
+	)
+		throw new ProtocolValidationError("Closing a clock requires resolved or retired and a short outcome");
 	if (type === "campaign.clock" && c.segments !== undefined && (typeof c.segments !== "number" || !Number.isInteger(c.segments) || c.segments < 1)) {
 		throw new ProtocolValidationError("Clock segments must be a positive integer");
 	}

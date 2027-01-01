@@ -429,6 +429,50 @@ describe("local and self-hosted command server", () => {
 		return { fresh, writer, campaignId, write, advance };
 	}
 
+	it("reviews a distant deadline twice and commits one private outcome", async (t) => {
+		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
+		const clock = { type: "campaign.clock", campaignId, name: "Guild blockade" } as const;
+		await write({ ...clock, segments: 6, filled: 3, dueDay: 4 });
+		await write({ ...clock, body: "Check the docks" });
+		await advance();
+		const scene = { type: "campaign.scene", campaignId, summary: "Away in the hills", day: 6 } as const;
+		const revision = (await fresh().executeWithRevision({ type: "campaign.brief", campaignId })).revision!;
+		const travel = { expectedRevision: revision, idempotencyKey: "travel" };
+		const moved = await fresh().executeWithRevision(scene, travel);
+		assert.deepEqual(await fresh().executeWithRevision(scene, travel), moved);
+		for (let i = 0; i < 2; i++) {
+			const gm = fresh();
+			assert.match((await gm.execute({ type: "campaign.brief", campaignId })).text, /Fiction day 6.*Guild blockade: DUE day 4.*3\/6/s);
+			const context = await gm.execute({ type: "campaign.context", campaignId, audience: "gm" });
+			assert.match(context.timeline ?? "", /DUE day 4/);
+			assert.equal(context.clocks[0]?.filled, 3);
+		}
+		const close = { ...clock, close: "resolved", outcome: "Harbor sealed" } as const;
+		const options = { expectedRevision: moved.revision!, idempotencyKey: "resolve" };
+		const result = await fresh().executeWithRevision(close, options);
+		assert.deepEqual(await fresh().executeWithRevision(close, options), result);
+		await assert.rejects(fresh().execute(close, { expectedRevision: result.revision!, idempotencyKey: "again" }));
+		const context = await fresh().execute({ type: "campaign.context", campaignId, audience: "gm" });
+		assert.equal(context.clocks.length, 0);
+		assert.equal(context.timeline?.match(/Harbor sealed/g)?.length, 1);
+		assert.doesNotMatch(context.timeline ?? "", /DUE/);
+		for (const view of [
+			await fresh().execute({ type: "campaign.context", campaignId, audience: "player" }),
+			await fresh().execute({ type: "campaign.playerView", campaignId }),
+		])
+			assert.doesNotMatch(JSON.stringify(view), /Harbor sealed|Guild blockade|Fiction day/);
+	});
+
+	it("resets progress explicitly and retires a public clock privately", async (t) => {
+		const { fresh, campaignId, write } = await continuityCampaign(t);
+		const clock = { type: "campaign.clock", campaignId, name: "Watch" } as const;
+		await write({ ...clock, segments: 3, filled: 2, audience: "all" });
+		await write({ ...clock, filled: 0 });
+		assert.equal((await fresh().execute({ type: "campaign.playerView", campaignId })).clocks[0]?.filled, 0);
+		await write({ ...clock, close: "retired", outcome: "Secret truce" });
+		assert.doesNotMatch(JSON.stringify(await fresh().execute({ type: "campaign.playerView", campaignId })), /Watch|Secret truce/);
+	});
+
 	it("restores current private agreements ahead of recent scenes", async (t) => {
 		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
 		const set = (section: Extract<Command, { type: "campaign.agreement" }>["section"], body: string) =>

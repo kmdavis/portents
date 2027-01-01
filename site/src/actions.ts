@@ -42,6 +42,11 @@ export interface CampaignParams {
 	tension?: string;
 	section?: string;
 	clock_name?: string;
+	day?: number;
+	dueDay?: number;
+	clearDeadline?: boolean;
+	close?: "resolved" | "retired";
+	outcome?: string;
 	filled?: number;
 	segments?: number;
 }
@@ -114,6 +119,7 @@ export async function campaignAction(session: CampaignCommandSession, params: Ca
 				campaignId: requireCampaign(session).id,
 				summary,
 				...(params.location ? { location: params.location } : {}),
+				...(params.day === undefined ? {} : { day: params.day }),
 				...(params.time ? { time: params.time } : {}),
 				...(params.tension ? { tension: params.tension } : {}),
 			});
@@ -159,7 +165,11 @@ export async function campaignAction(session: CampaignCommandSession, params: Ca
 				type: "campaign.clock",
 				campaignId: requireCampaign(session).id,
 				name: need(params.clock_name, "A clock needs a name"),
-				filled: params.filled ?? 0,
+				...(params.close === undefined ? {} : { close: params.close }),
+				...(params.outcome === undefined ? {} : { outcome: params.outcome }),
+				...(params.clearDeadline === undefined ? {} : { clearDeadline: params.clearDeadline }),
+				...(params.dueDay === undefined ? {} : { dueDay: params.dueDay }),
+				...(params.filled === undefined ? {} : { filled: params.filled }),
 				...(params.segments === undefined ? {} : { segments: params.segments }),
 			});
 			if (result.type !== "clock") throw new Error("Clock command returned an unexpected result");

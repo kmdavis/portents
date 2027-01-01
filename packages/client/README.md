@@ -177,3 +177,13 @@ returned `updateOffset` in the client, MCP or Pi. Later pages list only direct
 updates alongside the original. Restart from the first page if the set of
 updates changes. Private possibilities stay hidden even if an older document
 marks them public.
+
+### Fictional time
+
+Optional campaign.scene day is a nondecreasing integer from day zero, independent
+of real timestamps and sessions. Omission preserves it. campaign.clock accepts
+dueDay on that scale. Pass clearDeadline: true to remove a deadline. Omit filled to preserve progress or pass zero to reset.
+Close an existing clock with close ("resolved" or "retired") and outcome
+(1–500 characters). The name remains reserved. GM context timeline and the
+brief flag deadlines and full clocks and show three recent outcomes. The
+campaign archive retains all outcomes. Publish any player news separately.

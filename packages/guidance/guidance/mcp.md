@@ -77,3 +77,9 @@ After rehydration, query one relevant place or person with `portents_gm_recall({
 ### Save, resume, and ambiguous attempt
 
 Before a recorded roll, retain the complete attempt, for example `{campaignId, expectedRevision: 7, idempotencyKey: "fight-initiative-1", expression: "1d20+3", reason: "Guard initiative", kind: "initiative", actor: "guard"}`. If delivery becomes ambiguous, retry those exact saved arguments; do not assign a new key. After a later session, identify the same server and campaign, read `portents_gm_brief`, relevant sheets and player view, and reconcile the saved attempt. If replay returns the original recorded result/reference, describe it as recovered and do not roll again; refresh current revision before another mutation. If retry details are missing or player-facing state is inconclusive, clarify rather than blindly resubmitting or bypassing projection with GM context. Save scene/journal and character/resource changes deliberately; resume from durable state, not conversational memory.
+
+After travel, rest or downtime set the scene with absolute fictional day
+`day` (origin 0). Use the GM clock tool with `dueDay` on the same scale.
+Review the GM brief after changes and on resume. Adjudicate due and full
+clocks before announcing anything. Use `close` (resolved or retired) and
+a private `outcome` once. Omit filled to keep progress, use 0 to reset.

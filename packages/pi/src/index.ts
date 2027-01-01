@@ -632,6 +632,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			campaign = current;
 			const lines: string[] = [];
 			if (context.agreements) lines.push(context.agreements);
+			if (context.timeline) lines.push(context.timeline);
 			if (context.activeGoals) lines.push(context.activeGoals);
 			if (knownSystem(current.system) && !current.edition) {
 				const printings = KNOWN_SYSTEMS.find((system) => system.id === current.system.toLowerCase())?.editions ?? [];
@@ -1194,6 +1195,11 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				tension: Type.Optional(Type.String()),
 				clock_name: Type.Optional(Type.String()),
 				filled: Type.Optional(Type.Number()),
+				day: Type.Optional(Type.Integer({ minimum: 0 })),
+				clearDeadline: Type.Optional(Type.Boolean()),
+				dueDay: Type.Optional(Type.Integer({ minimum: 0 })),
+				close: Type.Optional(Type.Union([Type.Literal("resolved"), Type.Literal("retired")])),
+				outcome: Type.Optional(Type.String()),
 				segments: Type.Optional(Type.Number()),
 			}),
 			async execute(_id, params, _signal, _onUpdate, ctx) {
@@ -1269,6 +1275,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 						if (!params.summary) throw new Error("A scene needs a summary");
 						await command({
 							type: "campaign.scene",
+							...(params.day === undefined ? {} : { day: params.day }),
 							campaignId: active.id,
 							summary: params.summary,
 							...(params.location === undefined ? {} : { location: params.location }),
@@ -1283,9 +1290,13 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 						if (!params.clock_name) throw new Error("A clock needs a name");
 						const clock = await command({
 							type: "campaign.clock",
+							...(params.clearDeadline === undefined ? {} : { clearDeadline: params.clearDeadline }),
+							...(params.dueDay === undefined ? {} : { dueDay: params.dueDay }),
+							...(params.close === undefined ? {} : { close: params.close }),
+							...(params.outcome === undefined ? {} : { outcome: params.outcome }),
 							campaignId: active.id,
 							name: params.clock_name,
-							filled: params.filled ?? 0,
+							...(params.filled === undefined ? {} : { filled: params.filled }),
 							...(params.segments === undefined ? {} : { segments: params.segments }),
 							...(params.body === undefined ? {} : { body: params.body }),
 						});
