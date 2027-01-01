@@ -13,6 +13,7 @@ import {
 	EntityNotFoundError,
 	InvalidKeyError,
 	isResourceSegment,
+	isNamespacedId,
 	LIKELIHOODS,
 	ORACLE_KINDS,
 	parse,
@@ -73,8 +74,10 @@ export type CampaignCommand =
 			readonly campaignId: string;
 			readonly name: string;
 			readonly filled?: number;
-			readonly dueDay?: number;
 			readonly clearDeadline?: boolean;
+			readonly dueDay?: number;
+			readonly sourceId?: string;
+			readonly clearSource?: boolean;
 			readonly close?: "resolved" | "retired";
 			readonly outcome?: string;
 			readonly segments?: number;
@@ -187,6 +190,7 @@ export type Command =
 			readonly kind?: string;
 			readonly limit?: number;
 			readonly updateOffset?: number;
+			readonly reviewOffset?: number;
 			readonly goalState?: (typeof GOAL_STATES)[number];
 			readonly offset?: number;
 	  }
@@ -362,6 +366,7 @@ export type CommandResult =
 			readonly agreements?: string;
 			readonly activeGoals?: string;
 			readonly timeline?: string;
+			readonly corrections?: string;
 			readonly decisions?: string;
 			readonly encounters?: string;
 			readonly recentJournal?: string;
@@ -641,7 +646,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"campaign.world": ["campaignId", "section", "body"],
 	"campaign.setting": ["campaignId", "setting"],
 	"campaign.system": ["campaignId", "system"],
-	"campaign.clock": ["campaignId", "name", "filled", "segments", "body", "audience", "dueDay", "clearDeadline", "close", "outcome"],
+	"campaign.clock": ["campaignId", "name", "filled", "segments", "body", "audience", "dueDay", "clearDeadline", "sourceId", "clearSource", "close", "outcome"],
 	"campaign.list": [],
 	"campaign.create": ["name", "system", "premise", "tone", "safety", "settingId"],
 	"campaign.roll.request": ["campaignId", "requestId", "expression", "dc", "reason", "audience", "kind", "actor"],
@@ -670,7 +675,7 @@ const fields: Readonly<Record<string, readonly string[]>> = {
 	"sheet.patchStatus": ["campaignId", "character", "status"],
 	"sheet.setSection": ["campaignId", "character", "section", "body"],
 	"sheet.appendSection": ["campaignId", "character", "section", "body"],
-	recall: ["campaignId", "id", "query", "kind", "limit", "updateOffset", "goalState", "offset"],
+	recall: ["campaignId", "id", "query", "kind", "limit", "updateOffset", "reviewOffset", "goalState", "offset"],
 	remember: ["campaignId", "resource"],
 	"guidance.get": ["topic"],
 	"ledger.verify": ["campaignId", "id"],
@@ -892,6 +897,16 @@ export function parseCommandRequest(value: unknown): CommandRequest {
 	}
 	if (c.clearDeadline !== undefined && (typeof c.clearDeadline !== "boolean" || (c.clearDeadline && c.dueDay !== undefined)))
 		throw new ProtocolValidationError("Choose a deadline or clear it");
+	if (c.clearSource !== undefined && (typeof c.clearSource !== "boolean" || (c.clearSource && c.sourceId !== undefined)))
+		throw new ProtocolValidationError("Choose a clock source or clear it");
+	if (type === "campaign.clock" && c.sourceId !== undefined && (typeof c.sourceId !== "string" || !isNamespacedId(c.sourceId)))
+		throw new ProtocolValidationError("Expected a clock source resource ID");
+	if (
+		type === "recall" &&
+		c.reviewOffset !== undefined &&
+		(typeof c.id !== "string" || !c.id.trim() || typeof c.reviewOffset !== "number" || !Number.isSafeInteger(c.reviewOffset) || c.reviewOffset < 0)
+	)
+		throw new ProtocolValidationError("Use reviewOffset with an exact correction ID");
 	for (const day of [c.day, c.dueDay])
 		if (day !== undefined && (typeof day !== "number" || !Number.isSafeInteger(day) || day < 0))
 			throw new ProtocolValidationError("Expected a nonnegative fiction day");

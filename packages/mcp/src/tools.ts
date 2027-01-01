@@ -166,6 +166,8 @@ const fields = {
 	day: integer(0),
 	clearDeadline: { type: "boolean" },
 	dueDay: integer(0),
+	clearSource: { type: "boolean" },
+	sourceId: s("Linked fact ID for correction review"),
 	close: { type: "string", enum: ["resolved", "retired"] },
 	outcome: s(),
 	segments: integer(1),
@@ -202,6 +204,7 @@ const fields = {
 	query: s(),
 	limit: integer(1),
 	updateOffset: integer(0),
+	reviewOffset: integer(0),
 	goalState: enumString(GOAL_STATES),
 	offset: integer(0),
 	topic: s(),
@@ -421,7 +424,7 @@ const specs: readonly Spec[] = [
 		name: "portents_clock",
 		description: spoiler + "Set a clock, optional absolute dueDay or close with a private outcome. Omit filled to preserve progress.",
 		type: "campaign.clock",
-		fields: ["campaignId", "name", "filled", "segments", "body", "audience", "dueDay", "clearDeadline", "close", "outcome"],
+		fields: ["campaignId", "name", "filled", "segments", "body", "audience", "dueDay", "clearDeadline", "sourceId", "clearSource", "close", "outcome"],
 		exposure: "gm",
 		destructive: true,
 		idempotent: true,
@@ -775,9 +778,9 @@ const specs: readonly Spec[] = [
 		name: "portents_gm_recall",
 		description:
 			spoiler +
-			"Search or retrieve records with linked developments. For more direct updates pass the same ID and returned updateOffset. Use kind goal with goalState active for active goals. Pass nextOffset as offset for more matches.",
+			"Search or retrieve records with linked developments. For more correction targets use reviewOffset. For more direct updates pass the same ID and returned updateOffset. Use kind goal with goalState active for active goals. Pass nextOffset as offset for more matches.",
 		type: "recall",
-		fields: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset", "updateOffset"],
+		fields: ["campaignId", "id", "query", "kind", "limit", "goalState", "offset", "updateOffset", "reviewOffset"],
 		exposure: "gm",
 		readOnly: true,
 		required: ["campaignId"],
@@ -786,7 +789,7 @@ const specs: readonly Spec[] = [
 		name: "portents_remember",
 		description:
 			spoiler +
-			"Persist a campaign resource for recall. Use private kind decision for terms, state and next or outcome per core guidance. For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
+			"Persist a campaign resource for recall. Use private correction and correction-review per core guidance. Use private kind decision for terms, state and next or outcome per core guidance. For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
 		type: "remember",
 		fields: ["campaignId", "resource"],
 		exposure: "gm",

@@ -507,6 +507,131 @@ describe("local and self-hosted command server", () => {
 		assert.doesNotMatch(exact.text, /receiptHistory|verified|Do not replace original/);
 	});
 
+	it("reviews a corrected crossing after 50 scenes without changing commitments or revealing plans", async (t) => {
+		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
+		const source = "campaign/harbor/note/closure";
+		const repair = "campaign/harbor/goal/repair";
+		const plan = "campaign/harbor/goal/diversion";
+		const goal = { state: "active", origin: "commitment", progress: "Budgeted", nextQuestion: "When?" };
+		await write({
+			type: "remember",
+			campaignId,
+			resource: { kind: "note", name: "Closure", aliases: ["North ferry"], body: "North ferry closed", links: [repair], audience: ["all"] },
+		});
+		for (const name of ["Repair", "Diversion", "Garden"]) {
+			await write({
+				type: "remember",
+				campaignId,
+				resource: { kind: "goal", name, links: name === "Garden" ? [] : [source], metadata: { ...goal, origin: name === "Diversion" ? "plan" : "commitment" } },
+			});
+		}
+		await write({ type: "campaign.clock", campaignId, name: "Repairs", segments: 4, filled: 2, dueDay: 5, sourceId: source });
+		await advance();
+		const recall = (id: string) => fresh().execute({ type: "recall", campaignId, id });
+		const garden = await recall("campaign/harbor/goal/garden");
+		const original = await recall(repair);
+		const correction = {
+			kind: "correction",
+			name: "Crossing mixup",
+			supersedes: source,
+			body: "South ferry closed instead",
+			metadata: { certainty: "confirmed", reason: "Table corrected the crossing" },
+		};
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...correction, audience: ["all"] } }), { code: "INVALID_INPUT" });
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...correction, supersedes: "unknown/source" } }), { code: "INVALID_INPUT" });
+		const saved = await write({ type: "remember", campaignId, resource: correction });
+		assert.ok(saved.type === "remembered");
+		const gm = fresh();
+		const brief = { type: "campaign.brief", campaignId } as const;
+		assert.match((await gm.execute(brief)).text, /Corrections needing review.*3 pending.*diversion.*repair.*clock:Repairs/s);
+		for (const text of [(await recall(source)).text, (await gm.execute({ type: "recall", campaignId, query: "North ferry" })).text]) {
+			assert.match(text, /confirmed correction.*Table corrected the crossing.*South ferry closed instead/s);
+			assert.match(text, /original account.*North ferry closed/s);
+		}
+		assert.deepEqual(await recall(repair), original);
+		await assert.rejects(write({ type: "remember", campaignId, resource: { kind: "contact", name: "Spoof", id: saved.id } }), { code: "INVALID_INPUT" });
+		await assert.rejects(write({ type: "remember", campaignId, resource: { path: "note/closure.md", id: "campaign/harbor/note/renamed" } }), {
+			code: "INVALID_INPUT",
+		});
+		await write({ type: "campaign.clock", campaignId, name: "Repairs", clearSource: true });
+		const page = await recall(saved.id);
+		assert.doesNotMatch(page.text, /Garden|garden/);
+		assert.match(page.text, /\n- clock:Repairs — pending\n/);
+		await write({ type: "remember", campaignId, resource: { path: "goal/diversion.md", links: [], metadata: { ...goal, origin: "plan", state: "paused" } } });
+		const snapshot = await gm.executeWithRevision(brief);
+		assert.match(snapshot.result.text, /3 pending/);
+		let revision: number = snapshot.revision!;
+		for (const [name, target, verdict] of [
+			["Plan review", plan, "revised"],
+			["Goal review", repair, "valid"],
+			["Deadline review", "clock:Repairs", "valid"],
+		] as const) {
+			const review: Command = {
+				type: "remember",
+				campaignId,
+				resource: { kind: "correction-review", name, body: "GM reviewed the route", metadata: { correctionId: saved.id, target, verdict } },
+			} as const;
+			const opts = { expectedRevision: revision, idempotencyKey: "review-" + revision };
+			const receipt: { revision?: number } = await fresh().executeWithRevision(review, opts);
+			assert.deepEqual(await fresh().executeWithRevision(review, opts), receipt);
+			revision = receipt.revision!;
+		}
+		const resumed = await fresh().execute({ type: "campaign.context", campaignId, audience: "gm" });
+		assert.equal(resumed.corrections, undefined);
+		assert.equal(resumed.clocks[0]?.filled, 2);
+		assert.match(resumed.timeline ?? "", /scheduled day 5/);
+		assert.doesNotMatch((await fresh().execute(brief)).text, /Corrections needing review/);
+		assert.match((await recall(saved.id)).text, /diversion — revised.*repair — valid.*clock:Repairs — valid/s);
+		assert.deepEqual(await recall("campaign/harbor/goal/garden"), garden);
+		const newer = await fresh().execute(
+			{ type: "remember", campaignId, resource: { ...correction, name: "New correction" } },
+			{ expectedRevision: revision, idempotencyKey: "new-correction" },
+		);
+		assert.ok(newer.type === "remembered");
+		assert.doesNotMatch((await recall(newer.id)).text, /clock:Repairs/);
+		for (const view of [
+			await fresh().execute({ type: "campaign.context", campaignId, audience: "player" }),
+			await fresh().execute({ type: "campaign.playerView", campaignId }),
+		]) {
+			assert.match(JSON.stringify(view), /North ferry closed/);
+			assert.doesNotMatch(JSON.stringify(view), /South ferry|Diversion|diversion|correction|GM reviewed/);
+		}
+	});
+
+	it("pages correction targets independently of conflicting accounts and cyclic links", async (t) => {
+		const { fresh, campaignId, write } = await continuityCampaign(t);
+		const source = "campaign/harbor/note/report";
+		await write({ type: "remember", campaignId, resource: { kind: "note", name: "Report", links: [source, "missing/link"], body: "Old report" } });
+		for (let i = 0; i < 10; i++) await write({ type: "remember", campaignId, resource: { kind: "thread", name: "Route " + i, links: [source] } });
+		const correct = (name: string) =>
+			write({
+				type: "remember",
+				campaignId,
+				resource: { kind: "correction", name, supersedes: source, metadata: { certainty: "confirmed", reason: "Testimony" }, body: name },
+			});
+		const saved = await correct("East");
+		assert.ok(saved.type === "remembered");
+		const west = await correct("West");
+		assert.ok(west.type === "remembered");
+		const verdict = {
+			kind: "correction-review",
+			name: "First verdict",
+			metadata: { target: "campaign/harbor/thread/route-0", correctionId: saved.id, verdict: "valid" },
+			body: "The east route stays open",
+		};
+		await write({ type: "remember", campaignId, resource: verdict });
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...verdict, name: "Duplicate verdict" } }), { code: "INVALID_INPUT" });
+		await assert.rejects(correct("East"), { code: "INVALID_INPUT" });
+		assert.match((await fresh().execute({ type: "recall", campaignId, id: west.id })).text, /route-0 — pending/);
+		const read = { type: "recall", campaignId, id: saved.id } as const;
+		const first = await fresh().execute(read);
+		assert.match(first.text, /unresolved contradictions/);
+		assert.match(first.text, /route-0 — valid/);
+		assert.match(first.text, /reviewOffset: 8/);
+		const next = await fresh().execute({ ...read, reviewOffset: 8 });
+		assert.match(next.text, /route-8.*route-9/s);
+		assert.doesNotMatch(next.text, /route-0|reviewOffset:/);
+	});
 	it("resumes unaccepted bargains and verifies both purchase receipts across disconnects", async (t) => {
 		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
 		await write({ type: "sheet.create", campaignId, character: "Ada", status: { silver: "10", ropes: "0" } });
@@ -696,6 +821,23 @@ describe("local and self-hosted command server", () => {
 		assert.match(checkpoint.text, /Bridge collapsed/);
 		assert.match(checkpoint.text, /Ward expires/);
 		assert.match(checkpoint.text, /Recovered acknowledged request bridge_hit/);
+		for (let i = 0; i < 9; i++)
+			await write({
+				type: "remember",
+				campaignId,
+				resource: {
+					kind: "correction",
+					name: "Ford correction " + i,
+					supersedes: saved.id,
+					body: "South ford " + i,
+					metadata: { certainty: "confirmed", reason: "Confirmed at table" },
+				},
+			});
+		const corrected = (await fresh().execute(recall)).text;
+		assert.match(corrected, /Bridge collapsed.*confirmed correction.*South ford 0.*Recovered acknowledged request bridge_hit/s);
+		const later = (await fresh().execute({ ...recall, updateOffset: 8 })).text;
+		assert.match(later, /South ford 8.*Recovered acknowledged request bridge_hit/s);
+		assert.doesNotMatch(later, /South ford 0/);
 		assert.deepEqual(await write(resolve), hit);
 		const { requestId: _request, ledgerId: _ledger, ...turn } = metadata;
 		const update = (fields: Record<string, string | number>) =>

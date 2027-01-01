@@ -1,10 +1,12 @@
 import type { ResourceRecord } from "../resources/resource.ts";
 
+import { confirmedCorrection } from "./corrections.ts";
 const MAX_VISITS = 32;
 const MAX_EXCERPTS = 8;
 
 function classification(record: ResourceRecord) {
 	const { kind, metadata, supersedes } = record.resource;
+	if (confirmedCorrection(record.resource)) return "confirmed correction";
 	if (!supersedes) return "original account";
 	if (kind === "goal") return "goal, not evidence";
 	switch (metadata?.certainty) {
@@ -20,7 +22,7 @@ function classification(record: ResourceRecord) {
 }
 
 function compare(a: ResourceRecord, b: ResourceRecord) {
-	const priority = (r: ResourceRecord) => (classification(r) === "confirmed" ? 0 : 1);
+	const priority = (r: ResourceRecord) => (confirmedCorrection(r.resource) ? -1 : classification(r) === "confirmed" ? 0 : 1);
 	return priority(a) - priority(b) || (a.resource.id < b.resource.id ? -1 : a.resource.id > b.resource.id ? 1 : 0);
 }
 
@@ -91,7 +93,9 @@ export function developments(matches: readonly ResourceRecord[], records: readon
 		if (seen.size >= MAX_VISITS) break;
 	}
 	if (!related.length) return "";
-	const confirmedParents = related.flatMap((r) => (classification(r) === "confirmed" && r.resource.supersedes ? [r.resource.supersedes] : []));
+	const confirmedParents = related.flatMap((r) =>
+		(classification(r) === "confirmed" || confirmedCorrection(r.resource)) && r.resource.supersedes ? [r.resource.supersedes] : [],
+	);
 	if (new Set(confirmedParents).size < confirmedParents.length)
 		warnings.add("Multiple confirmed accounts. Check the cited sources for unresolved contradictions before deciding what still holds.");
 	if (related.length > MAX_EXCERPTS) warnings.add("Excerpts truncated. Read related IDs directly.");
@@ -99,10 +103,11 @@ export function developments(matches: readonly ResourceRecord[], records: readon
 	const excerpts = [...page, ...related.slice(page.length).sort(compare)].slice(0, MAX_EXCERPTS);
 	for (const record of excerpts) {
 		const { id, body, supersedes } = record.resource;
+		const reason = confirmedCorrection(record.resource) ? ` (reason: ${String(record.resource.metadata?.reason).slice(0, 160)})` : "";
 		const source = record.origin === "pack" ? `pack ${record.packId}` : "campaign";
 		const excerpt = body.trim().replace(/\s+/g, " ");
 		lines.push(
-			`- ${classification(record)} (${source.slice(0, 120)}) ${id.slice(0, 200)}${supersedes ? ` updates ${supersedes.slice(0, 200)}` : ""} — ${excerpt.slice(0, 240)}${excerpt.length > 240 ? "…" : ""}`,
+			`- ${classification(record)} (${source.slice(0, 120)}) ${id.slice(0, 200)}${supersedes ? ` updates ${supersedes.slice(0, 200)}` : ""}${reason} — ${excerpt.slice(0, 240)}${excerpt.length > 240 ? "…" : ""}`,
 		);
 	}
 	return "\n" + [...lines, ...warnings].join("\n") + "\n";

@@ -218,3 +218,19 @@ decision as agreed with a recoveryReason at the current revision. Keep any
 previous verified receipt. Stage a fresh attempt only after this recovery.
 For an incomplete legacy record, clarify with the table and archive it with
 state archived, terms and an outcome explaining the clarification.
+
+## Correcting the record
+
+A confirmed table correction uses a new private `correction` resource with
+supersedes set to the mistaken ID, the corrected account in body and metadata
+`{certainty:"confirmed",reason:"The table identified the south ferry"}`.
+Keep historical accounts and rolls. Ask which account holds if sources conflict.
+
+Use links for fact dependencies and sourceId for clocks. Recall corrections
+from the brief by ID and follow reviewOffset. Review direct links captured at
+correction time. Check unlinked prose and indirect effects separately.
+Consult players before revising commitments. Update targets with their usual tools.
+
+For each target, save a private `correction-review` with a unique name, rationale
+in body and metadata containing correctionId, target (resource ID or clock:Name)
+and verdict (valid or revised). Publish appropriate player news separately.

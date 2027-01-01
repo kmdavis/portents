@@ -219,3 +219,24 @@ The server verifies the original patch is stale and has no matching receipt.
 After clarifying an incomplete legacy record, save `archived` with terms
 and an outcome explaining the clarification. Exact recall preserves the
 original body and metadata.
+
+### Corrections and dependency review
+
+See the [correction workflow](../guidance/guidance/core.md#correcting-the-record).
+Two new GM-only, append-only resource kinds reserve correction and correction-review.
+Use a new path for each. Neither kind changes the original or publishes a
+replacement to players. Older records with those kinds become GM-only.
+
+campaign.clock accepts an optional sourceId and clearSource: true to remove it. When a correction is recorded,
+Portents snapshots campaign resources whose links include the mistaken ID and
+active clocks with that sourceId. The scan is one hop, so cycles terminate.
+It cannot infer dependencies from unlinked prose, inverse links or later
+additions. Unknown source IDs are rejected on correction creation. When
+a snapshotted resource goes missing, its review still shows the original ID.
+
+GM context.corrections and the brief show three outstanding corrections and
+up to three pending targets each. Page recall by kind correction for overflow.
+Exact recall shows eight targets per page including previous verdicts. Pass
+reviewOffset for more targets, independently of updateOffset for developments.
+A verdict covers one target for one correction only. To fix a mistake again
+record a new correction against the original source.

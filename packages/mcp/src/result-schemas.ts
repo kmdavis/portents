@@ -188,6 +188,7 @@ export const commandResultSchemas: Readonly<Record<CommandResult["type"], JsonSc
 			agreements: str,
 			activeGoals: str,
 			timeline: str,
+			corrections: str,
 			decisions: str,
 			encounters: str,
 			recentJournal: str,

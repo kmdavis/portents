@@ -287,8 +287,10 @@ export function portentsTools(
 				section?: string;
 				clock_name?: string;
 				day?: number;
-				dueDay?: number;
 				clearDeadline?: boolean;
+				dueDay?: number;
+				sourceId?: string;
+				clearSource?: boolean;
 				close?: "resolved" | "retired";
 				outcome?: string;
 				filled?: number;
@@ -316,6 +318,8 @@ export function portentsTools(
 					clock_name: str("Clock name"),
 					day: num("Absolute fictional day for scene"),
 					clearDeadline: { type: "boolean" },
+					clearSource: { type: "boolean" },
+					sourceId: str("Clock source resource ID"),
 					dueDay: num("Absolute deadline for clock"),
 					close: { type: "string", enum: ["resolved", "retired"] },
 					outcome: str("Private clock closure outcome"),
@@ -387,6 +391,8 @@ export function portentsTools(
 				type: "object",
 				properties: {
 					id: str("Exact stable resource id to read"),
+					reviewOffset: num("Next correction review page"),
+					offset: num("Next list offset"),
 					query: str("Words, name, or alias to find"),
 					kind: str("Optional folder kind such as npc, place, faction, or thread"),
 					limit: num("Maximum matches, 1 to 100"),

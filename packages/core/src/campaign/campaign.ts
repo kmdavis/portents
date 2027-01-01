@@ -30,6 +30,7 @@
  * writes; the benefit is that the file on disk is always the truth.
  */
 
+import { affectedRecords, confirmedCorrection, correctionSummary, reviewPage, validReview } from "./corrections.ts";
 import { developments } from "./developments.ts";
 import { splitRepeat } from "../dice/index.ts";
 import { decisionProblem, isDecision } from "./decision.ts";
@@ -46,7 +47,9 @@ import {
 	formatResourceList,
 	formatResourceRecord,
 	formatSettingImageMap,
+	MAX_RESOURCE_CHARACTERS,
 	isResourceSegment,
+	isNamespacedId,
 	parseResourceDocument,
 	queryResourcePage,
 	queryResourceRecords,
@@ -694,7 +697,14 @@ export class Campaign {
 		segments?: number,
 		note?: string,
 		audience?: "gm" | "all",
-		options: { readonly dueDay?: number; readonly clearDeadline?: boolean; readonly close?: "resolved" | "retired"; readonly outcome?: string } = {},
+		options: {
+			readonly dueDay?: number;
+			readonly clearDeadline?: boolean;
+			readonly sourceId?: string;
+			readonly clearSource?: boolean;
+			readonly close?: "resolved" | "retired";
+			readonly outcome?: string;
+		} = {},
 	): Promise<CampaignClock> {
 		const trimmed = name.trim();
 		if (!trimmed) throw new CampaignError("A clock needs a name");
@@ -720,6 +730,13 @@ export class Campaign {
 			...((note ?? existing?.note) ? { note: note ?? existing?.note } : {}),
 			...(visibility === "all" ? { audience: "all" } : {}),
 		};
+		const sources = { ...asMap(this.#data.clockSources) };
+		if (options.clearSource && options.sourceId !== undefined) throw new CampaignError("Choose a source or clear it");
+		if (options.clearSource) delete sources[clock.name];
+		if (options.sourceId !== undefined) {
+			if (!isNamespacedId(options.sourceId)) throw new CampaignError("Use a resource ID as clock source");
+			sources[clock.name] = options.sourceId;
+		}
 		const deadlines = { ...asMap(this.#data.clockDeadlines) };
 		if (options.clearDeadline) delete deadlines[clock.name];
 		if (options.dueDay !== undefined) deadlines[clock.name] = options.dueDay;
@@ -729,6 +746,7 @@ export class Campaign {
 			delete clocks[clock.name];
 			delete audiences[clock.name];
 			delete deadlines[clock.name];
+			delete sources[clock.name];
 			this.#data = {
 				...this.#data,
 				clockOutcomes: { ...outcomes, [clock.name]: `${options.close} day ${this.fictionDay} (${clock.filled}/${clock.segments}) — ${options.outcome}` },
@@ -739,6 +757,7 @@ export class Campaign {
 			...this.#data,
 			clocks,
 			clockAudience: audiences,
+			...(this.#data.clockSources || options.sourceId !== undefined ? { clockSources: sources } : {}),
 			...(this.#data.clockDeadlines || options.dueDay !== undefined ? { clockDeadlines: deadlines } : {}),
 		};
 		await this.#save();
@@ -759,11 +778,13 @@ export class Campaign {
 		const { [key]: _removed, ...rest } = stored;
 		const audiences = asMap(this.#data.clockAudience);
 		const { [key]: _removedAudience, ...remainingAudiences } = audiences;
+		const { [key]: _source, ...remainingSources } = asMap(this.#data.clockSources);
 		const { [key]: _deadline, ...remainingDeadlines } = asMap(this.#data.clockDeadlines);
 		this.#data = {
 			...this.#data,
 			clocks: rest,
 			clockAudience: remainingAudiences,
+			...(this.#data.clockSources ? { clockSources: remainingSources } : {}),
 			...(this.#data.clockDeadlines ? { clockDeadlines: remainingDeadlines } : {}),
 		};
 		this.#body = setSectionBody(this.#body, "Clocks", Object.keys(rest).length === 0 ? "<!-- portents:generated clocks -->\n\n_None._" : "");
@@ -1041,6 +1062,11 @@ export class Campaign {
 		const [kind] = path.split("/");
 		const expectedPrefix = `campaign/${this.slug}/`;
 		const problems: string[] = [];
+		const prior = await this.readResource(path);
+		const records = await this.allResources();
+		if (prior && prior.resource.id !== resource.id) problems.push("Resource ID cannot change");
+		if (records.some((r) => r.resource.id === resource.id && (r.origin === "pack" || r.path !== path)))
+			problems.push("Resource ID already belongs to another path");
 		if (
 			resource.supersedes &&
 			resource.metadata?.certainty !== undefined &&
@@ -1049,11 +1075,27 @@ export class Campaign {
 			problems.push("Update certainty must be confirmed, rumor or possibility");
 		if (resource.supersedes && resource.metadata?.certainty === "possibility" && resource.audience?.some((value) => value !== "gm"))
 			problems.push("Possibilities must remain GM-only");
+		if (resource.kind === "correction" || resource.kind === "correction-review") {
+			if (resource.audience?.some((a) => a !== "gm") || resource.id.length > 240 || resource.name.length > 120 || prior)
+				problems.push("Use a new private correction or review with a unique ID and path");
+			if (resource.kind === "correction") {
+				if (
+					!confirmedCorrection(resource) ||
+					!resource.supersedes ||
+					resource.supersedes === resource.id ||
+					(!records.some((r) => r.resource.id === resource.supersedes) && !this.#packagedResource(resource.supersedes))
+				)
+					problems.push("Corrections require an existing source, confirmed account and reason");
+				else {
+					const affected = affectedRecords(resource.supersedes, records, asMap(this.#data.clockSources));
+					if (affected.some((id) => id.length > 500)) problems.push("Dependency ID too long");
+					resource = { ...resource, metadata: { ...resource.metadata, affected } };
+				}
+			} else if (!validReview(resource, records)) problems.push("Review an outstanding correction target with verdict valid or revised and a reason");
+		}
 		if (resource.kind === "decision") {
-			const prior = await this.readResource(path);
 			if (resource.audience?.some((a) => a !== "gm") || resource.supersedes) problems.push("Decisions are GM-only");
-			if (resource.id.length > 240 || resource.name.length > 120 || (prior ? prior.resource.id !== resource.id : await this.resourceById(resource.id)))
-				problems.push("Use a short name and unique stable decision ID");
+			if (resource.id.length > 240 || resource.name.length > 120) problems.push("Use a short name and unique stable decision ID");
 			const problem = decisionProblem(prior?.resource, resource);
 			if (!problem) {
 				const { receiptHistory: _history, legacyMetadata: _legacy, recoveryReason, ...metadata } = resource.metadata!;
@@ -1082,16 +1124,11 @@ export class Campaign {
 				problems.push("Invalid encounter. Supply round, ordered initiative, current actor, combatants, effects, terrain, phase, evidence and next decision.");
 			if (resource.audience?.some((a) => a !== "gm") || resource.supersedes) problems.push("Encounters are private checkpoints");
 			if (resource.id.length > 240 || resource.name.length > 120) problems.push("Encounter ID or name too long");
-			const prior = await this.readResource(path);
-			if (prior ? prior.resource.id !== resource.id : await this.resourceById(resource.id)) problems.push("Use a unique, stable encounter ID");
 		}
 		if (resource.kind === "goal") {
 			if (!isGoal(resource.metadata)) problems.push("Goals need origin, state, progress and nextQuestion. Check targetLevel, milestone and journalId.");
 			if (resource.metadata?.origin === "plan" && resource.audience?.some((value) => value !== "gm")) problems.push("Tentative GM plans must remain GM-only");
 			if (resource.name.length > 120 || resource.id.length > 240) problems.push("Use a goal name up to 120 characters and ID up to 240 characters");
-			const existing = await this.readResource(path);
-			if (existing && existing.resource.id !== resource.id) problems.push("A goal's ID cannot change");
-			if (!existing && (await this.resourceById(resource.id))) problems.push("Goal ID already in use");
 		}
 		if (resource.settingId) {
 			problems.push("campaign resources must not claim to be immutable packaged setting canon");
@@ -1103,9 +1140,13 @@ export class Campaign {
 			problems.push(`resource kind ${JSON.stringify(resource.kind)} does not match path folder ${JSON.stringify(kind)}`);
 		}
 		if (problems.length > 0) throw new ResourceContractError(`Invalid campaign resource ${JSON.stringify(resource.id)}`, problems);
-		await this.#deps.storage.write(this.#keys.resource(path), stringifyResourceDocument(resource));
+		const serialized = stringifyResourceDocument(resource);
+		if (serialized.length > MAX_RESOURCE_CHARACTERS)
+			throw new ResourceContractError("Invalid resource file", ["Serialized resource exceeds the size limit. Shorten the account before retrying."]);
+		const parsed = parseResourceDocument(serialized);
+		await this.#deps.storage.write(this.#keys.resource(path), serialized);
 		await this.#save();
-		return (await this.readResource(path))!;
+		return { origin: "campaign", campaignSlug: this.slug, path, immutable: false, resource: parsed };
 	}
 
 	async rememberResource(input: RememberResourceInput, checkedAttempt?: "committed" | "uncommitted"): Promise<CampaignResourceRecord> {
@@ -1183,6 +1224,11 @@ export class Campaign {
 		return [...local, ...packaged];
 	}
 
+	async correctionSummary(): Promise<string> {
+		const corrections = await this.listResources("correction");
+		if (!corrections.length) return "";
+		return correctionSummary([...corrections, ...(await this.listResources("correction-review"))]);
+	}
 	async decisionSummary(): Promise<string> {
 		const lines: string[] = [];
 		for (const { resource } of await this.listResources("decision")) {
@@ -1284,17 +1330,23 @@ export class Campaign {
 		return formatResourceList(matches, nextOffset) + developments(matches, records);
 	}
 
-	async recallById(id: string, updateOffset = 0): Promise<string | undefined> {
+	async recallById(id: string, updateOffset = 0, reviewOffset = 0): Promise<string | undefined> {
 		const records = await this.allResources();
 		const resource = records.find((record) => record.resource.id === id) ?? this.#packagedResource(id);
-		if (resource?.resource.kind === "encounter") return formatResourceRecord(resource) + (await this.#encounterEvidence(resource.resource));
-		if (resource) return formatResourceRecord(resource) + developments([resource], records, updateOffset);
+
+		if (resource)
+			return (
+				formatResourceRecord(resource) +
+				developments([resource], records, updateOffset) +
+				reviewPage(resource.resource, records, reviewOffset) +
+				(resource.resource.kind === "encounter" ? await this.#encounterEvidence(resource.resource) : "")
+			);
 		const map = this.settingImageMaps().find((record) => record.map.id === id);
 		return map ? formatSettingImageMap(map) : undefined;
 	}
 
-	async requireRecallById(id: string, updateOffset = 0): Promise<string> {
-		const result = await this.recallById(id, updateOffset);
+	async requireRecallById(id: string, updateOffset = 0, reviewOffset = 0): Promise<string> {
+		const result = await this.recallById(id, updateOffset, reviewOffset);
 		if (result === undefined) throw new EntityNotFoundError("resource", id);
 		return result;
 	}
@@ -1449,6 +1501,8 @@ export class Campaign {
 
 		const agreements = this.agreements();
 		if (agreements) lines.push("", agreements);
+		const corrections = await this.correctionSummary();
+		if (corrections) lines.push("", corrections);
 		const decisions = await this.decisionSummary();
 		if (decisions) lines.push("", decisions);
 		const encounters = await this.encounterSummary();
