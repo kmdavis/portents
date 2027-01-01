@@ -501,6 +501,39 @@ describe("the scene", () => {
 	});
 });
 
+it("checks encounter retry keys and rejects mismatched same-total roll evidence", async () => {
+	const { d, campaign } = await fresh();
+	const entry = await campaign.ledger.append({ kind: "roll", actor: "Wolf", reason: "Bite", request: "2d6", total: 12, result: "12" });
+	const metadata = {
+		round: 1,
+		actor: "Ada",
+		initiative: ["Ada"],
+		combatants: "Ada",
+		effects: "None",
+		terrain: "Ford",
+		next: "Damage",
+		phase: "applying",
+		change: "Damage",
+		expectedRevision: 2,
+	};
+	for (const retryKey of ["apply #1", "a".repeat(129)])
+		await assert.rejects(campaign.rememberResource({ kind: "encounter", name: "Ford", metadata: { ...metadata, retryKey } }), /Invalid encounter/);
+	const saved = await campaign.rememberResource({
+		kind: "encounter",
+		name: "Ford",
+		metadata: { ...metadata, retryKey: "apply-1", requestId: "attack", ledgerId: entry.id },
+	});
+	await campaign.writeRollAction({
+		id: "attack",
+		status: "completed",
+		expression: "1d20+3",
+		actor: "Ada",
+		reason: "Sword hit",
+		result: { lines: ["12"], totals: [12], ledger: [{ id: entry.id, kind: "roll" }] },
+	});
+	const reopened = await Campaign.open(d, campaign.slug);
+	assert.match(await reopened.requireRecallById(saved.resource.id), /apply-1.*Insufficient evidence/s);
+});
 describe("clocks", () => {
 	let campaign: Campaign;
 	beforeEach(async () => {

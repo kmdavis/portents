@@ -54,6 +54,7 @@ export {
 
 export {
 	executeCampaignCommand,
+	isCampaignRetryKey,
 	readCampaignRevision,
 	IdempotencyConflictError,
 	type CampaignCommandReceipt,

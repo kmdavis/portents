@@ -187,3 +187,16 @@ Close an existing clock with close ("resolved" or "retired") and outcome
 (1–500 characters). The name remains reserved. GM context timeline and the
 brief flag deadlines and full clocks and show three recent outcomes. The
 campaign archive retains all outcomes. Publish any player news separately.
+
+### Encounter checkpoints
+
+Use remember and exact recall with the GM-only kind `encounter`. See the
+[combat workflow](../guidance/guidance/topics/combat.md) for fields and retries.
+GM brief and context.encounters prioritize three unfinished records. Page
+recall by kind for additional records. A sheet patch and a resource save are
+separate transactions. The GM must reconcile the original receipt before
+advancing a turn. Portents does not adjudicate combat or infer damage.
+
+This reserves the previously free-form kind encounter. Older documents remain
+on disk and readable by the GM. They are excluded from player projections.
+Review incomplete checkpoints and supply complete metadata by path before play.

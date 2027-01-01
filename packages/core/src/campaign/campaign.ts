@@ -31,6 +31,8 @@
  */
 
 import { developments } from "./developments.ts";
+import { splitRepeat } from "../dice/index.ts";
+import { isEncounter } from "./encounter.ts";
 import { activeGoals, isGoal, partyLevel } from "./goals.ts";
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
 import { isRollEventKind, Ledger } from "../ledger/ledger.ts";
@@ -1046,6 +1048,14 @@ export class Campaign {
 			problems.push("Update certainty must be confirmed, rumor or possibility");
 		if (resource.supersedes && resource.metadata?.certainty === "possibility" && resource.audience?.some((value) => value !== "gm"))
 			problems.push("Possibilities must remain GM-only");
+		if (resource.kind === "encounter") {
+			if (!isEncounter(resource.metadata))
+				problems.push("Invalid encounter. Supply round, ordered initiative, current actor, combatants, effects, terrain, phase, evidence and next decision.");
+			if (resource.audience?.some((a) => a !== "gm") || resource.supersedes) problems.push("Encounters are private checkpoints");
+			if (resource.id.length > 240 || resource.name.length > 120) problems.push("Encounter ID or name too long");
+			const prior = await this.readResource(path);
+			if (prior ? prior.resource.id !== resource.id : await this.resourceById(resource.id)) problems.push("Use a unique, stable encounter ID");
+		}
 		if (resource.kind === "goal") {
 			if (!isGoal(resource.metadata)) problems.push("Goals need origin, state, progress and nextQuestion. Check targetLevel, milestone and journalId.");
 			if (resource.metadata?.origin === "plan" && resource.audience?.some((value) => value !== "gm")) problems.push("Tentative GM plans must remain GM-only");
@@ -1074,6 +1084,7 @@ export class Campaign {
 		if (!input.path && input.kind && input.name) {
 			existing = await this.readResource(campaignResourcePath(input.kind, slugify(input.name)));
 		}
+		if (existing?.resource.kind === "encounter" && !input.path) throw new CampaignError("Recall the encounter and use its path to revise it");
 		if (existing?.resource.kind === "goal" && !input.path)
 			throw new CampaignError("Goal already exists. Review its exact ID and supply its path to revise it.");
 		const kind = input.kind ?? existing?.resource.kind;
@@ -1138,6 +1149,58 @@ export class Campaign {
 		return [...local, ...packaged];
 	}
 
+	async encounterSummary(): Promise<string> {
+		const lines: string[] = [];
+		for (const { resource } of await this.listResources("encounter")) {
+			const m = resource.metadata;
+			if (!isEncounter(m)) {
+				lines.push(`Incomplete encounter ${resource.id}. Ask for clarification before continuing.`);
+				continue;
+			}
+			if (m.phase === "retired") continue;
+			lines.push(`Recall ${resource.id} — round ${m.round}, ${m.actor} (${m.phase}). Next: ${m.next}`);
+		}
+		if (!lines.length) return "";
+		return ["## Interrupted encounters", ...lines.slice(0, 3), ...(lines.length > 3 ? ['More encounters. Page recall by kind "encounter".'] : [])].join("\n");
+	}
+
+	async #encounterEvidence(resource: ResourceDocument): Promise<string> {
+		const data = resource.metadata;
+		const unclear = "\nInsufficient evidence. Ask for clarification before continuing.";
+		if (!isEncounter(data)) return unclear;
+		let id = data.ledgerId;
+		let evidence = "";
+		if (typeof data.requestId === "string") {
+			const action = await this.readRollAction(data.requestId);
+			if (action?.status === "pending" && data.phase === "decision" && id === undefined) return "\nPending request. Wait for the player.";
+			if (!action || !action.result) return unclear;
+			const reference =
+				id === undefined ? (action.result.ledger.length === 1 ? action.result.ledger[0] : undefined) : action.result.ledger.find((ref) => ref.id === id);
+			if (!reference) return unclear;
+			const verified = this.ledger.verify(reference.id);
+			if (
+				verified.status !== "found" ||
+				verified.entry.id !== reference.id ||
+				verified.entry.kind !== reference.kind ||
+				verified.entry.actor !== action.actor ||
+				verified.entry.reason !== (action.reason || undefined) ||
+				verified.entry.dc !== action.dc ||
+				verified.entry.request !== splitRepeat(action.expression).expression ||
+				verified.entry.kind !== (action.kind ?? "roll") ||
+				verified.entry.total !== action.result.totals[action.result.ledger.indexOf(reference)]
+			)
+				return unclear;
+			id = reference.id;
+			evidence = `\nRecovered ${action.status} request ${action.id}: ${action.reason}`;
+		}
+		if (typeof id === "string") {
+			const result = this.ledger.verify(id);
+			if (result.status !== "found" || result.entry.id !== id) return unclear;
+			evidence += `\n${this.ledger.describe(id)}`;
+		}
+		return evidence;
+	}
+
 	async goalSummary(): Promise<string> {
 		const goals = await this.listResources("goal");
 		if (!goals.length) return "";
@@ -1174,6 +1237,7 @@ export class Campaign {
 	async recallById(id: string, updateOffset = 0): Promise<string | undefined> {
 		const records = await this.allResources();
 		const resource = records.find((record) => record.resource.id === id) ?? this.#packagedResource(id);
+		if (resource?.resource.kind === "encounter") return formatResourceRecord(resource) + (await this.#encounterEvidence(resource.resource));
 		if (resource) return formatResourceRecord(resource) + developments([resource], records, updateOffset);
 		const map = this.settingImageMaps().find((record) => record.map.id === id);
 		return map ? formatSettingImageMap(map) : undefined;
@@ -1335,6 +1399,8 @@ export class Campaign {
 
 		const agreements = this.agreements();
 		if (agreements) lines.push("", agreements);
+		const encounters = await this.encounterSummary();
+		if (encounters) lines.push("", encounters);
 		const goals = await this.goalSummary();
 		if (goals) lines.push("", goals);
 		const timeline = this.timeline();

@@ -63,3 +63,42 @@ check at half strength: `portents_oracle` for a reaction or a straight `portents
 Solo death is campaign-ending, so telegraph it. Before the blow that would drop them,
 say what is about to happen and give them one out: a costly escape, an item they could
 burn, a surrender the enemy would accept. If they take the risk anyway, honour the dice.
+
+## Save at each decision
+
+Use remember with kind `encounter`, a unique name and GM-only audience. Save
+one checkpoint before yielding, after a roll and after applying an effect.
+Revise by the returned path with complete metadata. A minimal example follows.
+
+```json
+{
+  "round": 2, "initiative": ["Sentinel", "Ada", "Spy"], "actor": "Sentinel",
+  "combatants": "Sentinel ready, Ada (sheet Ada), hidden Spy in cover",
+  "effects": "Ward expires at end of Sentinel turn",
+  "terrain": "Bridge collapsed", "phase": "decision", "next": "Choose a target"
+}
+```
+
+Use distinct labels in turn order. Include defeated or departed actors in
+combatants as needed. Reference authoritative sheet names and use resource
+links for saved map IDs. Read those records for HP and geometry. Keep private
+actors, undiscovered terrain and tactics off public sheets, maps and journals.
+
+- **decision** waits for a choice. For a pending request store requestId and
+  wait for consent. Check its durable status before continuing.
+- **rolled** means mechanics committed, consequences unresolved. Include the
+  original requestId or recorded ledgerId. Recall by encounter ID to verify it.
+  After a hit ask about reactions before rolling damage. Never infer damage
+  from the hit alone.
+- **applying** records intent before a separate sheet mutation. Store change
+  (exact target, prior value and absolute patch), retryKey and expectedRevision
+  for the patch (the revision after saving intent). Check that revision on
+  save. On disconnect replay only that identical attempt. A stale revision,
+  missing receipt, inconsistent sheet or host without retry controls requires
+  clarification. Never subtract again based on narration.
+- **applied** records confirmed effects with the same actor until turn end.
+  In one checkpoint remove expired effects, advance actor/round and record
+  the next decision. Drop obsolete roll and retry fields. Use the same key
+  and revision on retry. Handle sheet expiries like any other sheet mutation.
+- **retired** preserves final state and outcome in next or body, and ends
+  reminders. Record confirmed public developments separately.

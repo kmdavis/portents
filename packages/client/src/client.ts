@@ -485,6 +485,7 @@ function isResult(value: unknown): value is CommandResult {
 				contextRollsCorrelate(value) &&
 				(value.audience !== "player" || value.pendingRoll === undefined || (isProtocolRecord(value.pendingRoll) && typeof value.pendingRoll.id === "string")) &&
 				(value.agreements === undefined || typeof value.agreements === "string") &&
+				(value.encounters === undefined || typeof value.encounters === "string") &&
 				(value.timeline === undefined || typeof value.timeline === "string") &&
 				(value.activeGoals === undefined || typeof value.activeGoals === "string") &&
 				(value.recentJournal === undefined || typeof value.recentJournal === "string") &&
@@ -501,6 +502,7 @@ function isResult(value: unknown): value is CommandResult {
 						"agreements",
 						"activeGoals",
 						"timeline",
+						"encounters",
 						"recentJournal",
 						"recentLedger",
 						"resources",
@@ -509,6 +511,7 @@ function isResult(value: unknown): value is CommandResult {
 				(value.audience !== "player" ||
 					(value.scene === undefined &&
 						value.agreements === undefined &&
+						value.encounters === undefined &&
 						value.timeline === undefined &&
 						value.activeGoals === undefined &&
 						value.recentJournal === undefined &&

@@ -52,6 +52,9 @@ describe("core guidance", () => {
 		const combat = guidanceTopic("combat")!;
 		const soloTechniques = guidanceTopic("solo-techniques")!;
 		assert.doesNotMatch(characterCreation, /append_section|set_active\s*:/);
+		assert.match(combat, /requestId.*ledgerId/s);
+		assert.match(combat, /retryKey.*expectedRevision.*clarification/s);
+		assert.match(combat, /expired effects.*retired/s);
 		assert.match(combat, /do not assume it is already in context/i);
 		assert.doesNotMatch(soloTechniques, /portents_(?:oracle|table)\s*\{/);
 		assert.match(soloTechniques, /before campaign creation/i);

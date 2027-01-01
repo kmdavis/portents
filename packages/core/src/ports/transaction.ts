@@ -81,6 +81,10 @@ interface StoredCommandReceipt {
 	readonly result: unknown;
 }
 
+export function isCampaignRetryKey(value: unknown): value is string {
+	return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
 function requireSingleKeySegment(value: string, label: string): string {
 	if (value.includes("/") || !isValidKey(value)) {
 		throw new TypeError(`${label} must be one valid storage-key segment`);

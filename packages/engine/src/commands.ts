@@ -755,7 +755,10 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 							: {};
 					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
-				const records = (await campaign.allResources()).filter(({ resource }) => resource.kind !== "goal" && (gm || resource.kind !== "map"));
+				const encounters = gm ? await campaign.encounterSummary() : "";
+				const records = (await campaign.allResources()).filter(
+					({ resource }) => resource.kind !== "encounter" && resource.kind !== "goal" && (gm || resource.kind !== "map"),
+				);
 				const resources = queryResourceRecords(records, { audience: gm ? "gm" : "all", limit: 100 }).map(({ resource }) => ({
 					id: resource.id,
 					kind: resource.kind,
@@ -817,6 +820,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						? {
 								agreements: campaign.agreements(),
 								activeGoals: await campaign.goalSummary(),
+								...(encounters ? { encounters } : {}),
 								...(campaign.timeline() ? { timeline: campaign.timeline() } : {}),
 								recentJournal: await campaign.recentJournal(3),
 							}
