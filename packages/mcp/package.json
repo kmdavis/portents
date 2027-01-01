@@ -35,8 +35,8 @@
     "@portents/client": "workspace:*"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
-    "@types/node": "^26.6.11"
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "^26.6.12"
   },
   "engines": {
     "node": ">=22.6"
