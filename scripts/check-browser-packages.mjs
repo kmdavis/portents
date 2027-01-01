@@ -5,6 +5,7 @@ import { build } from "esbuild";
 
 const entries = [
 	["@portents/client", "packages/client/src/index.ts"],
+	["@portents/ui", "packages/ui/src/index.ts"],
 	["@portents/client/protocol", "packages/client/src/protocol.ts"],
 	["@portents/engine", "packages/engine/src/index.ts"],
 	["@portents/room", "packages/room/src/index.ts"],
