@@ -11,6 +11,32 @@ import { GameSession, executeCommand } from "@portents/engine";
 const request = (command: Record<string, unknown>) => ({ version: PROTOCOL_VERSION, command });
 
 describe("shared gameplay commands", () => {
+	it("leaves a local decision applying when a receipt is only claimed", async () => {
+		const storage = new MemoryStorage();
+		const session = new GameSession({ storage });
+		const campaign = await session.createCampaign("Local bargain", "generic");
+		const campaignId = campaign.slug;
+		const saved = await executeCommand(
+			session,
+			request({ type: "remember", campaignId, resource: { kind: "decision", name: "Rope", metadata: { state: "awaiting", terms: "Rope", next: "Accept?" } } }),
+		);
+		assert.equal(saved.type, "remembered");
+		if (saved.type !== "remembered") return;
+		const update = (metadata: Record<string, unknown>) => request({ type: "remember", campaignId, resource: { path: saved.path, metadata } });
+		const consent = { terms: "Rope", consent: "Ada accepted" };
+		await executeCommand(session, update({ ...consent, state: "agreed", next: "Pay" }));
+		await executeCommand(
+			session,
+			update({ ...consent, state: "applying", next: "Pay", retryKey: "pay-1", expectedRevision: 2, before: "10", character: "Ada", patch: { silver: "6" } }),
+		);
+		await assert.rejects(executeCommand(session, update({ ...consent, state: "completed", outcome: "Paid", receipt: "pay-1" })), { code: "INVALID_INPUT" });
+		const fresh = new GameSession({ storage });
+		const recall = await executeCommand(fresh, request({ type: "recall", campaignId, id: saved.id }));
+		assert.equal(recall.type, "text");
+		if (recall.type !== "text") return;
+		assert.match(recall.text, /"state":"applying"/);
+		assert.doesNotMatch(recall.text, /receiptHistory|verified|Paid/);
+	});
 	it("keeps the distinctive suffix of a long journal match within the snippet budget", async () => {
 		const session = new GameSession({ storage: new MemoryStorage() });
 		const campaign = await session.createCampaign("Snippet", "generic");

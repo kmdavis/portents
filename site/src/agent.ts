@@ -173,6 +173,7 @@ export async function stateDigest(session: ServerSession): Promise<string | unde
 	}
 
 	if (context.scene) lines.push(`Scene: ${Object.values(context.scene).filter(Boolean).join(" · ")}`);
+	if (context.decisions) lines.push(context.decisions);
 	if (context.encounters) lines.push(context.encounters);
 	if (context.timeline) lines.push(context.timeline);
 	if (context.clocks.length > 0) {

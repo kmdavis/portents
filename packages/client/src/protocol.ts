@@ -362,6 +362,7 @@ export type CommandResult =
 			readonly agreements?: string;
 			readonly activeGoals?: string;
 			readonly timeline?: string;
+			readonly decisions?: string;
 			readonly encounters?: string;
 			readonly recentJournal?: string;
 			readonly recentLedger: readonly (LedgerReference & { readonly result?: string; readonly reason?: string })[];

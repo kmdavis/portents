@@ -32,6 +32,7 @@
 
 import { developments } from "./developments.ts";
 import { splitRepeat } from "../dice/index.ts";
+import { decisionProblem, isDecision } from "./decision.ts";
 import { isEncounter } from "./encounter.ts";
 import { activeGoals, isGoal, partyLevel } from "./goals.ts";
 import { createPile, type Deck, type DrawResult, drawFromPile, type Pile, pileMatchesDeck } from "../decks/deck.ts";
@@ -1035,7 +1036,7 @@ export class Campaign {
 		};
 	}
 
-	async writeResource(path: string, resource: ResourceDocument): Promise<CampaignResourceRecord> {
+	async writeResource(path: string, resource: ResourceDocument, checkedAttempt?: "committed" | "uncommitted"): Promise<CampaignResourceRecord> {
 		assertCampaignResourcePath(path);
 		const [kind] = path.split("/");
 		const expectedPrefix = `campaign/${this.slug}/`;
@@ -1048,6 +1049,34 @@ export class Campaign {
 			problems.push("Update certainty must be confirmed, rumor or possibility");
 		if (resource.supersedes && resource.metadata?.certainty === "possibility" && resource.audience?.some((value) => value !== "gm"))
 			problems.push("Possibilities must remain GM-only");
+		if (resource.kind === "decision") {
+			const prior = await this.readResource(path);
+			if (resource.audience?.some((a) => a !== "gm") || resource.supersedes) problems.push("Decisions are GM-only");
+			if (resource.id.length > 240 || resource.name.length > 120 || (prior ? prior.resource.id !== resource.id : await this.resourceById(resource.id)))
+				problems.push("Use a short name and unique stable decision ID");
+			const problem = decisionProblem(prior?.resource, resource);
+			if (!problem) {
+				const { receiptHistory: _history, legacyMetadata: _legacy, recoveryReason, ...metadata } = resource.metadata!;
+				const previous = prior?.resource.metadata;
+				const history = Array.isArray(previous?.receiptHistory) ? previous.receiptHistory : [];
+				if (metadata.state === "archived") {
+					resource = { ...resource, body: prior!.resource.body, metadata: { ...metadata, legacyMetadata: JSON.stringify(previous ?? {}) } };
+				} else if (previous?.state === "applying") {
+					if (checkedAttempt !== (recoveryReason === undefined ? "committed" : "uncommitted"))
+						throw new ResourceContractError("Decision attempt needs server verification", [
+							"The original sheet attempt must be checked before leaving applying",
+						]);
+					const event =
+						recoveryReason === undefined
+							? { verified: previous.retryKey, revision: previous.expectedRevision, character: previous.character, patch: previous.patch }
+							: { uncommitted: previous.retryKey, revision: previous.expectedRevision, reason: recoveryReason };
+					resource = { ...resource, metadata: { ...metadata, receiptHistory: [...history, JSON.stringify(event)] } };
+				} else {
+					resource = { ...resource, metadata: { ...metadata, ...(history.length ? { receiptHistory: history } : {}) } };
+				}
+			}
+			if (problem) problems.push(problem);
+		}
 		if (resource.kind === "encounter") {
 			if (!isEncounter(resource.metadata))
 				problems.push("Invalid encounter. Supply round, ordered initiative, current actor, combatants, effects, terrain, phase, evidence and next decision.");
@@ -1079,11 +1108,12 @@ export class Campaign {
 		return (await this.readResource(path))!;
 	}
 
-	async rememberResource(input: RememberResourceInput): Promise<CampaignResourceRecord> {
+	async rememberResource(input: RememberResourceInput, checkedAttempt?: "committed" | "uncommitted"): Promise<CampaignResourceRecord> {
 		let existing = input.path ? await this.readResource(input.path) : undefined;
 		if (!input.path && input.kind && input.name) {
 			existing = await this.readResource(campaignResourcePath(input.kind, slugify(input.name)));
 		}
+		if (existing?.resource.kind === "decision" && !input.path) throw new CampaignError("Recall the decision and revise by path");
 		if (existing?.resource.kind === "encounter" && !input.path) throw new CampaignError("Recall the encounter and use its path to revise it");
 		if (existing?.resource.kind === "goal" && !input.path)
 			throw new CampaignError("Goal already exists. Review its exact ID and supply its path to revise it.");
@@ -1099,19 +1129,23 @@ export class Campaign {
 		const audience = input.audience ?? existing?.resource.audience;
 		const supersedes = input.supersedes ?? existing?.resource.supersedes;
 		const metadata = input.metadata ?? existing?.resource.metadata;
-		return this.writeResource(path, {
-			schemaVersion: 1,
-			id: input.id ?? existing?.resource.id ?? `campaign/${this.slug}/${kind}/${slug}`,
-			kind,
-			name,
-			...(aliases ? { aliases } : {}),
-			...(tags ? { tags } : {}),
-			...(links ? { links } : {}),
-			...(audience ? { audience } : {}),
-			...(supersedes ? { supersedes } : {}),
-			...(metadata ? { metadata } : {}),
-			body: input.body ?? existing?.resource.body ?? "",
-		});
+		return this.writeResource(
+			path,
+			{
+				schemaVersion: 1,
+				id: input.id ?? existing?.resource.id ?? `campaign/${this.slug}/${kind}/${slug}`,
+				kind,
+				name,
+				...(aliases ? { aliases } : {}),
+				...(tags ? { tags } : {}),
+				...(links ? { links } : {}),
+				...(audience ? { audience } : {}),
+				...(supersedes ? { supersedes } : {}),
+				...(metadata ? { metadata } : {}),
+				body: input.body ?? existing?.resource.body ?? "",
+			},
+			checkedAttempt,
+		);
 	}
 
 	async resourceById(id: string): Promise<ResourceRecord | undefined> {
@@ -1147,6 +1181,22 @@ export class Campaign {
 						)
 				: [];
 		return [...local, ...packaged];
+	}
+
+	async decisionSummary(): Promise<string> {
+		const lines: string[] = [];
+		for (const { resource } of await this.listResources("decision")) {
+			const m = resource.metadata;
+			if (!isDecision(m)) {
+				lines.push(`Incomplete decision ${resource.id}. Ask for clarification.`);
+				continue;
+			}
+			if (m.state === "completed" || m.state === "declined" || m.state === "archived") continue;
+			const next = m.state === "applying" ? "Verify original receipt before continuing" : m.next;
+			lines.push(`Recall ${resource.id} — ${resource.name} (${m.state}). ${next}`);
+		}
+		if (!lines.length) return "";
+		return ["## Unfinished decisions", ...lines.slice(0, 3), ...(lines.length > 3 ? ['More decisions. Page recall by kind "decision".'] : [])].join("\n");
 	}
 
 	async encounterSummary(): Promise<string> {
@@ -1399,6 +1449,8 @@ export class Campaign {
 
 		const agreements = this.agreements();
 		if (agreements) lines.push("", agreements);
+		const decisions = await this.decisionSummary();
+		if (decisions) lines.push("", decisions);
 		const encounters = await this.encounterSummary();
 		if (encounters) lines.push("", encounters);
 		const goals = await this.goalSummary();

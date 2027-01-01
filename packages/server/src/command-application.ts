@@ -290,10 +290,42 @@ async function executeCampaignMutation(
 			await requireOwnedCampaign(principal, id, new TransactionCampaignOwnership(view));
 			slug = await campaignSlug(view, id);
 		},
-		execute: async (transaction) => {
+		execute: async (transaction, hasReceipt) => {
 			const session = serverSession(campaignStorage(transaction, root), registry);
 			if (request.projection === "player" && isPlayerRollLifecycleCommand(request.command)) {
 				await requirePlayerRollActionPolicy(session, slug, request.command);
+			}
+			let checkedDecisionAttempt: "committed" | "uncommitted" | undefined;
+			// Never accept a claimed payment or delivery on the strength of GM prose.
+			if (request.command.type === "remember") {
+				const { resource } = request.command;
+				if (resource.kind === "decision" || resource.path?.startsWith("decision/")) {
+					if (resource.metadata?.state === "applying") {
+						const key = resource.metadata.retryKey;
+						if (resource.metadata.expectedRevision !== request.expectedRevision! + 1)
+							throw new ProtocolValidationError("Stage the patch for the revision immediately after this save");
+						if (!isCampaignRetryKey(key) || key === request.idempotencyKey || (await hasReceipt(key)))
+							throw new ProtocolValidationError("Use a fresh patch key distinct from this save");
+					}
+					if (resource.path) {
+						const campaign = await session.loadCampaign(slug);
+						const prior = (await campaign.readResource(resource.path))?.resource.metadata;
+						// Archive requests are validated by core, which permits only incomplete legacy records.
+						if (prior?.state === "applying" && resource.metadata?.state !== "archived") {
+							const patch = parseCommandRequest({
+								version: request.version,
+								command: { type: "sheet.patchStatus", campaignId, character: prior.character, status: prior.patch },
+							});
+							if (!isCampaignRetryKey(prior.retryKey) || typeof prior.expectedRevision !== "number") throw new ProtocolValidationError("Invalid saved attempt");
+							const committed = await hasReceipt(prior.retryKey, prior.expectedRevision, fingerprint(patch));
+							if (resource.metadata?.recoveryReason !== undefined) {
+								if (committed || request.expectedRevision! <= prior.expectedRevision)
+									throw new ProtocolValidationError("Only a stale uncommitted attempt can be recovered");
+							} else if (!committed) throw new ProtocolValidationError("Missing matching sheet receipt. Ask for clarification before continuing");
+							checkedDecisionAttempt = committed ? "committed" : "uncommitted";
+						}
+					}
+				}
 			}
 			const executionRequest =
 				request.projection === undefined
@@ -304,7 +336,7 @@ async function executeCampaignMutation(
 							...(request.expectedRevision === undefined ? {} : { expectedRevision: request.expectedRevision }),
 							...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
 						};
-			return (await executeCommand(session, executionRequest, { campaignIdentity: identityMap(id, slug) })) as unknown as JsonValue;
+			return (await executeCommand(session, executionRequest, { campaignIdentity: identityMap(id, slug), checkedDecisionAttempt })) as unknown as JsonValue;
 		},
 	});
 	let result = receipt.result as CommandResult;

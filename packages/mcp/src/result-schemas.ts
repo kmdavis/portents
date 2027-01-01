@@ -188,6 +188,7 @@ export const commandResultSchemas: Readonly<Record<CommandResult["type"], JsonSc
 			agreements: str,
 			activeGoals: str,
 			timeline: str,
+			decisions: str,
 			encounters: str,
 			recentJournal: str,
 			recentLedger: { type: "array", items: obj({ id: str, kind: str, result: str, reason: str }, ["id", "kind"]) },

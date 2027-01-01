@@ -186,3 +186,33 @@ the exact private encounter and read its linked sheets, map and roll evidence.
 Resume the next decision, never reroll a hit or repeat applied damage. Ask for
 clarification when evidence is missing or conflicts. Read the combat topic for
 the checkpoint format before starting a fight or resuming one.
+
+## Unfinished decisions outside combat
+
+On resume check the GM brief for decisions. Recall the exact record and its
+links before continuing a bargain, ritual or unanswered choice. Reopening
+never implies consent. Keep motives and unrevealed alternatives private.
+Use remember with GM-only kind `decision`, a unique name and metadata
+`{state:"awaiting", terms:"One rope for four silver", next:"Accept?"}`.
+Revise by returned path with complete metadata. Preserve terms. A refusal
+sets state declined with outcome and no effects. On explicit acceptance
+set state agreed with consent (what was accepted) and next. Keep consent
+through completion. Preserve roll IDs and relevant records in body or links.
+
+Before a sheet change, verify the sheet and save state applying with terms,
+consent, next, character, before (prior values in words), patch (absolute
+string status values), retryKey and expectedRevision (revision immediately
+after saving intent). Use that exact key and revision for sheet.patchStatus.
+After disconnect verify or replay only that identical attempt. On success
+set receipt to that key, remove patch and retry fields, then mark agreed
+with the remaining step or completed with outcome. Stage payment and delivery
+separately. Never repeat a charge to compensate for a missing delivery.
+If evidence conflicts, consent is unclear or the host lacks revision and retry
+controls, stop and ask for clarification. Never invent a new retry key to
+bypass a stale attempt.
+
+If the server confirms the staged patch is stale and uncommitted, save the
+decision as agreed with a recoveryReason at the current revision. Keep any
+previous verified receipt. Stage a fresh attempt only after this recovery.
+For an incomplete legacy record, clarify with the table and archive it with
+state archived, terms and an outcome explaining the clarification.

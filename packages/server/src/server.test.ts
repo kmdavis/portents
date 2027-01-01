@@ -426,7 +426,7 @@ describe("local and self-hosted command server", () => {
 		async function advance() {
 			for (let i = 0; i < 50; i++) await write({ type: "campaign.journal", campaignId, heading: "Forest", body: `Unrelated scene ${i}` });
 		}
-		return { fresh, writer, campaignId, write, advance };
+		return { fresh, writer, campaignId, write, advance, dataDir };
 	}
 
 	it("reviews a distant deadline twice and commits one private outcome", async (t) => {
@@ -473,6 +473,158 @@ describe("local and self-hosted command server", () => {
 		assert.doesNotMatch(JSON.stringify(await fresh().execute({ type: "campaign.playerView", campaignId })), /Watch|Secret truce/);
 	});
 
+	it("archives incomplete legacy applying decisions through authenticated remember", async (t) => {
+		const { fresh, campaignId, write, dataDir } = await continuityCampaign(t);
+		const id = "campaign/harbor/decision/rope";
+		const path = "decision/rope.md";
+		const storage = new SqliteStorage(join(dataDir, DATABASE_FILENAME));
+		try {
+			await storage.write(
+				`campaigns/${campaignId}/campaigns/harbor/world/${path}`,
+				stringifyResourceDocument({
+					schemaVersion: 1,
+					id,
+					kind: "decision",
+					name: "Rope",
+					body: "Original offer",
+					metadata: { state: "applying", terms: "Rope", notes: "Wait for Ada" },
+				}),
+			);
+		} finally {
+			await storage.close();
+		}
+		const brief = { type: "campaign.brief", campaignId } as const;
+		assert.match((await fresh().execute(brief)).text, /Incomplete decision/);
+		await write({
+			type: "remember",
+			campaignId,
+			resource: { path, body: "Do not replace original", metadata: { state: "archived", terms: "Rope", outcome: "Table clarified that the offer expired" } },
+		});
+		const resumed = fresh();
+		assert.doesNotMatch((await resumed.execute(brief)).text, /Incomplete decision/);
+		const exact = await resumed.execute({ type: "recall", campaignId, id });
+		assert.match(exact.text, /offer expired.*Wait for Ada.*Original offer/s);
+		assert.doesNotMatch(exact.text, /receiptHistory|verified|Do not replace original/);
+	});
+
+	it("resumes unaccepted bargains and verifies both purchase receipts across disconnects", async (t) => {
+		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
+		await write({ type: "sheet.create", campaignId, character: "Ada", status: { silver: "10", ropes: "0" } });
+		await advance();
+		const offer = { terms: "One rope for four silver", state: "awaiting", next: "Accept the offer?" };
+		const bargain = { kind: "decision", name: "Dockside bargain", body: "Hidden motive", metadata: offer };
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...bargain, audience: ["all"] } }), { code: "INVALID_INPUT" });
+		const original = await write({ type: "remember", campaignId, resource: bargain });
+		assert.ok(original.type === "remembered");
+		const brief = { type: "campaign.brief", campaignId } as const;
+		const context = { type: "campaign.context", campaignId, audience: "gm" } as const;
+		assert.match((await fresh().execute(brief)).text, /Dockside bargain.*awaiting.*Accept/);
+		await write({
+			type: "remember",
+			campaignId,
+			resource: { path: original.path, metadata: { terms: offer.terms, state: "declined", outcome: "Walked away" } },
+		});
+		assert.doesNotMatch((await fresh().execute(brief)).text, /Dockside bargain/);
+		assert.equal(Number((await fresh().execute(context)).characters[0]?.status.silver), 10);
+		const saved = await write({ type: "remember", campaignId, resource: { ...bargain, name: "Second shop" } });
+		assert.ok(saved.type === "remembered");
+		const revision = async () => (await fresh().executeWithRevision(brief)).revision!;
+		const agreed = { terms: offer.terms, state: "agreed", consent: "Ada accepted", next: "Pay" };
+		const update = (metadata: typeof bargain.metadata | Record<string, string | number | Record<string, string>>) =>
+			({ type: "remember", campaignId, resource: { path: saved.path, metadata } }) as const;
+		await write(update(agreed));
+		await assert.rejects(write(update({ ...agreed, state: "completed", outcome: "Made up", receipt: "fake" })), { code: "INVALID_INPUT" });
+		const stageRevision = await revision();
+		const stale = {
+			...agreed,
+			state: "applying",
+			character: "Ada",
+			before: "10",
+			patch: { silver: "6" },
+			expectedRevision: stageRevision + 1,
+			retryKey: "stale-pay",
+		};
+		await assert.rejects(fresh().execute(update(stale), { expectedRevision: stageRevision, idempotencyKey: "stale-pay" }), { code: "INVALID_INPUT" });
+		await fresh().execute(update(stale), { expectedRevision: stageRevision, idempotencyKey: "stage-stale" });
+		await assert.rejects(
+			fresh().execute(update({ state: "archived", terms: offer.terms, outcome: "Skip payment" }), {
+				expectedRevision: stageRevision + 1,
+				idempotencyKey: "archive-valid",
+			}),
+			{ code: "INVALID_INPUT" },
+		);
+		await fresh().execute(
+			{ type: "campaign.journal", campaignId, heading: "Interrupt", body: "Unrelated write" },
+			{ expectedRevision: stageRevision + 1, idempotencyKey: "interleave" },
+		);
+		await assert.rejects(
+			fresh().execute(
+				{ type: "sheet.patchStatus", campaignId, character: "Ada", status: { silver: "6" } },
+				{ expectedRevision: stageRevision + 1, idempotencyKey: "stale-pay" },
+			),
+			{ code: "STALE_REVISION" },
+		);
+		await fresh().execute(update({ ...agreed, recoveryReason: "Payment never committed" }), { expectedRevision: stageRevision + 2, idempotencyKey: "recover" });
+		assert.match((await fresh().execute({ type: "recall", campaignId, id: saved.id })).text, /uncommitted.*stale-pay/);
+		let previousReceipt: string | undefined;
+		for (const [key, field, value, before] of [
+			["pay", "silver", "6", "10"],
+			["deliver", "ropes", "1", "0"],
+		] as const) {
+			const rev = await revision();
+			const intent = {
+				...agreed,
+				...(previousReceipt ? { receipt: previousReceipt } : {}),
+				state: "applying",
+				next: key,
+				character: "Ada",
+				before,
+				patch: { [field]: value },
+				expectedRevision: rev + 1,
+				retryKey: key,
+			};
+			if (previousReceipt)
+				await assert.rejects(fresh().execute(update({ ...intent, retryKey: previousReceipt }), { expectedRevision: rev, idempotencyKey: "stage-used" }), {
+					code: "INVALID_INPUT",
+				});
+			await fresh().execute(update(intent), { expectedRevision: rev, idempotencyKey: "stage-" + key });
+			const after = update(
+				key === "pay"
+					? { ...agreed, next: "Deliver", receipt: key }
+					: { state: "completed", terms: offer.terms, consent: agreed.consent, receipt: key, outcome: "Paid and delivered" },
+			);
+			await assert.rejects(fresh().execute(after, { expectedRevision: rev + 1, idempotencyKey: "premature-" + key }), { code: "INVALID_INPUT" });
+			const replay = async () => {
+				const gm = fresh();
+				assert.match((await gm.execute(context)).decisions ?? "", /Verify original receipt/);
+				const exact = await gm.execute({ type: "recall", campaignId, id: saved.id });
+				const m = JSON.parse(exact.text.match(/Decision:\*\* (.+)/)![1]!);
+				return gm.executeWithRevision(
+					{ type: "sheet.patchStatus", campaignId, character: m.character, status: m.patch },
+					{ expectedRevision: m.expectedRevision, idempotencyKey: m.retryKey },
+				);
+			};
+			const result = await replay();
+			await assert.rejects(
+				fresh().execute(update({ ...agreed, ...(previousReceipt ? { receipt: previousReceipt } : {}), recoveryReason: "Try to clear committed patch" }), {
+					expectedRevision: rev + 2,
+					idempotencyKey: "clear-" + key,
+				}),
+				{ code: "INVALID_INPUT" },
+			);
+			for (let i = 0; i < 2; i++) assert.deepEqual(await replay(), result);
+			assert.equal(await revision(), rev + 2);
+			await fresh().execute(after, { expectedRevision: rev + 2, idempotencyKey: "confirm-" + key });
+			previousReceipt = key;
+		}
+		const gm = await fresh().execute(context);
+		assert.equal(gm.decisions, undefined);
+		assert.equal(Number(gm.characters[0]?.status.silver), 6);
+		assert.equal(Number(gm.characters[0]?.status.ropes), 1);
+		assert.match((await fresh().execute({ type: "recall", campaignId, id: saved.id })).text, /verified.*pay.*verified.*deliver/s);
+		for (const view of [await fresh().execute({ ...context, audience: "player" }), await fresh().execute({ type: "campaign.playerView", campaignId })])
+			assert.doesNotMatch(JSON.stringify(view), /Hidden motive|Dockside bargain|Second shop/);
+	});
 	it("recovers an interrupted hit and damage receipt without a second roll, patch or expiry", async (t) => {
 		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
 		await write({ type: "sheet.create", campaignId, character: "Ada", status: { hp: "12", level: "4" } });
