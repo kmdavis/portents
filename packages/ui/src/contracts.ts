@@ -1,10 +1,5 @@
 import type { CommandRequest, CommandResponse } from "@portents/client";
 
-export interface MountedComponent<T> {
-	update(model: T): void;
-	destroy(): void;
-}
-
 export interface PendingUiAttempt {
 	readonly version: 1;
 	readonly resourceId: string;

@@ -1,8 +1,12 @@
+import { createElement, useState } from "react";
+import type { CSSProperties, FormEvent, ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { PlayerInteractionSession } from "@portents/ui";
 import type { CommandRequest, CommandResponse } from "@portents/client";
 import { PROTOCOL_VERSION } from "@portents/client";
-import { mountButton, mountCard, mountField, mountStatus, mountTypography } from "@portents/ui";
-import type { MountedComponent, PendingUiAttempt, UiBridge } from "@portents/ui";
+import { Button, Card, Field, Status, Typography } from "@portents/ui/react";
+import { galleryRenderers, renderWithRenderer } from "./renderer-catalog.ts";
+import type { PendingUiAttempt, UiBridge } from "@portents/ui";
 
 const root = document.querySelector<HTMLElement>("#gallery-root")!;
 type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge";
@@ -46,165 +50,177 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLE
 	if (text !== undefined) node.textContent = text;
 	return node;
 }
-function component<T>(mount: (root: HTMLElement, props: T) => MountedComponent<T>, parent: HTMLElement, props: T): MountedComponent<T> {
-	const target = el("div");
-	target.dataset.theme = parent.closest<HTMLElement>(".gallery-stage")?.dataset.theme ?? "light";
-	parent.append(target);
-	return mount(target, props);
+let selectedRenderer = "portents";
+const liveReactRenderers = new Set<() => void>();
+function createReactRenderer(host: HTMLElement) {
+	host.classList.add("portents-ui");
+	host.dataset.theme = host.closest<HTMLElement>(".gallery-stage")?.dataset.theme ?? "light";
+	const reactRoot = createRoot(host);
+	let content: ReactNode;
+	const refresh = () => reactRoot.render(renderWithRenderer(selectedRenderer, host.dataset.theme ?? "light", content));
+	liveReactRenderers.add(refresh);
+	return {
+		render(node: ReactNode) {
+			content = node;
+			refresh();
+		},
+		destroy() {
+			liveReactRenderers.delete(refresh);
+			reactRoot.unmount();
+		},
+	};
+}
+function reactScenario(stage: HTMLElement, render: () => ReactNode): Runtime {
+	const host = el("div");
+	stage.append(host);
+	const renderer = createReactRenderer(host);
+	renderer.render(render());
+	return {
+		dispose: () => {
+			renderer.destroy();
+			host.remove();
+		},
+	};
 }
 function mountSimpleStatus(stage: HTMLElement, message: string, kind: "info" | "success" | "warning" | "error" | "loading" = "info", stale = false): Runtime {
-	return { dispose: component(mountStatus, stage, { message, kind, stale }).destroy };
+	return reactScenario(stage, () => createElement(Status, { message, kind, stale }));
 }
 function mountCardScenario(stage: HTMLElement, empty = false): Runtime {
-	return {
-		dispose: component(mountCard, stage, {
+	return reactScenario(stage, () =>
+		createElement(Card, {
 			title: empty ? "No cards yet" : "Production card",
 			body: empty ? "The empty state is ready for the next action." : "This is the shared @portents/ui card primitive.",
 			state: empty ? "empty" : "normal",
-		}).destroy,
-	};
+		}),
+	);
 }
 function mountButtons(stage: HTMLElement, variant: string): Runtime {
-	const button = component(mountButton, stage, {
-		label: variant === "keyboard" ? "Keyboard action" : "Continue",
-		disabled: variant === "disabled",
-		busy: variant === "busy",
-		onPress: () => {
-			status.update({ message: "Action selected", kind: "success" });
-		},
-	});
-	const status = component(mountStatus, stage, {
-		message: variant === "busy" ? "Working…" : variant === "disabled" ? "Unavailable" : "Ready",
-		kind: variant === "disabled" ? "warning" : "info",
-	});
-	return {
-		dispose() {
-			button.destroy();
-			status.destroy();
-		},
+	const Controller = () => {
+		const [selected, setSelected] = useState(false);
+		return createElement(
+			"div",
+			null,
+			createElement(Button, {
+				label: variant === "keyboard" ? "Keyboard action" : "Continue",
+				disabled: variant === "disabled",
+				busy: variant === "busy",
+				onPress: () => setSelected(true),
+			}),
+			createElement(Status, {
+				message: selected ? "Action selected" : variant === "busy" ? "Working…" : variant === "disabled" ? "Unavailable" : "Ready",
+				kind: selected ? "success" : variant === "disabled" ? "warning" : "info",
+			}),
+		);
 	};
+	return reactScenario(stage, () => createElement(Controller));
 }
 function mountForm(stage: HTMLElement, variant: string): Runtime {
-	const form = el("form");
-	form.noValidate = variant !== "submitting";
-	stage.append(form);
-	const fieldRoot = el("div");
-	form.append(fieldRoot);
-	let value = variant === "empty" || variant === "keyboard" ? "" : "Mara";
-	let submitting = variant === "submitting";
-	let feedback: { destroy(): void } | undefined;
-	const field = component(mountField, fieldRoot, {
-		label: "Character name",
-		name: "character-name",
-		value,
-		error: variant === "invalid" ? "Enter a valid character name." : undefined,
-		disabled: submitting,
-		onChange: (next) => {
-			value = next;
-		},
-	});
-	const button = component(mountButton, form, { label: submitting ? "Saving" : "Save character", type: "submit", busy: submitting });
-	const submit = (event: SubmitEvent) => {
-		event.preventDefault();
-		if (!value.trim()) {
-			field.update({
+	const FormScenario = () => {
+		const [value, setValue] = useState(variant === "empty" || variant === "keyboard" ? "" : "Mara");
+		const [submitted, setSubmitted] = useState(false);
+		const [invalid, setInvalid] = useState(variant === "invalid");
+		const [validationMessage, setValidationMessage] = useState("Enter a valid character name.");
+		const submitting = variant === "submitting" || (submitted && !!value.trim());
+		return createElement(
+			"form",
+			{
+				noValidate: true,
+				onSubmit: (event: FormEvent) => {
+					event.preventDefault();
+					if (!value.trim()) {
+						setValidationMessage("Enter a character name before saving.");
+						setInvalid(true);
+					} else {
+						setInvalid(false);
+						setSubmitted(true);
+					}
+				},
+			},
+			createElement(Field, {
 				label: "Character name",
 				name: "character-name",
 				value,
-				error: "Enter a character name before saving.",
-				onChange: (next) => {
-					value = next;
+				error: invalid ? validationMessage : undefined,
+				disabled: submitting,
+				onChange: (next: string) => {
+					setValue(next);
+					if (next.trim()) setInvalid(false);
 				},
-			});
-			feedback?.destroy();
-			feedback = component(mountStatus, stage, { message: "Enter a character name before saving.", kind: "error" });
-			return;
-		}
-		field.update({
-			label: "Character name",
-			name: "character-name",
-			value,
-			disabled: true,
-			onChange: (next) => {
-				value = next;
-			},
-		});
-		button.update({ label: "Saving", type: "submit", busy: true });
-		feedback?.destroy();
-		feedback = component(mountStatus, stage, { message: "Saving character…", kind: "loading" });
+			}),
+			createElement(Button, { label: submitting ? "Saving" : "Save character", type: "submit", busy: submitting }),
+			invalid
+				? createElement(Status, { message: validationMessage, kind: "error" })
+				: submitting
+					? createElement(Status, { message: "Saving character…", kind: "loading" })
+					: null,
+		);
 	};
-	form.addEventListener("submit", submit);
-	if (variant === "invalid") feedback = component(mountStatus, stage, { message: "Enter a valid character name.", kind: "error" });
-	if (variant === "submitting") feedback = component(mountStatus, stage, { message: "Saving character…", kind: "loading" });
-	return {
-		dispose() {
-			form.removeEventListener("submit", submit);
-			feedback?.destroy();
-			field.destroy();
-			button.destroy();
-			form.remove();
-		},
-	};
+	return reactScenario(stage, () => createElement(FormScenario));
 }
 function sampleTokens(stage: HTMLElement): Runtime {
-	const items: HTMLElement[] = [];
-	for (const [label, token] of [
-		["Foreground", "--pu-fg"],
-		["Background", "--pu-bg"],
-		["Border", "--pu-border"],
-		["Accent", "--pu-accent"],
-		["Success", "--pu-success"],
-		["Warning", "--pu-warning"],
-		["Error", "--pu-error"],
-	]) {
-		const row = el("span", `${label} · semantic token`);
-		row.className = "gallery-swatch";
-		const swatch = el("i");
-		swatch.style.setProperty("--swatch", `var(${token})`);
-		row.prepend(swatch);
-		stage.append(row);
-		items.push(row);
-	}
-	const contrast = el("p", "Token examples inherit the production UI theme; use high-contrast preset to review contrast treatment.");
-	contrast.className = "portents-ui__body";
-	stage.append(contrast);
-	items.push(contrast);
-	return {
-		dispose() {
-			for (const item of items) item.remove();
-		},
-	};
+	const rows = [
+		["Foreground", "foreground"],
+		["Background", "background"],
+		["Border", "border"],
+		["Accent", "accent"],
+		["Success", "success"],
+		["Warning", "warning"],
+		["Error", "error"],
+	] as const;
+	return reactScenario(stage, () =>
+		createElement(
+			"div",
+			null,
+			...rows.map(([label, token]) =>
+				createElement(
+					"span",
+					{ className: "gallery-swatch", key: token },
+					createElement("i", { style: { "--swatch": `var(--portents-ui-${token})` } as CSSProperties }),
+					`${label} · semantic token`,
+				),
+			),
+			createElement(
+				"p",
+				{ className: "portents-ui__body" },
+				"Token examples inherit the production UI theme; use high-contrast preset to review contrast treatment.",
+			),
+		),
+	);
 }
 function sampleSpacing(stage: HTMLElement): Runtime {
-	const items: HTMLElement[] = [];
-	for (const [label, size] of [
-		["Tight", ".5rem"],
-		["Default", ".75rem"],
-		["Comfortable", "1.5rem"],
-		["Spacious", "2rem"],
-	]) {
-		const row = el("p", `${label} spacing · ${size}`);
-		row.style.padding = size;
-		row.style.border = "1px solid var(--pu-border)";
-		stage.append(row);
-		items.push(row);
-	}
-	return {
-		dispose() {
-			for (const item of items) item.remove();
-		},
-	};
+	return reactScenario(stage, () =>
+		createElement(
+			"div",
+			null,
+			...[
+				["Tight", ".5rem"],
+				["Default", ".75rem"],
+				["Comfortable", "1.5rem"],
+				["Spacious", "2rem"],
+			].map(([label, size]) =>
+				createElement(
+					"p",
+					{
+						key: label,
+						style: { padding: size, border: "1px solid var(--portents-ui-border)" } as CSSProperties,
+					},
+					`${label} spacing · ${size}`,
+				),
+			),
+		),
+	);
 }
 
 allowed("typography", "Design system", "Typography", {
-	normal: (stage) => ({
-		dispose: component(mountTypography, stage, {
-			title: "Typography samples",
-			body: "Body text for a tabletop game, with a readable measure and line height.",
-			label: "Form label",
-			code: "1d20 + 5",
-		}).destroy,
-	}),
+	normal: (stage) =>
+		reactScenario(stage, () =>
+			createElement(Typography, {
+				title: "Typography samples",
+				body: "Body text for a tabletop game, with a readable measure and line height.",
+				label: "Form label",
+				code: "1d20 + 5",
+			}),
+		),
 });
 allowed("theme-tokens", "Design system", "Theme tokens", {
 	normal: (stage) => {
@@ -333,6 +349,7 @@ function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 	let mounted: { destroy(): void }[] = [];
 	const statusRoot = el("div");
 	stage.append(statusRoot);
+	const statusRenderer = createReactRenderer(statusRoot);
 	const actions = el("div");
 	actions.className = "gallery-controls";
 	stage.append(actions);
@@ -357,11 +374,13 @@ function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 		"no-storage": "Checkpoint storage unavailable",
 		"no-fullscreen": "Inline display · fullscreen capability unavailable",
 	};
-	const status = component(mountStatus, statusRoot, {
+	let statusModel = {
 		message: statuses[scenario] ?? "Connected · synthetic bridge",
-		kind: scenario === "unavailable" ? "warning" : "info",
-	});
-	mounted.push(status);
+		kind: scenario === "unavailable" ? ("warning" as const) : ("info" as const),
+	};
+	const renderStatus = () => statusRenderer.render(createElement(Status, statusModel));
+	renderStatus();
+	mounted.push({ destroy: () => statusRenderer.destroy() });
 	const stateControlDisposers = new Map<string, () => void>();
 	const bridgeHolder = createMockBridge(
 		() => mode,
@@ -392,10 +411,11 @@ function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 								? "Reconciled · ready for a new explicit action."
 								: state.message;
 				const checkpointNotice = session.checkpointSupported === false ? " · Attempt storage unavailable; recovery lasts only for this mount." : "";
-				status.update({
+				statusModel = {
 					message: `${text ?? "Bridge unavailable"}${checkpointNotice}`,
 					kind: state.kind === "unconfirmed" || state.kind === "unresolved" ? "warning" : state.kind === "idle" ? "success" : "info",
-				});
+				};
+				renderStatus();
 				metrics.textContent = `Attempts: ${bridgeHolder.calls} · committed effects: ${bridgeHolder.commits}`;
 				clearStateActions();
 				if (state.kind === "unconfirmed") {
@@ -415,27 +435,32 @@ function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 	const addAction = (label: string, handler: () => void | Promise<void>) => {
 		const holder = el("div");
 		actions.append(holder);
-		mounted.push(
-			component(mountButton, holder, {
+		const renderer = createReactRenderer(holder);
+		renderer.render(
+			createElement(Button, {
 				label,
 				onPress: () => {
 					void handler();
 				},
 			}),
 		);
+		mounted.push({ destroy: () => renderer.destroy() });
 	};
 	const addStateAction = (key: string, label: string, handler: () => void | Promise<void>) => {
 		const holder = el("div");
 		holder.dataset.stateAction = key;
 		actions.append(holder);
-		const button = component(mountButton, holder, {
-			label,
-			onPress: () => {
-				void handler();
-			},
-		});
+		const renderer = createReactRenderer(holder);
+		renderer.render(
+			createElement(Button, {
+				label,
+				onPress: () => {
+					void handler();
+				},
+			}),
+		);
 		stateControlDisposers.set(key, () => {
-			button.destroy();
+			renderer.destroy();
 			holder.remove();
 		});
 	};
@@ -650,6 +675,21 @@ function render() {
 		label.append(select);
 		controls.append(label);
 	};
+	const rendererLabel = el("label", "Renderer ");
+	const rendererSelect = el("select");
+	rendererSelect.setAttribute("aria-label", "Renderer");
+	for (const { id, label } of galleryRenderers) {
+		const option = el("option", label);
+		option.value = id;
+		option.selected = id === selectedRenderer;
+		rendererSelect.append(option);
+	}
+	rendererSelect.addEventListener("change", () => {
+		selectedRenderer = galleryRenderers.some(({ id }) => id === rendererSelect.value) ? rendererSelect.value : "portents";
+		for (const refresh of liveReactRenderers) refresh();
+	});
+	rendererLabel.append(rendererSelect);
+	controls.append(rendererLabel);
 	addSelect("Theme", ["system", "light", "dark", "contrast"], state.theme, "theme");
 	addSelect("Viewport", ["fluid", "320", "768", "1280"], state.viewport, "viewport");
 	addSelect("Direction", ["ltr", "rtl"], state.direction, "direction");
@@ -734,6 +774,7 @@ function render() {
 			document.body.dataset.theme = theme;
 			stage.dataset.theme = theme;
 			for (const scope of stage.querySelectorAll<HTMLElement>(".portents-ui")) scope.dataset.theme = theme;
+			for (const refresh of liveReactRenderers) refresh();
 		};
 		window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", mediaListener);
 	}

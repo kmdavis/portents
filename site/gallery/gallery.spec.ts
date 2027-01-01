@@ -168,6 +168,61 @@ test("form submits accessibly by keyboard and reports validation", async ({ page
 	await expect(page.locator('.gallery-stage input[aria-invalid="true"]')).toBeVisible();
 });
 
+test("form renderer changes preserve draft, focus, and validation state", async ({ page }) => {
+	await page.goto("/#form/invalid");
+	const field = page.getByLabel("Character name");
+	await field.focus();
+	await expect(page.locator('.gallery-stage input[aria-invalid="true"]')).toBeVisible();
+	await expect(page.locator('.gallery-stage .portents-ui__status[role="alert"]')).toContainText("Enter a valid character name.");
+
+	await page.evaluate(() => {
+		const renderer = document.querySelector<HTMLSelectElement>('select[aria-label="Renderer"]')!;
+		renderer.value = "alternate-test";
+		renderer.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await expect(page.locator(".gallery-stage .portents-ui__button[data-renderer='alternate']")).toBeVisible();
+	await expect(field).toHaveValue("Mara");
+	await expect(field).toBeFocused();
+	await expect(page.locator('.gallery-stage input[aria-invalid="true"]')).toBeVisible();
+	await expect(page.locator('.gallery-stage .portents-ui__status[role="alert"]')).toContainText("Enter a valid character name.");
+
+	await field.fill("Mara draft");
+	await expect(page.locator('.gallery-stage input[aria-invalid="true"]')).toHaveCount(0);
+	await page.evaluate(() => {
+		const renderer = document.querySelector<HTMLSelectElement>('select[aria-label="Renderer"]')!;
+		renderer.value = "portents";
+		renderer.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await expect(field).toHaveValue("Mara draft");
+	await expect(field).toBeFocused();
+	await expect(page.locator(".gallery-stage .portents-ui__button[data-renderer='alternate']")).toHaveCount(0);
+	await expect(page.locator('.gallery-stage input[aria-invalid="true"]')).toHaveCount(0);
+});
+test("renderer changes preserve the active controller and ambiguous exact attempt; reset replaces it", async ({ page }) => {
+	await page.goto("/#bridge/recoverable");
+	await page.getByRole("button", { name: "Acknowledge synthetic roll" }).click();
+	await expect(page.getByRole("button", { name: "Recover exact action" })).toBeVisible();
+	const request = await page.getByTestId("mock-request-envelopes").textContent();
+	await expect(page.getByTestId("mock-metrics")).toHaveText("Attempts: 1 · committed effects: 1");
+
+	const renderer = page.getByRole("combobox", { name: "Renderer" });
+	await renderer.selectOption("alternate-test");
+	await expect(page.getByRole("button", { name: "Recover exact action" })).toHaveAttribute("data-renderer", "alternate");
+	await expect(page.getByRole("button", { name: "Recover exact action" })).toBeVisible();
+	await expect(page.getByTestId("mock-request-envelopes")).toHaveText(request!);
+	await expect(page.getByTestId("mock-metrics")).toHaveText("Attempts: 1 · committed effects: 1");
+
+	await renderer.selectOption("portents");
+	await expect(page.locator(".gallery-stage .portents-ui__button[data-renderer='alternate']")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Recover exact action" })).toBeVisible();
+	await expect(page.getByTestId("mock-request-envelopes")).toHaveText(request!);
+	await page.getByRole("button", { name: "Recover exact action" }).click();
+	await expect(page.getByTestId("mock-metrics")).toHaveText("Attempts: 2 · committed effects: 1");
+
+	await page.getByRole("button", { name: "Reset scenario" }).click();
+	await expect(page.getByTestId("mock-metrics")).toHaveText("Attempts: 0 · committed effects: 0");
+	await expect(page.getByRole("button", { name: "Recover exact action" })).toHaveCount(0);
+});
 test("mock bridge recovers a post-commit lost reply using the exact attempt", async ({ page }) => {
 	await page.goto("/#bridge/recoverable");
 	await page.getByRole("button", { name: "Acknowledge synthetic roll" }).click();
@@ -231,11 +286,11 @@ test("system theme follows browser preference; direction and motion controls app
 	await page.emulateMedia({ colorScheme: "dark" });
 	await page.goto("/#cards/normal?theme=system&viewport=fluid");
 	await expect(page.locator("body")).toHaveAttribute("data-theme", "dark");
-	await expect(page.locator(".gallery-stage .portents-ui")).toHaveAttribute("data-theme", "dark");
+	await expect(page.locator(".gallery-stage > .portents-ui[data-theme]")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator(".portents-ui__card")).toHaveCSS("background-color", "rgb(23, 27, 34)");
 	await page.emulateMedia({ colorScheme: "light" });
 	await expect(page.locator("body")).toHaveAttribute("data-theme", "light");
-	await expect(page.locator(".gallery-stage .portents-ui")).toHaveAttribute("data-theme", "light");
+	await expect(page.locator(".gallery-stage > .portents-ui[data-theme]")).toHaveAttribute("data-theme", "light");
 	await page.getByLabel("Direction").selectOption("rtl");
 	await page.getByLabel("Motion").selectOption("reduce");
 	await expect(page.locator(".gallery-stage")).toHaveAttribute("dir", "rtl");

@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const site = dirname(here);
 const root = dirname(site);
 
-export async function buildGallery({ outdir, watch = false }) {
+export async function buildGallery({ outdir, watch = false, testRenderer = false }) {
 	if (!outdir) throw new TypeError("buildGallery requires an output directory");
 	const output = resolve(outdir);
 	mkdirSync(output, { recursive: true });
@@ -27,6 +27,21 @@ export async function buildGallery({ outdir, watch = false }) {
 		minify: !watch,
 		logLevel: "info",
 		external: [],
+		plugins: testRenderer
+			? [
+					{
+						name: "gallery-test-renderer",
+						setup(build) {
+							build.onResolve({ filter: /renderer-catalog\.ts$/ }, (args) => {
+								if (args.importer === join(here, "gallery.ts")) {
+									return { path: join(here, "renderer-catalog.test.ts") };
+								}
+								return undefined;
+							});
+						},
+					},
+				]
+			: [],
 	});
 	if (watch) {
 		await context.watch();

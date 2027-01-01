@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { JSDOM } from "jsdom";
 import type { CommandRequest, CommandResponse } from "@portents/client";
-import { mountButton, mountField, mountStatus } from "./components.ts";
 import { PlayerInteractionSession, type InteractionState } from "./interaction.ts";
 import type { PendingUiAttempt, UiBridge } from "./contracts.ts";
 
@@ -11,9 +9,6 @@ function currentState(session: PlayerInteractionSession): InteractionState {
 	return session.state;
 }
 const ack = (id = "request-1") => ({ type: "campaign.roll.acknowledge" as const, campaignId, requestId: id });
-function dom(): HTMLElement {
-	return new JSDOM("<!doctype html><div id='root'></div>").window.document.querySelector("#root") as HTMLElement;
-}
 function fakeBridge(): UiBridge & { sent: CommandRequest[]; saved?: PendingUiAttempt; response: CommandResponse } {
 	const value = {
 		resourceId: "https://example.test/mcp",
@@ -53,58 +48,6 @@ function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
 	});
 	return { promise, resolve };
 }
-
-test("button exposes disabled/busy semantics and removes its listener on destroy", () => {
-	const root = dom();
-	let presses = 0;
-	const button = mountButton(root, { label: "Save", busy: true, onPress: () => presses++ });
-	const node = root.querySelector("button")!;
-	assert.equal(node.disabled, true);
-	assert.equal(node.getAttribute("aria-busy"), "true");
-	node.click();
-	assert.equal(presses, 0);
-	button.update({ label: "Save", onPress: () => presses++ });
-	root.querySelector("button")!.click();
-	assert.equal(presses, 1);
-	button.destroy();
-	assert.equal(root.childElementCount, 0);
-});
-
-test("field retains its focused control and selection across controlled validation updates", () => {
-	const root = dom();
-	const field = mountField(root, { label: "Character name", value: "Ada Lovelace", name: "character" });
-	const input = root.querySelector("input")!;
-	input.focus();
-	input.setSelectionRange(4, 8);
-	field.update({ label: "Character name", value: "Ada Byron", name: "character", error: "Check the name" });
-	assert.equal(root.querySelector("input"), input);
-	assert.equal(root.ownerDocument.activeElement, input);
-	assert.equal(input.selectionStart, 4);
-	assert.equal(input.selectionEnd, 8);
-	assert.equal(input.getAttribute("aria-invalid"), "true");
-	field.destroy();
-});
-
-test("field labels its input and reports validation errors accessibly", () => {
-	const root = dom();
-	let value = "";
-	const field = mountField(root, { label: "Character name", value, name: "character", error: "Required", onChange: (next) => (value = next) });
-	const input = root.querySelector("input")!;
-	assert.equal(root.querySelector("label")!.htmlFor, input.id);
-	assert.equal(input.getAttribute("aria-invalid"), "true");
-	input.value = "Ada";
-	input.dispatchEvent(new root.ownerDocument.defaultView!.Event("input", { bubbles: true }));
-	assert.equal(value, "Ada");
-	field.destroy();
-});
-
-test("status uses live feedback semantics", () => {
-	const root = dom();
-	const status = mountStatus(root, { message: "Refreshing", kind: "loading", stale: true });
-	assert.equal(root.querySelector("[role=status]")?.getAttribute("aria-live"), "polite");
-	assert.match(root.textContent ?? "", /out of date/);
-	status.destroy();
-});
 
 test("mutation is checkpointed, deduplicated in flight, and reconciled", async () => {
 	const bridge = fakeBridge();
