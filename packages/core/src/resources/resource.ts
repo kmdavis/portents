@@ -285,7 +285,7 @@ function normalized(value: string): string {
 /** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
-	if (resource.kind === "encounter") return false;
+	if (resource.kind === "encounter" || resource.kind === "decision") return false;
 	if (resource.supersedes && resource.metadata?.certainty === "possibility") return false;
 	if (resource.kind === "goal" && resource.metadata?.origin === "plan") return false;
 	if (viewer === "all" || viewer.startsWith("participant/")) {
@@ -372,6 +372,8 @@ export function formatResourceList(records: readonly ResourceRecord[], nextOffse
 		"Resources:",
 		...records.map((record) => {
 			const origin = record.origin === "pack" ? `pack:${record.packId}` : `campaign:${record.path}`;
+			if (record.resource.kind === "decision")
+				return `- \`${record.resource.id}\` — **${record.resource.name}** (decision, ${origin}) — ${record.resource.metadata?.state ?? "unknown"}`;
 			return `- \`${record.resource.id}\` — **${record.resource.name}** (${record.resource.kind}, ${origin})${record.resource.kind === "goal" ? ` — ${record.resource.metadata?.origin} / ${record.resource.metadata?.state}` : ""}`;
 		}),
 		"",
@@ -388,6 +390,7 @@ export function formatResourceRecord(record: ResourceRecord): string {
 	if (resource.aliases?.length) lines.push(`- **Aliases:** ${resource.aliases.join(", ")}`);
 	if (resource.tags?.length) lines.push(`- **Tags:** ${resource.tags.join(", ")}`);
 	if (resource.links?.length) lines.push(`- **Links:** ${resource.links.map((id) => `\`${id}\``).join(", ")}`);
+	if (resource.kind === "decision") lines.push(`- **Decision:** ${JSON.stringify(resource.metadata ?? {})}`);
 	if (resource.kind === "encounter") lines.push(`- **Checkpoint:** ${JSON.stringify(resource.metadata ?? {})}`);
 	if (resource.kind === "goal") {
 		lines.push(`- **Audience:** ${resourceAudience(resource).join(", ")}`, `- **Goal fields:** ${JSON.stringify(resource.metadata ?? {})}`);

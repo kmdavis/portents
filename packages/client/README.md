@@ -200,3 +200,22 @@ advancing a turn. Portents does not adjudicate combat or infer damage.
 This reserves the previously free-form kind encounter. Older documents remain
 on disk and readable by the GM. They are excluded from player projections.
 Review incomplete checkpoints and supply complete metadata by path before play.
+
+### Unfinished decisions
+
+The GM-only resource kind `decision` uses the [decision workflow](../guidance/guidance/core.md#unfinished-decisions-outside-combat).
+GM context.decisions and the brief list three open choices. Page recall by
+kind for more. Exact recall includes terms, consent, current intent and outcome.
+Unstructured legacy decisions stay private and require manual clarification.
+An applying decision stays pending until the authenticated server checks the original sheet attempt. The check
+binds campaign, principal, key, revision and exact patch. A missing receipt
+cannot be inferred from the current balance. Keep the original campaign
+available for retries, since archives do not carry server replay receipts.
+
+Keep the latest verified receipt when staging another step. The decision
+retains prior receipts and recovery events. To recover a stale attempt that
+never committed, save `agreed` with a `recoveryReason` at the current revision.
+The server verifies the original patch is stale and has no matching receipt.
+After clarifying an incomplete legacy record, save `archived` with terms
+and an outcome explaining the clarification. Exact recall preserves the
+original body and metadata.

@@ -1,5 +1,7 @@
 import {
 	appendToSection,
+	ResourceContractError,
+	CampaignError,
 	createPile,
 	formatCard,
 	isRollEventKind,
@@ -45,6 +47,8 @@ export interface CampaignIdentityMap {
 
 export interface ExecuteCommandOptions {
 	readonly campaignIdentity?: CampaignIdentityMap;
+	/** Trusted result of checking the saved attempt inside the campaign transaction. */
+	readonly checkedDecisionAttempt?: "committed" | "uncommitted";
 }
 
 const text = (value: string): CommandResult => ({ type: "text", text: value });
@@ -755,9 +759,10 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 							: {};
 					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
+				const decisions = gm ? await campaign.decisionSummary() : "";
 				const encounters = gm ? await campaign.encounterSummary() : "";
 				const records = (await campaign.allResources()).filter(
-					({ resource }) => resource.kind !== "encounter" && resource.kind !== "goal" && (gm || resource.kind !== "map"),
+					({ resource }) => resource.kind !== "decision" && resource.kind !== "encounter" && resource.kind !== "goal" && (gm || resource.kind !== "map"),
 				);
 				const resources = queryResourceRecords(records, { audience: gm ? "gm" : "all", limit: 100 }).map(({ resource }) => ({
 					id: resource.id,
@@ -820,6 +825,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						? {
 								agreements: campaign.agreements(),
 								activeGoals: await campaign.goalSummary(),
+								...(decisions ? { decisions } : {}),
 								...(encounters ? { encounters } : {}),
 								...(campaign.timeline() ? { timeline: campaign.timeline() } : {}),
 								recentJournal: await campaign.recentJournal(3),
@@ -898,7 +904,12 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 				);
 			}
 			case "remember": {
-				const written = await (await getCampaign(command.campaignId)).rememberResource(command.resource);
+				const campaign = await getCampaign(command.campaignId);
+				const written = await campaign.rememberResource(command.resource, options.checkedDecisionAttempt).catch((error: unknown) => {
+					if (error instanceof ResourceContractError || error instanceof CampaignError)
+						throw new ProtocolValidationError("Invalid resource or revision. Recall the original and check path, audience and required metadata.");
+					throw error;
+				});
 				return { type: "remembered", id: written.resource.id, name: written.resource.name, path: written.path };
 			}
 		}

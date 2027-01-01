@@ -632,6 +632,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			campaign = current;
 			const lines: string[] = [];
 			if (context.agreements) lines.push(context.agreements);
+			if (context.decisions) lines.push(context.decisions);
 			if (context.encounters) lines.push(context.encounters);
 			if (context.timeline) lines.push(context.timeline);
 			if (context.activeGoals) lines.push(context.activeGoals);
@@ -1545,7 +1546,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				metadata: Type.Optional(
 					Type.Any({
 						description:
-							"Additional flat frontmatter For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
+							"Additional flat frontmatter Use private kind decision for terms, state and next or outcome per core guidance. For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
 					}),
 				),
 			}),

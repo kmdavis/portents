@@ -92,3 +92,9 @@ encounter checkpoints with `portents_remember` and complete metadata by path.
 Check the request or `portents_gm_verify_roll` and reread the sheet before
 `portents_sheet_status`. Replay the exact original patch attempt only.
 Ask for clarification when durable evidence is insufficient.
+
+Check unfinished decisions in `portents_gm_brief`, read by exact ID with
+`portents_gm_recall` and use `portents_remember` by path. Follow the core
+decision workflow. For staged changes use `portents_sheet_status` with
+character and status from the checkpoint patch, its original expectedRevision
+and retryKey as idempotencyKey. Never treat an unanswered choice as consent.

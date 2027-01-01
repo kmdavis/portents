@@ -70,7 +70,10 @@ export interface ExecuteCampaignCommand<T extends JsonValue> {
 	/** Re-check mutable resource authorization inside the transaction, before replay lookup. */
 	readonly authorize: (transaction: CampaignAuthorizationView) => Promise<void>;
 	/** Performs effects using only campaign-root keys exposed by this scoped view. */
-	readonly execute: (transaction: StorageTransaction) => Promise<T>;
+	readonly execute: (
+		transaction: StorageTransaction,
+		hasReceipt: (key: string, expectedRevision?: number, fingerprint?: string) => Promise<boolean>,
+	) => Promise<T>;
 }
 
 interface StoredCommandReceipt {
@@ -274,7 +277,15 @@ export async function executeCampaignCommand<T extends JsonValue>(
 		}
 
 		const revision = actualRevision + 1;
-		const result = await input.execute(scopedCampaignTransaction(transaction, campaignRoot));
+		const result = await input.execute(scopedCampaignTransaction(transaction, campaignRoot), async (key, expectedRevision, fingerprint) => {
+			// Only compare receipts for this authorized principal and campaign. Never expose stored results.
+			const attempt = requireSingleKeySegment(key, "Idempotency key");
+			const path = assertValidKey(`${metadataRoot}/replays/${principalId}/${attempt}`);
+			const raw = await transaction.read(path);
+			if (raw === undefined) return false;
+			const record = parseReceipt(raw, path);
+			return expectedRevision === undefined || (record.expectedRevision === expectedRevision && record.requestFingerprint === fingerprint);
+		});
 		assertJsonValue(result);
 		const serialized = JSON.stringify({
 			version: 1,

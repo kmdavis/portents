@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from "node:test";
 import { MemoryStorage } from "../adapters/memory/index.ts";
 import type { Deck } from "../decks/deck.ts";
 import { createRegistry } from "../packs/registry.ts";
-import type { ResourceDocument } from "../resources/resource.ts";
+import { stringifyResourceDocument, type ResourceDocument } from "../resources/resource.ts";
 import { parseDocument } from "../sheets/frontmatter.ts";
 import { getSection, parseSheet, statusValue } from "../sheets/sheet.ts";
 import { tickingClock } from "../ports/clock.ts";
@@ -534,6 +534,28 @@ it("checks encounter retry keys and rejects mismatched same-total roll evidence"
 	const reopened = await Campaign.open(d, campaign.slug);
 	assert.match(await reopened.requireRecallById(saved.resource.id), /apply-1.*Insufficient evidence/s);
 });
+it("archives a clarified legacy decision and retains its original account", async () => {
+	const { d, campaign } = await fresh();
+	const path = "decision/bargain.md";
+	const id = "campaign/the-bell-of-wrenfield/decision/bargain";
+	await d.storage.write(
+		"campaigns/the-bell-of-wrenfield/world/" + path,
+		stringifyResourceDocument({
+			schemaVersion: 1,
+			id,
+			name: "Bargain",
+			kind: "decision",
+			body: "Original question",
+			metadata: { state: "applying", terms: "Old offer", notes: "Wait for Ada" },
+		}),
+	);
+	assert.match(await campaign.brief(), /Incomplete decision/);
+	await campaign.rememberResource({ path, metadata: { state: "archived", terms: "Old offer", outcome: "Clarified that no deal was made" } });
+	const reopened = await Campaign.open(d, campaign.slug);
+	assert.doesNotMatch(await reopened.brief(), /Incomplete decision/);
+	assert.match(await reopened.requireRecallById(id), /Clarified that no deal.*Original question/s);
+});
+
 describe("clocks", () => {
 	let campaign: Campaign;
 	beforeEach(async () => {
