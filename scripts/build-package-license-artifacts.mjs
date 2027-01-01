@@ -15,6 +15,7 @@ const packageDirectories = [
 	"packages/mcp",
 	"packages/room",
 	"packages/server",
+	"packages/ui",
 ];
 const artifacts = ["LICENSE", "NOTICE"];
 const mode = process.argv[2];

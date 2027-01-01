@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "customConditions": ["development"], "jsx": "react-jsx", "lib": ["ES2023", "DOM"], "types": ["node"] },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

@@ -39,6 +39,10 @@ const base = {
 		peerDependencies: { "@portents/core": "workspace:*" },
 		devDependencies: { "@portents/core": "workspace:*" },
 	}),
+	"packages/ui/package.json": manifest("@portents/ui", {
+		peerDependencies: { "@portents/client": "workspace:*", "@portents/core": "workspace:*" },
+		devDependencies: { "@portents/client": "workspace:*", "@portents/core": "workspace:*" },
+	}),
 	"packages/core/package.json": manifest("@portents/core"),
 	"packages/content/package.json": manifest("@portents/content", { dependencies: { "@portents/setting-greywater": "workspace:*" } }),
 	"packages/setting-greywater/package.json": manifest("@portents/setting-greywater"),
@@ -54,6 +58,29 @@ const base = {
 	}),
 };
 const check = (files) => analyzePackageBoundaries(fixture({ ...base, ...files }));
+
+test("keeps the shared UI package browser-safe and limited to client/core", () => {
+	const errors = check({
+		"packages/ui/package.json": manifest("@portents/ui", {
+			dependencies: { "@portents/server": "workspace:*" },
+		}),
+		"packages/ui/src/index.ts": 'import "@portents/mcp";',
+	});
+	assert.ok(errors.some((error) => error.includes("@portents/ui") && error.includes("@portents/server")));
+	assert.ok(errors.some((error) => error.includes("@portents/ui") && error.includes("@portents/mcp")));
+});
+
+test("keeps React imports confined to the browser-specific UI subpath", () => {
+	const errors = check({
+		"packages/ui/src/index.ts": 'import { createElement } from "react";',
+	});
+	assert.ok(errors.some((error) => error.includes("@portents/ui") && error.includes("outside the ./react subpath")));
+
+	const exportedReactEntryErrors = check({
+		"packages/ui/src/react.tsx": 'import { createElement } from "react";',
+	});
+	assert.ok(!exportedReactEntryErrors.some((error) => error.includes("outside the ./react subpath")));
+});
 
 test("rejects forbidden workspace manifest coupling", () => {
 	const errors = check({

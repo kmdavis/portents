@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = await mkdtemp(join(tmpdir(), "portents-installed-packages-"));
@@ -321,6 +321,8 @@ try {
 	}
 	const expected = {
 		client: ["@portents/client", "@portents/core"],
+		ui: ["@portents/client", "@portents/core", "@portents/ui"],
+		uiReact: ["@portents/client", "@portents/core", "@portents/ui"],
 		engine: [
 			"@portents/client",
 			"@portents/content",
@@ -372,6 +374,7 @@ try {
 	for (const name of [
 		"@portents/client",
 		"@portents/core",
+		"@portents/ui",
 		"@portents/engine",
 		"@portents/mcp",
 		"@portents/server",
@@ -383,6 +386,75 @@ try {
 		assert.ok(packages[name], `Missing required packed artifact ${name}`);
 	const clientConsumer = await installConsumer("client-consumer", ["@portents/client", "@portents/core"], packages);
 	await assertTree(clientConsumer, expected.client);
+	const uiConsumer = await installConsumer("ui-consumer", ["@portents/ui", "@portents/client", "@portents/core"], packages);
+	const uiReactConsumer = await installConsumer("ui-react-consumer", ["@portents/ui", "@portents/client", "@portents/core", "react", "react-dom"], packages, {
+		hostDependencies: { react: "19.3.1", "react-dom": "19.3.1" },
+	});
+	await assertTree(uiReactConsumer, expected.uiReact);
+	for (const [name, version] of [
+		["react", "19.3.1"],
+		["react-dom", "19.3.1"],
+	]) {
+		const directory = await installedPackageDirectory(uiReactConsumer, name);
+		const manifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+		assert.equal(manifest.version, version, `installed UI React peer ${name} version`);
+	}
+	const reactDomDirectory = await realpath(await installedPackageDirectory(uiReactConsumer, "react-dom"));
+	const reactDomRequire = createRequire(join(reactDomDirectory, "package.json"));
+	const schedulerEntry = reactDomRequire.resolve("scheduler");
+	const schedulerManifest = JSON.parse(await readFile(join(dirname(schedulerEntry), "package.json"), "utf8"));
+	assert.equal(schedulerManifest.version, "0.28.0", "installed React DOM scheduler version");
+	await runModule(
+		uiReactConsumer,
+		"assert-ui-react-installed.mjs",
+		`import assert from "node:assert/strict";
+import * as ui from "@portents/ui/react";
+assert.equal(typeof ui.UiProvider, "function");
+assert.equal(typeof ui.Button, "function");`,
+	);
+	await assertTree(uiConsumer, expected.ui);
+	await runModule(
+		uiConsumer,
+		"assert-ui-installed.mjs",
+		`import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import * as ui from "@portents/ui";
+assert.equal(typeof ui.PlayerInteractionSession, "function");
+const css = fileURLToPath(import.meta.resolve("@portents/ui/style.css"));
+assert.match(await readFile(css, "utf8"), /\\.portents-ui/);`,
+	);
+	const bundle = await build({
+		stdin: {
+			contents: 'import * as ui from "@portents/ui"; globalThis.__ui = ui;',
+			resolveDir: uiConsumer,
+			sourcefile: "ui-entry.mjs",
+			loader: "js",
+		},
+		bundle: true,
+		platform: "browser",
+		format: "iife",
+		write: false,
+		metafile: true,
+	});
+	const externalImports = Object.values(bundle.metafile.outputs).flatMap((output) => output.imports.filter((item) => item.external).map((item) => item.path));
+	assert.deepEqual(externalImports, [], "installed UI bundle has external imports");
+	const uiInputs = Object.keys(bundle.metafile.inputs).map((input) => input.replaceAll("\\", "/"));
+	assert.ok(
+		!uiInputs.some(
+			(input) =>
+				input.includes("node_modules/@portents/server/") ||
+				input.includes("node_modules/@portents/mcp/") ||
+				input.includes("node_modules/@portents/engine/") ||
+				input.includes("node_modules/@portents/content/") ||
+				input.includes("node_modules/@portents/guidance/"),
+		),
+		"installed UI bundle includes forbidden workspace packages",
+	);
+	assert.ok(
+		!uiInputs.some((input) => builtinModules.some((builtin) => input === builtin || input.startsWith(`${builtin}/`) || input === `node:${builtin}`)),
+		"installed UI bundle includes native modules",
+	);
 	for (const moduleName of ["@portents/mcp", "@modelcontextprotocol/server"]) await assert.rejects(installedPackageDirectory(clientConsumer, moduleName));
 	const mcpConsumer = await installConsumer("mcp-consumer", ["@portents/mcp", "@portents/core"], packages, {
 		devDependencies: { "@modelcontextprotocol/client": "2.5.0" },
