@@ -178,3 +178,11 @@ off-screen developments against established facts. Edit progress explicitly
 (omit filled to keep it, 0 to reset). Close a clock as resolved or retired
 with a private outcome. Journal only confirmed, audience-appropriate news.
 Reuse the original revision and retry key after uncertain delivery.
+
+## Interrupted encounters
+
+Before narrating a new turn, check the brief for interrupted encounters. Recall
+the exact private encounter and read its linked sheets, map and roll evidence.
+Resume the next decision, never reroll a hit or repeat applied damage. Ask for
+clarification when evidence is missing or conflicts. Read the combat topic for
+the checkpoint format before starting a fight or resuming one.

@@ -473,6 +473,164 @@ describe("local and self-hosted command server", () => {
 		assert.doesNotMatch(JSON.stringify(await fresh().execute({ type: "campaign.playerView", campaignId })), /Watch|Secret truce/);
 	});
 
+	it("recovers an interrupted hit and damage receipt without a second roll, patch or expiry", async (t) => {
+		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
+		await write({ type: "sheet.create", campaignId, character: "Ada", status: { hp: "12", level: "4" } });
+		await write({ type: "campaign.agreement", campaignId, section: "Table agreements", body: "Avoid drowning imagery" });
+		await write({ type: "campaign.journal", campaignId, heading: "Promise", body: "Pay the ferryman two silver" });
+		const shipwright = "campaign/harbor/npc/shipwright";
+		await write({ type: "remember", campaignId, resource: { kind: "npc", name: "Shipwright", body: "Available" } });
+		await write({
+			type: "remember",
+			campaignId,
+			resource: { kind: "note", name: "Departure", supersedes: shipwright, metadata: { certainty: "confirmed" }, body: "Moved inland" },
+		});
+		await write({
+			type: "remember",
+			campaignId,
+			resource: {
+				kind: "goal",
+				name: "Reopen the ferry",
+				links: [shipwright],
+				metadata: { origin: "commitment", state: "active", targetLevel: 5, progress: "Promise made", nextQuestion: "Who can repair it?", journalId: "j-1" },
+			},
+		});
+		await write({ type: "campaign.clock", campaignId, name: "Guild", segments: 4, dueDay: 3 });
+		await advance();
+		await write({ type: "campaign.scene", campaignId, summary: "New town", day: 4 });
+		const town = fresh();
+		const hiring = await town.execute({ type: "campaign.brief", campaignId });
+		assert.match(hiring.text, /Avoid drowning imagery.*Party level 4.*Reopen the ferry.*level 5.*Guild: DUE day 3/s);
+		const goal = await town.execute({ type: "recall", campaignId, id: "campaign/harbor/goal/reopen-the-ferry" });
+		assert.match(goal.text, /npc\/shipwright.*j-1/s);
+		assert.match((await town.execute({ type: "recall", campaignId, id: shipwright })).text, /Moved inland/);
+		assert.match((await town.execute({ type: "journal.get", campaignId, id: "j-1" })).body, /two silver/);
+		await write({ type: "campaign.journal", campaignId, heading: "Town", body: "Declined the escort" });
+		await write({ type: "campaign.clock", campaignId, name: "Guild", close: "resolved", outcome: "Port closed" });
+
+		const map = await write({ type: "campaign.map.save", campaignId, name: "Crossing", map: { ascii: "#####\n#...#\n#####", svg: "<svg/>", seed: "bridge" } });
+		assert.ok(map.type === "remembered");
+		const requestId = "bridge_hit";
+		await write({ type: "campaign.roll.request", campaignId, requestId, expression: "1d20+20", dc: 10, reason: "Sentinel strike", audience: "gm" });
+		const resolve = { type: "campaign.roll.resolve", campaignId, requestId } as const;
+		const hit = await write(resolve);
+		assert.ok(hit.type === "roll");
+		await write({ type: "campaign.roll.acknowledge", campaignId, requestId });
+		const metadata = {
+			round: 2,
+			actor: "Sentinel",
+			initiative: ["Sentinel", "Ada", "Spy"],
+			combatants: "Sentinel ready, Ada (sheet Ada), hidden Spy behind wall",
+			terrain: "Bridge collapsed",
+			effects: "Ward expires end of Sentinel turn",
+			phase: "rolled",
+			next: "Hit confirmed. Choose damage mitigation",
+			requestId,
+			ledgerId: hit.ledger[0]!.id,
+		};
+		const saved = await write({ type: "remember", campaignId, resource: { kind: "encounter", name: "Bridge", links: [map.id], metadata } });
+		assert.ok(saved.type === "remembered");
+		const first = fresh();
+		const brief = await first.execute({ type: "campaign.brief", campaignId });
+		assert.match(brief.text, /Reopen the ferry.*Port closed/s);
+		assert.match(brief.text, /round 2, Sentinel .*Choose damage mitigation/);
+		const id = brief.text.match(/Recall (\S+) — round/)?.[1];
+		assert.equal(id, saved.id);
+		const recall = { type: "recall", campaignId, id: saved.id } as const;
+		const checkpoint = await first.execute({ type: "recall", campaignId, id: id! });
+		assert.ok(checkpoint.text.includes(map.id));
+		assert.match((await first.execute({ type: "recall", campaignId, id: map.id })).text, /#####/);
+		assert.match(checkpoint.text, /hidden Spy/);
+		assert.match(checkpoint.text, /Bridge collapsed/);
+		assert.match(checkpoint.text, /Ward expires/);
+		assert.match(checkpoint.text, /Recovered acknowledged request bridge_hit/);
+		assert.deepEqual(await write(resolve), hit);
+		const { requestId: _request, ledgerId: _ledger, ...turn } = metadata;
+		const update = (fields: Record<string, string | number>) =>
+			({
+				type: "remember",
+				campaignId,
+				resource: { path: saved.path, metadata: { ...(fields.phase === "decision" || fields.phase === "retired" ? turn : metadata), ...fields } },
+			}) as const;
+		const revision = (await first.executeWithRevision(recall)).revision!;
+		const change = { type: "sheet.patchStatus", campaignId, character: "Ada", status: { hp: "9" } } as const;
+		const attempt = { expectedRevision: revision + 1, idempotencyKey: "bridge-damage" };
+		await write(
+			update({
+				phase: "applying",
+				change: JSON.stringify({ before: "12", character: change.character, status: change.status }),
+				expectedRevision: attempt.expectedRevision,
+				retryKey: attempt.idempotencyKey,
+				next: "Verify damage receipt before ending turn",
+			}),
+		);
+		const applied = await first.executeWithRevision(change, attempt);
+		const second = fresh();
+		const resumed = await second.execute({ type: "campaign.context", campaignId, audience: "gm" });
+		assert.match(resumed.encounters ?? "", /round 2, Sentinel .*applying.*Verify damage/);
+		assert.equal(Number(resumed.characters[0]?.status.hp), 9);
+		assert.equal(resumed.recentLedger.filter((entry) => entry.kind === "roll").length, 1);
+		const after = (await second.execute(recall)).text;
+		assert.match(after, /hidden Spy/);
+		assert.match(after, /Ward expires/);
+		const pending = JSON.parse(after.match(/Checkpoint:\*\* (.+)/)![1]!);
+		const patch = JSON.parse(pending.change);
+		assert.equal(patch.before, "12");
+		assert.deepEqual(
+			await second.executeWithRevision(
+				{ type: "sheet.patchStatus", campaignId, character: patch.character, status: patch.status },
+				{ expectedRevision: pending.expectedRevision, idempotencyKey: pending.retryKey },
+			),
+			applied,
+		);
+		await assert.rejects(second.execute(change, { ...attempt, idempotencyKey: "wrong-key" }));
+		const marked = await second.executeWithRevision(update({ phase: "applied", next: "End Sentinel turn and expire Ward" }), {
+			expectedRevision: applied.revision!,
+			idempotencyKey: "mark",
+		});
+		assert.match((await fresh().execute(recall)).text, /End Sentinel turn/);
+		const end = update({ actor: "Ada", phase: "decision", effects: "None", next: "Choose movement" });
+		const expiry = { expectedRevision: marked.revision!, idempotencyKey: "end-turn" };
+		const ended = await second.executeWithRevision(end, expiry);
+		assert.deepEqual(await fresh().executeWithRevision(end, expiry), ended);
+		const final = await fresh().execute({ type: "campaign.context", campaignId, audience: "gm" });
+		assert.match(final.encounters ?? "", /round 2, Ada/);
+		assert.equal(Number(final.characters[0]?.status.hp), 9);
+		assert.doesNotMatch((await fresh().execute(recall)).text, /Ward expires/);
+		for (const view of [
+			await fresh().execute({ type: "campaign.context", campaignId, audience: "player" }),
+			await fresh().execute({ type: "campaign.playerView", campaignId }),
+		])
+			assert.doesNotMatch(JSON.stringify(view), /Spy|Sentinel|Bridge|bridge_hit/);
+		await second.execute(update({ phase: "retired", next: "Escaped" }), { expectedRevision: ended.revision!, idempotencyKey: "retire" });
+		assert.doesNotMatch((await fresh().execute({ type: "campaign.brief", campaignId })).text, /Interrupted encounters/);
+		assert.match((await fresh().execute(recall)).text, /Escaped/);
+	});
+
+	it("keeps checkpoints private and flags absent roll evidence", async (t) => {
+		const { fresh, campaignId, write } = await continuityCampaign(t);
+		const resource = {
+			kind: "encounter",
+			name: "Fog",
+			metadata: {
+				round: 1,
+				actor: "Ada",
+				initiative: ["Ada"],
+				phase: "rolled",
+				next: "Check hit",
+				terrain: "Fog",
+				effects: "None",
+				combatants: "Ada",
+				requestId: "unknown",
+			},
+		};
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...resource, audience: ["all"] } }));
+		await assert.rejects(write({ type: "remember", campaignId, resource: { ...resource, metadata: { ...resource.metadata, actor: "missing" } } }));
+		const saved = await write({ type: "remember", campaignId, resource });
+		assert.ok(saved.type === "remembered");
+		assert.match((await fresh().execute({ type: "recall", campaignId, id: saved.id })).text, /Ask for clarification/);
+	});
+
 	it("restores current private agreements ahead of recent scenes", async (t) => {
 		const { fresh, campaignId, write, advance } = await continuityCampaign(t);
 		const set = (section: Extract<Command, { type: "campaign.agreement" }>["section"], body: string) =>

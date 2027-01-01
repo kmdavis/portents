@@ -83,3 +83,10 @@ After travel, rest or downtime set the scene with absolute fictional day
 Review the GM brief after changes and on resume. Adjudicate due and full
 clocks before announcing anything. Use `close` (resolved or retired) and
 a private `outcome` once. Omit filled to keep progress, use 0 to reset.
+
+On interrupted play use `portents_gm_brief` then `portents_gm_recall` by
+encounter ID before another turn. Follow the combat topic. Save private
+encounter checkpoints with `portents_remember` and complete metadata by path.
+Check the request or `portents_gm_verify_roll` and reread the sheet before
+`portents_sheet_status`. Replay the exact original patch attempt only.
+Ask for clarification when durable evidence is insufficient.

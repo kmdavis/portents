@@ -6,6 +6,7 @@ import {
 	executeCampaignCommand,
 	IdempotencyConflictError,
 	type JsonValue,
+	isCampaignRetryKey,
 	readCampaignRevision,
 	StorageError,
 	StaleCampaignRevisionError,
@@ -58,7 +59,7 @@ export interface ServerCommandOutcome {
 }
 function requireIdempotencyKey(request: CommandRequest): string {
 	const key = request.idempotencyKey;
-	if (key === undefined || !/^[A-Za-z0-9_-]{1,128}$/.test(key)) {
+	if (!isCampaignRetryKey(key)) {
 		throw new ProtocolValidationError("Mutating commands require an idempotency key containing only letters, digits, _ or - (max 128 characters)");
 	}
 	return key;
