@@ -163,7 +163,7 @@ export function Field({ label, value, name, type = "text", error, disabled = fal
 	const { primitives } = useContext(PrimitiveContext);
 	const { Root, Label, Input, Text } = primitives;
 	const generatedId = useId();
-	const id = name || `portents-field-${generatedId}`;
+	const id = `portents-field-${generatedId.replace(/[^A-Za-z0-9_-]/g, "")}`;
 	const errorId = `${id}-error`;
 	return (
 		<Root className="portents-ui">

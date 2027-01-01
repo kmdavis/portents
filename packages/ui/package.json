@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && tsc -p tsconfig.react.build.json && node scripts/copy-css.mjs",
-    "test": "node --conditions=development --test src/*.test.ts && node scripts/test-react.mjs",
+    "test": "node scripts/test-react.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {

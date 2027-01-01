@@ -31,7 +31,8 @@ export type InteractionState =
 export interface PlayerInteractionSessionOptions {
 	readonly bridge: UiBridge;
 	readonly onState?: (state: InteractionState) => void;
-	readonly onRefresh?: (campaignId: string) => Promise<number | void>;
+	/** Resolve only after fetching and validating the current authorized player view; return its safe nonnegative revision. */
+	readonly onRefresh?: (campaignId: string) => Promise<number>;
 	readonly createKey?: () => string;
 }
 
@@ -47,7 +48,7 @@ function freezeDeep<T>(value: T): T {
 export class PlayerInteractionSession {
 	readonly #bridge: UiBridge;
 	readonly #onState: (state: InteractionState) => void;
-	readonly #onRefresh: (campaignId: string) => Promise<number | void>;
+	readonly #onRefresh?: (campaignId: string) => Promise<number>;
 	readonly #createKey: () => string;
 	#state: InteractionState;
 	#generation = 0;
@@ -59,9 +60,13 @@ export class PlayerInteractionSession {
 	constructor(options: PlayerInteractionSessionOptions, campaignId: string, revision?: number) {
 		this.#bridge = options.bridge;
 		this.#onState = options.onState ?? (() => undefined);
-		this.#onRefresh = options.onRefresh ?? (async () => undefined);
+		this.#onRefresh = options.onRefresh;
 		this.#createKey = options.createKey ?? (() => globalThis.crypto.randomUUID());
-		this.#state = { kind: "idle", campaignId, revision };
+		this.#state = {
+			kind: "idle",
+			campaignId,
+			...(revision !== undefined && Number.isSafeInteger(revision) && revision >= 0 ? { revision } : {}),
+		};
 	}
 	get state(): InteractionState {
 		return this.#state;
@@ -155,7 +160,7 @@ export class PlayerInteractionSession {
 		if (current.kind !== "idle" && !isAbandonedIntent) throw new Error("Refresh and reconcile the current action before starting another.");
 		const generation = this.#generation;
 		const operation = (async (): Promise<CommandResponse> => {
-			const revision = current.revision ?? (await this.#onRefresh(current.campaignId));
+			const revision = current.revision ?? (await this.#refreshRevision(current.campaignId));
 			if (!this.#isCurrent(generation, current.campaignId)) throw new Error("Campaign changed before the action could be sent.");
 			if (revision === undefined) throw new Error("Refresh the player view before starting an action; its current revision is unavailable.");
 			this.setRevision(revision);
@@ -186,11 +191,11 @@ export class PlayerInteractionSession {
 		const generation = this.#generation;
 		const attempt = current.attempt;
 		const operation = (async (): Promise<CommandResponse> => {
-			const revision = await this.#onRefresh(current.campaignId);
+			const revision = await this.#refreshRevision(current.campaignId);
 			if (!this.#isCurrent(generation, current.campaignId) || this.#state.kind !== "unconfirmed" || this.#state.attempt !== attempt) {
 				throw new Error("Campaign or recovery state changed before the action could be recovered.");
 			}
-			if (revision !== undefined) this.setRevision(revision);
+			this.setRevision(revision);
 			this.#publish({
 				kind: "recovering",
 				campaignId: current.campaignId,
@@ -243,11 +248,13 @@ export class PlayerInteractionSession {
 			message: "This action may already have committed. Stopping recovery does not undo it or prove it failed.",
 		});
 		try {
-			const revision = await this.#onRefresh(current.campaignId);
+			const revision = await this.#refreshRevision(current.campaignId);
 			const state = this.#abandonedState(abandoned);
 			if (!this.#isCurrent(generation, current.campaignId) || !state) return;
-			if (typeof revision === "number") this.setRevision(revision);
-			this.#publish({ ...state, reconciled: true });
+			this.setRevision(revision);
+			const refreshedState = this.#abandonedState(abandoned);
+			if (!refreshedState) return;
+			this.#publish({ ...refreshedState, reconciled: true });
 		} catch {
 			/* Keep writes blocked until an explicit reconciliation succeeds. */
 		}
@@ -277,15 +284,15 @@ export class PlayerInteractionSession {
 		const generation = this.#generation;
 		const campaignId = current.campaignId;
 		try {
-			const refreshedRevision = await this.#onRefresh(campaignId);
-			const revision = typeof refreshedRevision === "number" ? refreshedRevision : undefined;
+			const revision = await this.#refreshRevision(campaignId);
 			if (!this.#isCurrent(generation, campaignId) || this.#state !== current) return;
 			if (current.kind === "abandoned") {
-				if (typeof revision === "number") this.setRevision(revision);
-				this.#publish({ ...current, reconciled: true });
+				this.setRevision(revision);
+				const refreshedState = this.#abandonedState(current.attempt);
+				if (!refreshedState) return;
+				this.#publish({ ...refreshedState, reconciled: true });
 			} else {
-				const nextRevision = current.revision === undefined ? revision : revision === undefined ? current.revision : Math.max(current.revision, revision);
-				this.#publish({ kind: "idle", campaignId, revision: nextRevision });
+				this.#publish({ kind: "idle", campaignId, revision: Math.max(current.revision ?? 0, revision) });
 			}
 		} catch {
 			if (this.#isCurrent(generation, campaignId) && this.#state === current)
@@ -345,9 +352,8 @@ export class PlayerInteractionSession {
 						message: "The action could not be confirmed. Refresh the player view and reconcile before another change.",
 					});
 					try {
-						const revision = await this.#onRefresh(valid.campaignId);
-						if (this.#isCurrent(generation, valid.campaignId) && this.#state.kind === "unresolved" && this.#state.attempt === valid && revision !== undefined)
-							this.setRevision(revision);
+						const revision = await this.#refreshRevision(valid.campaignId);
+						if (this.#isCurrent(generation, valid.campaignId) && this.#state.kind === "unresolved" && this.#state.attempt === valid) this.setRevision(revision);
 					} catch {
 						/* Keep the action unresolved until an explicit refresh succeeds. */
 					}
@@ -359,19 +365,11 @@ export class PlayerInteractionSession {
 					/* The confirmed receipt remains authoritative for this mount. */
 				}
 				try {
-					const refreshedRevision = await this.#onRefresh(valid.campaignId);
-					const revision = typeof refreshedRevision === "number" ? refreshedRevision : undefined;
+					const revision = await this.#refreshRevision(valid.campaignId);
 					if (this.#isCurrent(generation, valid.campaignId) && this.#state.kind === "sending" && this.#state.attempt === valid) {
 						const knownRevision = this.#state.revision;
 						const receiptRevision = response.revision;
-						const nextRevision =
-							knownRevision === undefined
-								? receiptRevision === undefined
-									? revision
-									: revision === undefined
-										? receiptRevision
-										: Math.max(receiptRevision, revision)
-								: Math.max(knownRevision, receiptRevision ?? 0, revision ?? 0);
+						const nextRevision = Math.max(knownRevision ?? 0, receiptRevision ?? 0, revision);
 						this.#publish({ kind: "idle", campaignId: valid.campaignId, revision: nextRevision });
 					}
 				} catch {
@@ -404,6 +402,15 @@ export class PlayerInteractionSession {
 		}
 	}
 
+	#refreshRevision(campaignId: string): Promise<number> {
+		if (!this.#onRefresh) throw new Error("Player-view refresh is required before retrying or enabling writes.");
+		return this.#onRefresh(campaignId).then((revision) => {
+			if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Player-view refresh did not return a valid current revision.");
+			const knownRevision = this.#state.revision;
+			if (knownRevision !== undefined && revision < knownRevision) throw new Error("Player-view refresh returned an older revision.");
+			return revision;
+		});
+	}
 	#makeRequest(command: Command, campaignId: string, revision: number): CommandRequest {
 		if (!playerMutationTypes[command.type] || !("campaignId" in command) || command.campaignId !== campaignId)
 			throw new Error("This operation is not available in the player interaction session.");

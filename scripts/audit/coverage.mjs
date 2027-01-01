@@ -35,7 +35,7 @@ function listFiles(directory) {
 	return entries.flatMap((entry) => {
 		if (entry.isDirectory() && ["node_modules", "dist", "docs", ".tmp", "coverage"].includes(entry.name)) return [];
 		const file = path.join(directory, entry.name);
-		return entry.isDirectory() ? listFiles(file) : entry.isFile() && /\.(ts|mjs)$/.test(entry.name) ? [file] : [];
+		return entry.isDirectory() ? listFiles(file) : entry.isFile() && /\.(tsx?|mjs)$/.test(entry.name) ? [file] : [];
 	});
 }
 function relative(file) {
@@ -46,6 +46,7 @@ function isEligible(file) {
 	const rel = relative(file);
 	if (
 		name.endsWith(".test.ts") ||
+		name.endsWith(".test.tsx") ||
 		name.endsWith(".test.mjs") ||
 		name.endsWith(".d.ts") ||
 		/\.generated\.ts$/.test(name) ||
@@ -53,13 +54,13 @@ function isEligible(file) {
 	)
 		return false;
 	if (/(^|\/)(test|tests|fixtures)\//.test(rel)) return false;
-	if (rel.startsWith("packages/") && (/^packages\/[^/]+\/src\/.+\.ts$/.test(rel) || /^packages\/[^/]+\/scripts\/.+\.mjs$/.test(rel))) return true;
+	if (rel.startsWith("packages/") && (/^packages\/[^/]+\/src\/.+\.tsx?$/.test(rel) || /^packages\/[^/]+\/scripts\/.+\.mjs$/.test(rel))) return true;
 	return /^site\/src\/.+\.ts$/.test(rel) || rel === "site/build.mjs" || /^manual\/[^/]+\.(mjs|ts)$/.test(rel) || /^scripts\/.+\.mjs$/.test(rel);
 }
 function exclusionReason(file) {
 	const name = path.basename(file);
 	const rel = relative(file);
-	if (name.endsWith(".test.ts") || name.endsWith(".test.mjs")) return "test file";
+	if (name.endsWith(".test.ts") || name.endsWith(".test.tsx") || name.endsWith(".test.mjs")) return "test file";
 	if (name.endsWith(".d.ts")) return "declaration file";
 	if (name.endsWith(".generated.ts") || rel === "packages/guidance/src/generated.ts") return "generated source";
 	if (/(^|\/)(test|tests|fixtures)\//.test(rel)) return "test fixture";
@@ -251,6 +252,8 @@ if (process.env.PORTENTS_COVERAGE_HELPERS_ONLY !== "1") {
 	env.NODE_OPTIONS = [env.NODE_OPTIONS, reporterOptions].filter(Boolean).join(" ");
 	const include = [
 		"packages/**/src/**/*.ts",
+		"packages/**/src/**/*.tsx",
+		"packages/ui/.react-test-*/**/*.mjs",
 		"packages/**/scripts/**/*.mjs",
 		"site/src/**/*.ts",
 		"site/build.mjs",
@@ -260,6 +263,7 @@ if (process.env.PORTENTS_COVERAGE_HELPERS_ONLY !== "1") {
 	];
 	const exclude = [
 		"**/*.test.ts",
+		"**/*.test.tsx",
 		"**/*.test.mjs",
 		"**/*.d.ts",
 		"**/*.generated.ts",
