@@ -67,7 +67,7 @@ export function createAppBridge(resourceId: string, callTool: ToolCall, storage?
 			const slot = key(campaignId);
 			return decode(memory.get(slot) ?? storage?.getItem(slot), campaignId);
 		},
-		async saveAttempt(attempt) {
+		async saveAttempt(attempt, mode) {
 			const safe = validate(attempt, attempt.campaignId);
 			const slot = key(safe.campaignId);
 			const raw = JSON.stringify(safe);
@@ -78,13 +78,21 @@ export function createAppBridge(resourceId: string, callTool: ToolCall, storage?
 						memory.delete(slot);
 						return "conflict";
 					}
-					if (!saved && safe.recovery === "abandoned") return false;
-					storage.setItem(slot, raw);
-					memory.set(slot, raw);
-					return true;
+					if (mode === "retry") {
+						if (saved) return true;
+					} else {
+						if (!saved && safe.recovery === "abandoned") return false;
+						storage.setItem(slot, raw);
+						memory.delete(slot);
+						return true;
+					}
 				}
 			} catch {
 				// A failed durable write still permits active recovery in this view.
+			}
+			if (mode === "retry") {
+				// The cache holds only attempts that were never saved to storage.
+				return decode(memory.get(slot), safe.campaignId)?.request.idempotencyKey === safe.request.idempotencyKey ? false : "conflict";
 			}
 			if (safe.recovery === "active") memory.set(slot, raw);
 			return false;

@@ -317,7 +317,7 @@ export class PlayerInteractionSession {
 				throw new Error("Recovery state changed before checkpointing.");
 			let saved: Awaited<ReturnType<UiBridge["saveAttempt"]>> = false;
 			try {
-				saved = await this.#bridge.saveAttempt(valid);
+				saved = await this.#bridge.saveAttempt(valid, expectedKind === "recovering" ? "retry" : undefined);
 			} catch {
 				// An unavailable checkpoint can still be recovered in memory.
 			}
@@ -325,7 +325,7 @@ export class PlayerInteractionSession {
 				? this.#state.kind === expectedKind && this.#state.attempt === attempt
 				: this.#state.kind === "idle" || (this.#state.kind === "abandoned" && this.#state.reconciled);
 			if (saved === "conflict") {
-				const message = "The saved action changed in another view. Reopen this view to check its recovery status.";
+				const message = "The saved action changed or could not be verified. Reopen this view to check its recovery status.";
 				if (this.#isCurrent(generation, valid.campaignId) && stateMatches)
 					this.#publish({ kind: "unavailable", campaignId: valid.campaignId, revision: this.#state.revision, message });
 				throw new Error(message);

@@ -13,7 +13,7 @@ export interface UiBridge {
 	readonly resourceId: string;
 	execute(request: CommandRequest): Promise<CommandResponse>;
 	loadAttempt(campaignId: string): Promise<PendingUiAttempt | undefined>;
-	/** Returns true for a durable save, false for memory-only recovery, or "conflict" when the saved attempt makes this write stale. */
-	saveAttempt(attempt: PendingUiAttempt): Promise<boolean | "conflict">;
+	/** Returns true for durable recovery, false for memory-only recovery, or "conflict" when the attempt is stale. */
+	saveAttempt(attempt: PendingUiAttempt, mode?: "retry"): Promise<boolean | "conflict">;
 	clearAttempt(campaignId: string, idempotencyKey?: string): Promise<void>;
 }

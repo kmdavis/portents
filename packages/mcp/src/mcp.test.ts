@@ -71,11 +71,11 @@ it("keeps a newer App checkpoint when a second bridge receives a late receipt", 
 		request: { ...old.request, idempotencyKey: "new-attempt", command: { type: "campaign.roll.decline", campaignId, requestId: "new-roll" } },
 	};
 	assert.equal(await second.saveAttempt(next), true);
-	assert.equal(await first.saveAttempt(old), "conflict");
-	assert.equal(await first.saveAttempt({ ...old, recovery: "abandoned" }), "conflict");
 	deliver({ structuredContent: { version: 2, revision: 5, result: { type: "redacted" } } });
 	await recovery;
 	assert.deepEqual(await first.loadAttempt(campaignId), next);
+	assert.equal(await first.saveAttempt(old), "conflict");
+	assert.equal(await first.saveAttempt({ ...old, recovery: "abandoned" }), "conflict");
 	const reopened = new PlayerInteractionSession(
 		{ bridge: createAppBridge(resourceId, async () => assert.fail("Unexpected tool call"), storage) },
 		campaignId,
@@ -117,6 +117,47 @@ it("blocks a pending App retry when another view stops the same saved action", a
 	assert.equal(remounted.state.kind, "abandoned");
 	await assert.rejects(remounted.recover(), /Only an unconfirmed action/);
 	assert.deepEqual(calls, []);
+});
+
+it("blocks a pending App retry after another view confirms and clears the saved action", async () => {
+	const storage = checkpointStorage();
+	const calls: string[] = [];
+	const bridgeFor = (view: string) =>
+		createAppBridge(
+			resourceId,
+			async (name) => {
+				calls.push(view + "/" + name);
+				if (view === "first") throw new Error("Lost reply");
+				return { structuredContent: { version: 2, revision: 5, result: { type: "redacted" } } };
+			},
+			storage,
+		);
+	const first = bridgeFor("first");
+	const second = bridgeFor("second");
+	let resumeRefresh!: (revision: number) => void;
+	const firstRefresh = new Promise<number>((resolve) => {
+		resumeRefresh = resolve;
+	});
+	const waiting = new PlayerInteractionSession({ bridge: first, onRefresh: () => firstRefresh }, campaignId, 7);
+	const confirming = new PlayerInteractionSession({ bridge: second, onRefresh: async () => 7 }, campaignId, 7);
+	assert.equal(await second.saveAttempt(checkpoint), true);
+	await waiting.restore();
+	await confirming.restore();
+
+	const retry = waiting.recover();
+	await confirming.recover();
+	assert.equal(confirming.state.kind, "idle");
+	const remountBridge = bridgeFor("remounted");
+	assert.equal(await remountBridge.loadAttempt(campaignId), undefined);
+	resumeRefresh(7);
+	await assert.rejects(retry, /saved action changed/);
+	assert.equal(waiting.state.kind, "unavailable");
+
+	const remounted = new PlayerInteractionSession({ bridge: remountBridge }, campaignId, 7);
+	assert.equal(await remounted.restore(), undefined);
+	assert.equal(remounted.state.kind, "idle");
+	await assert.rejects(remounted.recover(), /Only an unconfirmed action/);
+	assert.deepEqual(calls, ["second/portents_player_roll_resolve"]);
 });
 
 it("still retries a checkpoint held only in App memory", async () => {
