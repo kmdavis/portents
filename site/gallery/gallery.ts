@@ -11,6 +11,33 @@ type Runtime = { dispose(): void };
 const sections = ["Design system", "Gameplay", "Integration"];
 const registry = new Map<ComponentId, { section: string; label: string; scenarios: Map<string, ScenarioFactory> }>();
 const emptyRuntime: Runtime = { dispose() {} };
+const defaultExpanded = new Set([...sections, ...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge"]]);
+let expandedPreferences: Set<string> | undefined;
+let hasStoredExpansionState = false;
+function readExpandedPreferences(): Set<string> {
+	if (expandedPreferences) return expandedPreferences;
+	try {
+		const stored = localStorage.getItem("gallery-expanded-sections");
+		hasStoredExpansionState = stored !== null;
+		const values: unknown = stored ? JSON.parse(stored) : [...defaultExpanded];
+		expandedPreferences = new Set(Array.isArray(values) ? values.filter((value): value is string => typeof value === "string") : defaultExpanded);
+	} catch {
+		hasStoredExpansionState = false;
+		expandedPreferences = new Set(defaultExpanded);
+	}
+	return expandedPreferences;
+}
+function setExpandedPreference(id: string, expanded: boolean): void {
+	const preferences = readExpandedPreferences();
+	hasStoredExpansionState = true;
+	if (expanded) preferences.add(id);
+	else preferences.delete(id);
+	try {
+		localStorage.setItem("gallery-expanded-sections", JSON.stringify([...preferences]));
+	} catch {
+		/* Navigation remains available for this page session. */
+	}
+}
 const allowed = (id: ComponentId, section: string, label: string, scenarios: Record<string, ScenarioFactory>) =>
 	registry.set(id, { section, label, scenarios: new Map(Object.entries(scenarios)) });
 
@@ -511,6 +538,7 @@ function parseLocation() {
 	const rawViewport = params.get("viewport") ?? "fluid";
 	const rawDirection = params.get("direction") ?? "ltr";
 	const rawMotion = params.get("motion") ?? "system";
+	const preview = params.get("preview") === "1";
 	return {
 		componentId,
 		scenarioId,
@@ -518,13 +546,16 @@ function parseLocation() {
 		viewport: viewports.includes(rawViewport) ? rawViewport : "fluid",
 		direction: directions.includes(rawDirection) ? rawDirection : "ltr",
 		motion: motions.includes(rawMotion) ? rawMotion : "system",
+		preview,
 		invalid: !themes.includes(rawTheme) || !viewports.includes(rawViewport) || !directions.includes(rawDirection) || !motions.includes(rawMotion),
 	};
 }
 function writeUrl(componentId: string, scenarioId: string, next: Partial<ReturnType<typeof parseLocation>>) {
 	const current = parseLocation();
 	const value = { ...current, ...next };
-	location.hash = `#${componentId}/${scenarioId}?theme=${value.theme}&viewport=${value.viewport}&direction=${value.direction}&motion=${value.motion}`;
+	const params = new URLSearchParams({ theme: value.theme, viewport: value.viewport, direction: value.direction, motion: value.motion });
+	if (value.preview) params.set("preview", "1");
+	location.hash = `#${componentId}/${scenarioId}?${params}`;
 }
 let active: Runtime | undefined;
 let mediaListener: (() => void) | undefined;
@@ -537,6 +568,7 @@ function render() {
 	const actualTheme = state.theme === "system" ? (systemDark ? "dark" : "light") : state.theme;
 	document.body.dataset.theme = actualTheme;
 	document.body.dataset.motion = state.motion;
+	document.body.classList.toggle("gallery-preview-only", state.preview);
 	root.replaceChildren();
 	const componentId = state.componentId as ComponentId | undefined;
 	if (!componentId) {
@@ -546,19 +578,37 @@ function render() {
 		const nav = el("nav");
 		nav.className = "gallery-nav";
 		nav.setAttribute("aria-label", "Gallery sections");
+		const expanded = readExpandedPreferences();
 		for (const section of sections) {
-			nav.append(el("h2", section));
-			for (const [id, item] of registry)
-				if (item.section === section) {
-					const a = el("a", item.label);
-					a.href = `#${id}/${item.scenarios.keys().next().value}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
-					nav.append(a);
-					for (const scenario of item.scenarios.keys()) {
-						const sub = el("a", `${id}/${scenario}`);
-						sub.href = `#${id}/${scenario}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
-						nav.append(sub);
-					}
+			const group = el("details");
+			group.open = expanded.has(section);
+			group.addEventListener("toggle", () => {
+				setExpandedPreference(section, group.open);
+			});
+			const summary = el("summary", section);
+			group.append(summary);
+			for (const [id, item] of registry) {
+				if (item.section !== section) continue;
+				const componentLink = el("a", item.label);
+				componentLink.href = `#${id}/${item.scenarios.keys().next().value}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+				group.append(componentLink);
+				const nested = el("details");
+				nested.className = "gallery-nav__component";
+				nested.open = expanded.has(id);
+				nested.addEventListener("toggle", () => {
+					setExpandedPreference(id, nested.open);
+				});
+				const nestedSummary = el("summary", `${item.label} scenarios`);
+				nested.append(nestedSummary);
+				for (const scenario of item.scenarios.keys()) {
+					const link = el("a", scenario);
+					link.setAttribute("aria-label", `${id}/${scenario}`);
+					link.href = `#${id}/${scenario}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+					nested.append(link);
 				}
+				group.append(nested);
+			}
+			nav.append(group);
 		}
 		const panel = el("section");
 		panel.className = "gallery-panel";
@@ -580,8 +630,9 @@ function render() {
 		root.append(el("h1", "Scenario not found"), back);
 		return;
 	}
-	const back = el("a", "← Gallery index");
-	back.href = `#?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+	const params = new URLSearchParams({ theme: state.theme, viewport: state.viewport, direction: state.direction, motion: state.motion });
+	const back = el("a", state.preview ? "← Return to gallery" : "← Gallery index");
+	back.href = `#?${params}`;
 	const heading = el("h1", `${item.label} · ${scenarioId}`);
 	const controls = el("div");
 	controls.className = "gallery-controls";
@@ -626,8 +677,57 @@ function render() {
 	stage.dir = state.direction;
 	stage.dataset.theme = actualTheme;
 	if (state.viewport !== "fluid") stage.style.setProperty("--preview-width", `${state.viewport}px`);
-	root.append(back, heading, controls, reset, notice, scenarioNav, stage);
+	if (state.preview) {
+		document.body.classList.add("gallery-preview-only");
+		root.append(back, heading, stage);
+	} else {
+		document.body.classList.remove("gallery-preview-only");
+		const preview = el("a", "Open preview-only mode");
+		preview.href = `#${componentId}/${scenarioId}?${new URLSearchParams({ theme: state.theme, viewport: state.viewport, direction: state.direction, motion: state.motion, preview: "1" })}`;
+		preview.setAttribute("aria-label", "Open isolated preview-only mode");
+		const nav = el("nav");
+		nav.className = "gallery-nav";
+		nav.setAttribute("aria-label", "Gallery sections");
+		for (const section of sections) {
+			const group = el("details");
+			const expanded = readExpandedPreferences();
+			group.open = hasStoredExpansionState ? expanded.has(section) || section === item.section : section === item.section;
+			group.addEventListener("toggle", () => setExpandedPreference(section, group.open));
+			group.append(el("summary", section));
+			for (const [id, entry] of registry) {
+				if (entry.section !== section) continue;
+				const link = el("a", entry.label);
+				link.href = `#${id}/${entry.scenarios.keys().next().value}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+				group.append(link);
+				const nested = el("details");
+				nested.className = "gallery-nav__component";
+				const expanded = readExpandedPreferences();
+				nested.open = hasStoredExpansionState ? expanded.has(id) || id === componentId : id === componentId;
+				nested.addEventListener("toggle", () => setExpandedPreference(id, nested.open));
+				nested.append(el("summary", `${entry.label} scenarios`));
+				for (const name of entry.scenarios.keys()) {
+					const scenarioLink = el("a", name);
+					scenarioLink.href = `#${id}/${name}?theme=${state.theme}&viewport=${state.viewport}&direction=${state.direction}&motion=${state.motion}`;
+					if (id === componentId && name === scenarioId) {
+						scenarioLink.setAttribute("aria-current", "page");
+						scenarioLink.setAttribute("aria-label", `${id}/${name}`);
+					}
+					nested.append(scenarioLink);
+				}
+				group.append(nested);
+			}
+			nav.append(group);
+		}
+		const content = el("section");
+		content.className = "gallery-panel";
+		content.append(back, preview, heading, controls, reset, notice, scenarioNav, stage);
+		const layout = el("div");
+		layout.className = "gallery-layout";
+		layout.append(nav, content);
+		root.append(layout);
+	}
 	active = factory(stage, scenarioId);
+	document.body.classList.toggle("gallery-preview-only", state.preview);
 	if (state.theme === "system") {
 		mediaListener = () => {
 			const theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

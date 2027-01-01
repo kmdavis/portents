@@ -39,6 +39,100 @@ test("index and production button scenario are navigable", async ({ page }) => {
 	await expect(page.locator(".gallery-notice")).toHaveText("Synthetic fixtures · simulated bridge; not real-host verification");
 });
 
+test("hierarchical navigation retains expansion and marks the active page", async ({ page }) => {
+	await page.goto("/");
+	const section = page.locator(".gallery-nav > details").filter({ has: page.getByText("Design system", { exact: true }) });
+	await expect(section).toHaveJSProperty("open", true);
+	await section.locator(":scope > summary").click();
+	await expect(section).toHaveJSProperty("open", false);
+	await page.reload();
+	const restored = page.locator(".gallery-nav > details").filter({ has: page.getByText("Design system", { exact: true }) });
+	await expect(restored).toHaveJSProperty("open", false);
+	await restored.locator(":scope > summary").focus();
+	await page.keyboard.press("Enter");
+	await expect(restored).toHaveJSProperty("open", true);
+	await restored.getByRole("link", { name: "Buttons", exact: true }).click();
+	await expect(page.locator('.gallery-nav a[aria-current="page"]')).toHaveCount(1);
+	await expect(page.locator('.gallery-nav a[aria-current="page"]')).toHaveText("normal");
+});
+
+test("focused navigation shares expansion state across disclosures", async ({ page }) => {
+	await page.goto("/#buttons/normal");
+	const nav = page.getByRole("navigation", { name: "Gallery sections" });
+	const cards = nav.locator("details.gallery-nav__component").filter({ has: page.getByText("Cards scenarios", { exact: true }) });
+	const forms = nav.locator("details.gallery-nav__component").filter({ has: page.getByText("Form scenarios", { exact: true }) });
+	await cards.locator(":scope > summary").click();
+	await forms.locator(":scope > summary").click();
+	await page.goto("/");
+	await expect(
+		page.locator(".gallery-nav details.gallery-nav__component").filter({ has: page.getByText("Cards scenarios", { exact: true }) }),
+	).toHaveJSProperty("open", true);
+	await expect(page.locator(".gallery-nav details.gallery-nav__component").filter({ has: page.getByText("Form scenarios", { exact: true }) })).toHaveJSProperty(
+		"open",
+		true,
+	);
+});
+
+test("gallery navigation works when local storage is denied", async ({ page }) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(window, "localStorage", {
+			configurable: true,
+			get() {
+				throw new DOMException("Blocked", "SecurityError");
+			},
+		});
+	});
+	await page.goto("/");
+	await expect(page.getByRole("heading", { name: "Component gallery" })).toBeVisible();
+	await page.goto("/#buttons/normal");
+	await expect(page.getByRole("heading", { name: "Buttons · normal" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "buttons/normal" })).toBeVisible();
+});
+
+test("focused navigation opens the current path by default and active contrast follows theme", async ({ page }) => {
+	await page.goto("/#buttons/normal?theme=dark");
+	const nav = page.getByRole("navigation", { name: "Gallery sections" });
+	const design = nav.locator(":scope > details").filter({ has: page.getByText("Design system", { exact: true }) });
+	await expect(design).toHaveJSProperty("open", true);
+	await expect(nav.locator("details.gallery-nav__component").filter({ has: page.getByText("Buttons scenarios", { exact: true }) })).toHaveJSProperty(
+		"open",
+		true,
+	);
+	await expect(nav.locator("details.gallery-nav__component").filter({ has: page.getByText("Cards scenarios", { exact: true }) })).toHaveJSProperty(
+		"open",
+		false,
+	);
+	const active = nav.locator('a[aria-current="page"]');
+	await expect(active).toHaveText("normal");
+	await expect(active).toHaveCSS("color", "rgb(242, 244, 248)");
+	await expect(active).toHaveCSS("background-color", "rgb(57, 72, 94)");
+	await page.goto("/#buttons/normal?theme=light");
+	await expect(page.locator('.gallery-nav a[aria-current="page"]')).toHaveCSS("color", "rgb(24, 32, 43)");
+});
+
+test("direct link opens an isolated preview with a return path", async ({ page }) => {
+	await page.goto("/#buttons/normal?theme=dark&viewport=320&preview=1");
+	await expect(page.getByRole("heading", { name: "Buttons · normal" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "← Return to gallery" })).toBeVisible();
+	await expect(page.getByRole("navigation")).toHaveCount(0);
+	await expect(page.getByLabel("Theme")).toHaveCount(0);
+	await expect(page.locator(".gallery-stage")).toBeVisible();
+	await expect(page.locator("body")).toHaveAttribute("data-theme", "dark");
+	await page.getByRole("link", { name: "← Return to gallery" }).click();
+	await expect(page.getByRole("heading", { name: "Component gallery" })).toBeVisible();
+});
+
+test("navigation and preview remain usable at narrow widths", async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto("/#cards/normal?theme=light&viewport=320");
+	await expect(page.getByRole("navigation", { name: "Gallery sections" })).toBeVisible();
+	const dimensions = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+	expect(dimensions.width).toBeLessThanOrEqual(dimensions.client);
+	await page.getByRole("link", { name: "Open isolated preview-only mode" }).click();
+	await expect(page.getByRole("link", { name: "← Return to gallery" })).toBeVisible();
+	await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
 test("reset disposes and recreates the current production form", async ({ page }) => {
 	await page.goto("/#form/keyboard?theme=dark&viewport=320");
 	const field = page.getByLabel("Character name");
