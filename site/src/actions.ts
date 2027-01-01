@@ -43,8 +43,10 @@ export interface CampaignParams {
 	section?: string;
 	clock_name?: string;
 	day?: number;
-	dueDay?: number;
 	clearDeadline?: boolean;
+	dueDay?: number;
+	sourceId?: string;
+	clearSource?: boolean;
 	close?: "resolved" | "retired";
 	outcome?: string;
 	filled?: number;
@@ -168,6 +170,8 @@ export async function campaignAction(session: CampaignCommandSession, params: Ca
 				...(params.close === undefined ? {} : { close: params.close }),
 				...(params.outcome === undefined ? {} : { outcome: params.outcome }),
 				...(params.clearDeadline === undefined ? {} : { clearDeadline: params.clearDeadline }),
+				...(params.clearSource === undefined ? {} : { clearSource: params.clearSource }),
+				...(params.sourceId === undefined ? {} : { sourceId: params.sourceId }),
 				...(params.dueDay === undefined ? {} : { dueDay: params.dueDay }),
 				...(params.filled === undefined ? {} : { filled: params.filled }),
 				...(params.segments === undefined ? {} : { segments: params.segments }),
@@ -254,6 +258,8 @@ export async function sheetAction(session: CampaignCommandSession, params: Sheet
 }
 
 export interface RecallParams {
+	readonly reviewOffset?: number;
+	readonly offset?: number;
 	readonly id?: string;
 	readonly query?: string;
 	readonly kind?: string;
@@ -266,6 +272,8 @@ export async function recallAction(session: CampaignCommandSession, params: Reca
 		return commandText(
 			await dispatch(session, {
 				type: "recall",
+				...(params.reviewOffset === undefined ? {} : { reviewOffset: params.reviewOffset }),
+				...(params.offset === undefined ? {} : { offset: params.offset }),
 				campaignId: campaign.id,
 				...(params.id === undefined ? {} : { id: params.id }),
 				...(params.query === undefined ? {} : { query: params.query }),

@@ -632,6 +632,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 			campaign = current;
 			const lines: string[] = [];
 			if (context.agreements) lines.push(context.agreements);
+			if (context.corrections) lines.push(context.corrections);
 			if (context.decisions) lines.push(context.decisions);
 			if (context.encounters) lines.push(context.encounters);
 			if (context.timeline) lines.push(context.timeline);
@@ -1199,6 +1200,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				filled: Type.Optional(Type.Number()),
 				day: Type.Optional(Type.Integer({ minimum: 0 })),
 				clearDeadline: Type.Optional(Type.Boolean()),
+				clearSource: Type.Optional(Type.Boolean()),
+				sourceId: Type.Optional(Type.String()),
 				dueDay: Type.Optional(Type.Integer({ minimum: 0 })),
 				close: Type.Optional(Type.Union([Type.Literal("resolved"), Type.Literal("retired")])),
 				outcome: Type.Optional(Type.String()),
@@ -1293,6 +1296,8 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 						const clock = await command({
 							type: "campaign.clock",
 							...(params.clearDeadline === undefined ? {} : { clearDeadline: params.clearDeadline }),
+							...(params.clearSource === undefined ? {} : { clearSource: params.clearSource }),
+							...(params.sourceId === undefined ? {} : { sourceId: params.sourceId }),
 							...(params.dueDay === undefined ? {} : { dueDay: params.dueDay }),
 							...(params.close === undefined ? {} : { close: params.close }),
 							...(params.outcome === undefined ? {} : { outcome: params.outcome }),
@@ -1492,6 +1497,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				id: Type.Optional(Type.String({ description: "Exact stable resource id to read" })),
 				query: Type.Optional(Type.String({ description: "Words, name, or alias to find" })),
 				kind: Type.Optional(Type.String({ description: "Optional kind such as npc, place, faction, or thread" })),
+				reviewOffset: Type.Optional(Type.Integer({ minimum: 0 })),
 				updateOffset: Type.Optional(Type.Integer({ minimum: 0, description: "Read more direct updates with the same exact ID and returned updateOffset" })),
 				goalState: Type.Optional(StringEnum([...GOAL_STATES], { description: "Filter kind goal by state before paging" })),
 				offset: Type.Optional(Type.Integer({ minimum: 0, description: "Pass nextOffset from the previous search with unchanged filters" })),
@@ -1509,6 +1515,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 							...(params.id === undefined ? {} : { id: params.id }),
 							...(params.query === undefined ? {} : { query: params.query }),
 							...(params.kind === undefined ? {} : { kind: params.kind }),
+							...(params.reviewOffset === undefined ? {} : { reviewOffset: params.reviewOffset }),
 							...(params.updateOffset === undefined ? {} : { updateOffset: params.updateOffset }),
 							...(goalState === undefined ? {} : { goalState }),
 							...(params.offset === undefined ? {} : { offset: params.offset }),
@@ -1546,7 +1553,7 @@ export function createPortentsExtension(options: PortentsExtensionOptions = {}):
 				metadata: Type.Optional(
 					Type.Any({
 						description:
-							"Additional flat frontmatter Use private kind decision for terms, state and next or outcome per core guidance. For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
+							"Additional flat frontmatter Use private correction and correction-review per core guidance. Use private kind decision for terms, state and next or outcome per core guidance. For private kind encounter use the combat topic checkpoint with round, initiative, actor, combatants, effects, terrain, phase and next. For kind goal, metadata requires origin (commitment, aspiration or private plan), state (active, paused, resolved or abandoned), progress and nextQuestion. Optional targetLevel (number), milestone and journalId. Revise by path with complete metadata.",
 					}),
 				),
 			}),

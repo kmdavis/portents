@@ -285,6 +285,7 @@ function normalized(value: string): string {
 /** Participant identities are not trusted until the server has membership data. */
 export function resourceVisibleTo(resource: ResourceDocument, viewer: ResourceAudience): boolean {
 	if (viewer === "gm") return true;
+	if (resource.kind === "correction" || resource.kind === "correction-review") return false;
 	if (resource.kind === "encounter" || resource.kind === "decision") return false;
 	if (resource.supersedes && resource.metadata?.certainty === "possibility") return false;
 	if (resource.kind === "goal" && resource.metadata?.origin === "plan") return false;
@@ -390,6 +391,8 @@ export function formatResourceRecord(record: ResourceRecord): string {
 	if (resource.aliases?.length) lines.push(`- **Aliases:** ${resource.aliases.join(", ")}`);
 	if (resource.tags?.length) lines.push(`- **Tags:** ${resource.tags.join(", ")}`);
 	if (resource.links?.length) lines.push(`- **Links:** ${resource.links.map((id) => `\`${id}\``).join(", ")}`);
+	if (resource.kind === "correction") lines.push(`- **Correction reason:** ${resource.metadata?.reason}`);
+	if (resource.kind === "correction-review") lines.push(`- **Review:** ${JSON.stringify(resource.metadata)}`);
 	if (resource.kind === "decision") lines.push(`- **Decision:** ${JSON.stringify(resource.metadata ?? {})}`);
 	if (resource.kind === "encounter") lines.push(`- **Checkpoint:** ${JSON.stringify(resource.metadata ?? {})}`);
 	if (resource.kind === "goal") {

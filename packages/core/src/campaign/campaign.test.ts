@@ -555,6 +555,17 @@ it("archives a clarified legacy decision and retains its original account", asyn
 	assert.doesNotMatch(await reopened.brief(), /Incomplete decision/);
 	assert.match(await reopened.requireRecallById(id), /Clarified that no deal.*Original question/s);
 });
+it("rejects an oversized correction before writing and permits retry at the same path", async () => {
+	const { d, campaign } = await fresh();
+	const source = await campaign.rememberResource({ kind: "note", name: "Ford" });
+	for (let i = 0; i < 12; i++) await campaign.rememberResource({ kind: "thread", name: "Linked plan " + i, links: [source.resource.id] });
+	const input = { kind: "correction", name: "Ford correction", supersedes: source.resource.id, metadata: { certainty: "confirmed", reason: "Clarified" } };
+	await assert.rejects(campaign.rememberResource({ ...input, body: "A".repeat(199680) }), /Serialized resource/);
+	const reopened = await Campaign.open(d, campaign.slug);
+	assert.equal((await reopened.listResources("correction")).length, 0);
+	const saved = await reopened.rememberResource({ ...input, body: "South ford" });
+	assert.equal((saved.resource.metadata?.affected as string[]).length, 12);
+});
 
 describe("clocks", () => {
 	let campaign: Campaign;

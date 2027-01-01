@@ -759,10 +759,17 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 							: {};
 					characters.push({ name: sheet.data.name, status, ...(!gm && sheet.body ? { sheet: sheet.body } : {}) });
 				}
+				const corrections = gm ? await campaign.correctionSummary() : "";
 				const decisions = gm ? await campaign.decisionSummary() : "";
 				const encounters = gm ? await campaign.encounterSummary() : "";
 				const records = (await campaign.allResources()).filter(
-					({ resource }) => resource.kind !== "decision" && resource.kind !== "encounter" && resource.kind !== "goal" && (gm || resource.kind !== "map"),
+					({ resource }) =>
+						resource.kind !== "correction" &&
+						resource.kind !== "correction-review" &&
+						resource.kind !== "decision" &&
+						resource.kind !== "encounter" &&
+						resource.kind !== "goal" &&
+						(gm || resource.kind !== "map"),
 				);
 				const resources = queryResourceRecords(records, { audience: gm ? "gm" : "all", limit: 100 }).map(({ resource }) => ({
 					id: resource.id,
@@ -825,6 +832,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						? {
 								agreements: campaign.agreements(),
 								activeGoals: await campaign.goalSummary(),
+								...(corrections ? { corrections } : {}),
 								...(decisions ? { decisions } : {}),
 								...(encounters ? { encounters } : {}),
 								...(campaign.timeline() ? { timeline: campaign.timeline() } : {}),
@@ -897,7 +905,7 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 			case "recall": {
 				const campaign = await getCampaign(command.campaignId);
 				if (command.id !== undefined) {
-					return text(await campaign.requireRecallById(command.id, command.updateOffset));
+					return text(await campaign.requireRecallById(command.id, command.updateOffset, command.reviewOffset));
 				}
 				return text(
 					await campaign.recallForGM({ text: command.query, kind: command.kind, goalState: command.goalState, limit: command.limit, offset: command.offset }),

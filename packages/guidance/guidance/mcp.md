@@ -96,3 +96,8 @@ Check unfinished decisions in `portents_gm_brief`, read by exact ID with
 decision workflow. For staged changes use `portents_sheet_status` with
 character and status from the checkpoint patch, its original expectedRevision
 and retryKey as idempotencyKey. Never treat an unanswered choice as consent.
+
+Use `portents_remember` for a private correction or correction-review per
+core guidance. Link facts with resource links or `portents_clock` sourceId.
+Read the correction with `portents_gm_recall` by id and follow reviewOffset.
+Recheck `portents_gm_brief` after review.
