@@ -23,13 +23,19 @@ it("keeps a newer App checkpoint when a second bridge receives a late receipt", 
 		removeItem: (slot: string) => void slots.delete(slot),
 	};
 	const resourceId = "https://portents.test/mcp";
-	const receipt = Promise.withResolvers<{ structuredContent: CommandResponse }>();
-	const sent = Promise.withResolvers<void>();
+	let deliver!: (response: { structuredContent: CommandResponse }) => void;
+	const receipt = new Promise<{ structuredContent: CommandResponse }>((resolve) => {
+		deliver = resolve;
+	});
+	let markSent!: () => void;
+	const sent = new Promise<void>((resolve) => {
+		markSent = resolve;
+	});
 	const first = createAppBridge(
 		resourceId,
 		() => {
-			sent.resolve();
-			return receipt.promise;
+			markSent();
+			return receipt;
 		},
 		storage,
 	);
@@ -51,7 +57,7 @@ it("keeps a newer App checkpoint when a second bridge receives a late receipt", 
 	const session = new PlayerInteractionSession({ bridge: first, onRefresh: async () => 7 }, campaignId, 7);
 	await session.restore();
 	const recovery = session.recover();
-	await sent.promise;
+	await sent;
 
 	await second.clearAttempt(campaignId, old.request.idempotencyKey);
 	const next: PendingUiAttempt = {
@@ -61,7 +67,7 @@ it("keeps a newer App checkpoint when a second bridge receives a late receipt", 
 	assert.equal(await second.saveAttempt(next), true);
 	assert.equal(await first.saveAttempt(old), false);
 	assert.equal(await first.saveAttempt({ ...old, recovery: "abandoned" }), false);
-	receipt.resolve({ structuredContent: { version: 2, revision: 5, result: { type: "redacted" } } });
+	deliver({ structuredContent: { version: 2, revision: 5, result: { type: "redacted" } } });
 	await recovery;
 	assert.deepEqual(await first.loadAttempt(campaignId), next);
 	const reopened = new PlayerInteractionSession(
