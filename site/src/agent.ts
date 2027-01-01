@@ -173,6 +173,7 @@ export async function stateDigest(session: ServerSession): Promise<string | unde
 	}
 
 	if (context.scene) lines.push(`Scene: ${Object.values(context.scene).filter(Boolean).join(" · ")}`);
+	if (context.timeline) lines.push(context.timeline);
 	if (context.clocks.length > 0) {
 		lines.push(`Clocks: ${context.clocks.map((clock) => `${clock.name} ${clock.filled}/${clock.segments}`).join(" · ")}`);
 	}

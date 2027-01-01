@@ -397,13 +397,16 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 				await (await getCampaign(command.campaignId)).journal(command.heading, command.body, command.audience);
 				return { type: "empty" };
 			case "campaign.scene":
-				await (await getCampaign(command.campaignId)).setScene({
-					summary: command.summary,
-					...(command.location === undefined ? {} : { location: command.location }),
-					...(command.time === undefined ? {} : { time: command.time }),
-					...(command.tension === undefined ? {} : { tension: command.tension }),
-					...(command.audience === undefined ? {} : { audience: command.audience }),
-				});
+				await (await getCampaign(command.campaignId)).setScene(
+					{
+						summary: command.summary,
+						...(command.location === undefined ? {} : { location: command.location }),
+						...(command.time === undefined ? {} : { time: command.time }),
+						...(command.tension === undefined ? {} : { tension: command.tension }),
+						...(command.audience === undefined ? {} : { audience: command.audience }),
+					},
+					command.day,
+				);
 				return { type: "empty" };
 			case "campaign.world": {
 				const campaign = await getCampaign(command.campaignId);
@@ -423,10 +426,11 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 			case "campaign.clock": {
 				const clock = await (await getCampaign(command.campaignId)).setClock(
 					command.name,
-					command.filled ?? 0,
+					command.filled,
 					command.segments,
 					command.body,
 					command.audience,
+					command,
 				);
 				return {
 					type: "clock",
@@ -809,7 +813,14 @@ async function executeCommandRaw(session: GameSession, input: unknown, options: 
 						: !gm && campaign.pendingRoll?.id && (await campaign.readRollAction(campaign.pendingRoll.id))?.audience === "player"
 							? { pendingRoll: campaign.pendingRoll }
 							: {}),
-					...(gm ? { agreements: campaign.agreements(), activeGoals: await campaign.goalSummary(), recentJournal: await campaign.recentJournal(3) } : {}),
+					...(gm
+						? {
+								agreements: campaign.agreements(),
+								activeGoals: await campaign.goalSummary(),
+								...(campaign.timeline() ? { timeline: campaign.timeline() } : {}),
+								recentJournal: await campaign.recentJournal(3),
+							}
+						: {}),
 					recentLedger: gm
 						? campaign.ledger
 								.recent(10)

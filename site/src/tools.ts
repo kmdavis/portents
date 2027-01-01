@@ -286,6 +286,11 @@ export function portentsTools(
 				tension?: string;
 				section?: string;
 				clock_name?: string;
+				day?: number;
+				dueDay?: number;
+				clearDeadline?: boolean;
+				close?: "resolved" | "retired";
+				outcome?: string;
 				filled?: number;
 				segments?: number;
 			}>({
@@ -309,6 +314,11 @@ export function portentsTools(
 					tension: str("Scene mood or combat state"),
 					section: { type: "string", enum: ["NPCs", "Places", "Threads", "Factions"], description: "Legacy world.md section" },
 					clock_name: str("Clock name"),
+					day: num("Absolute fictional day for scene"),
+					clearDeadline: { type: "boolean" },
+					dueDay: num("Absolute deadline for clock"),
+					close: { type: "string", enum: ["resolved", "retired"] },
+					outcome: str("Private clock closure outcome"),
 					filled: num("Segments filled"),
 					segments: num("Segments total"),
 				},

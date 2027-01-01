@@ -513,6 +513,22 @@ describe("clocks", () => {
 		assert.match(text, /▰▰▱▱▱▱ 2\/6 — then the causeway floods/);
 	});
 
+	it("rejects an invalid outcome without changing the clock and clears a deadline in place", async () => {
+		const { campaign, d } = await fresh();
+		await campaign.setClock("Blockade", 3, 6, undefined, "all", { dueDay: 5 });
+		await assert.rejects(
+			campaign.setClock("Blockade", undefined, undefined, undefined, undefined, { close: "resolved", outcome: "Gate closed\nFerry diverted" }),
+			/single line/,
+		);
+		for (const current of [campaign, await Campaign.open(d, campaign.slug)]) assert.equal(current.clocks[0]?.filled, 3);
+		await campaign.setClock("Blockade", undefined, undefined, undefined, undefined, { clearDeadline: true });
+		await campaign.setScene({ summary: "Return" }, 6);
+		const reopened = await Campaign.open(d, campaign.slug);
+		assert.deepEqual(reopened.clocks, [{ name: "Blockade", filled: 3, segments: 6, audience: "all" }]);
+		assert.doesNotMatch(reopened.timeline(), /DUE/);
+		await reopened.setClock("Blockade", undefined, undefined, undefined, undefined, { close: "resolved", outcome: "Gate closed" });
+		assert.equal(reopened.clocks.length, 0);
+	});
 	it("advances by steps", async () => {
 		await campaign.setClock("Tide", 0, 4);
 		assert.equal((await campaign.tickClock("Tide")).filled, 1);

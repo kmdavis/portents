@@ -169,3 +169,14 @@ covers less than the full rulebook. When you are unsure of a rule:
 When the player stops, or after any long scene:
 
 Persist journal, reusable facts, sheet status and clocks using the active integration's supported tools and deliberate audiences. Rehydrate the current brief and relevant resources when unsure what is true; never reconstruct established facts from conversation memory.
+
+## Fictional time
+
+After travel, rest or downtime, record the scene with the new absolute fiction
+day (start at 0, add elapsed days once). Use scene time for finer detail.
+On resume and after advancing, review due and full clocks, threats and faction
+projects. Neither reopening nor a deadline proves an event happened. Adjudicate
+off-screen developments against established facts. Edit progress explicitly
+(omit filled to keep it, 0 to reset). Close a clock as resolved or retired
+with a private outcome. Journal only confirmed, audience-appropriate news.
+Reuse the original revision and retry key after uncertain delivery.

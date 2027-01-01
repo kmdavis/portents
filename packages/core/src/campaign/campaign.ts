@@ -569,6 +569,32 @@ export class Campaign {
 		};
 	}
 
+	get fictionDay(): number {
+		const day = this.#data.fictionDay;
+		if (day === undefined) return 0;
+		if (typeof day !== "number" || !Number.isSafeInteger(day) || day < 0) throw new CampaignError("Invalid fiction day");
+		return day;
+	}
+
+	/** GM-only. Deadlines prompt a decision, never an automatic event. */
+	timeline(): string {
+		const day = this.fictionDay;
+		const lines: string[] = [];
+		const deadlines = asMap(this.#data.clockDeadlines);
+		for (const clock of this.clocks) {
+			const due = Object.hasOwn(deadlines, clock.name) ? deadlines[clock.name] : undefined;
+			const full = clock.filled === clock.segments;
+			if (typeof due === "number" || full) {
+				const when = typeof due === "number" ? (due <= day ? "DUE" : "scheduled") + " day " + due : "";
+				lines.push(`- ${clock.name}: ${when}${full ? " FULL" : ""} — unresolved. ${clock.note ?? ""}`);
+			}
+		}
+		const history = Object.entries(asMap(this.#data.clockOutcomes));
+		if (history.length) lines.push("Recent clock outcomes", ...history.slice(-3).map(([name, result]) => `- ${name}: ${result}`));
+		if (!lines.length && this.#data.fictionDay === undefined) return "";
+		return ["Fiction day " + day, ...lines].join("\n");
+	}
+
 	get clocks(): CampaignClock[] {
 		const audiences = asMap(this.#data.clockAudience);
 		return Object.entries(asMap(this.#data.clocks)).map(([name, value]) => parseClockValue(name, value, audiences[name]));
@@ -640,11 +666,13 @@ export class Campaign {
 		}
 	}
 
-	async setScene(scene: Scene): Promise<void> {
+	async setScene(scene: Scene, day?: number): Promise<void> {
 		if (!scene.summary.trim()) throw new CampaignError("A scene needs a summary");
+		if (day !== undefined && (!Number.isSafeInteger(day) || day < this.fictionDay)) throw new CampaignError("Fiction day must be a nondecreasing integer");
 		const existing = this.scene;
 		this.#data = {
 			...this.#data,
+			...(day === undefined ? {} : { fictionDay: day }),
 			scene: {
 				summary: scene.summary.trim(),
 				...(scene.location ? { location: scene.location } : {}),
@@ -657,10 +685,26 @@ export class Campaign {
 	}
 
 	/** Create or update a clock. `filled` may exceed nothing: it is clamped to the range. */
-	async setClock(name: string, filled: number, segments?: number, note?: string, audience?: "gm" | "all"): Promise<CampaignClock> {
+	async setClock(
+		name: string,
+		filled?: number,
+		segments?: number,
+		note?: string,
+		audience?: "gm" | "all",
+		options: { readonly dueDay?: number; readonly clearDeadline?: boolean; readonly close?: "resolved" | "retired"; readonly outcome?: string } = {},
+	): Promise<CampaignClock> {
 		const trimmed = name.trim();
 		if (!trimmed) throw new CampaignError("A clock needs a name");
 		const existing = this.clocks.find((clock) => clock.name.toLowerCase() === trimmed.toLowerCase());
+		const outcomes = asMap(this.#data.clockOutcomes);
+		if (Object.keys(outcomes).some((key) => key.toLowerCase() === trimmed.toLowerCase())) throw new CampaignError("Clock already closed. Use a new name.");
+		if (options.close && (!existing || !options.outcome?.trim() || !["resolved", "retired"].includes(options.close)))
+			throw new CampaignError("Closing requires an existing clock and outcome");
+		if (options.outcome !== undefined && (/[\r\n]/.test(options.outcome) || options.outcome.length > 500))
+			throw new CampaignError("Clock outcome must be a single line up to 500 characters");
+		if (options.clearDeadline && options.dueDay !== undefined) throw new CampaignError("Choose a deadline or clear it");
+		if (!options.close && options.outcome !== undefined) throw new CampaignError("Outcome requires closure");
+		if (options.dueDay !== undefined && (!Number.isSafeInteger(options.dueDay) || options.dueDay < 0)) throw new CampaignError("Invalid deadline");
 		const total = segments ?? existing?.segments;
 		if (total === undefined) throw new CampaignError(`New clock ${JSON.stringify(trimmed)} needs a segment count`);
 		if (!Number.isInteger(total) || total < 1) throw new CampaignError(`Clock segments must be a positive integer, got ${total}`);
@@ -668,15 +712,31 @@ export class Campaign {
 
 		const clock: CampaignClock = {
 			name: existing?.name ?? trimmed,
-			filled: Math.max(0, Math.min(Math.trunc(filled), total)),
+			filled: Math.max(0, Math.min(Math.trunc(filled ?? existing?.filled ?? 0), total)),
 			segments: total,
 			...((note ?? existing?.note) ? { note: note ?? existing?.note } : {}),
 			...(visibility === "all" ? { audience: "all" } : {}),
 		};
+		const deadlines = { ...asMap(this.#data.clockDeadlines) };
+		if (options.clearDeadline) delete deadlines[clock.name];
+		if (options.dueDay !== undefined) deadlines[clock.name] = options.dueDay;
+		const clocks = { ...asMap(this.#data.clocks), [clock.name]: formatClockValue(clock) };
+		const audiences = { ...asMap(this.#data.clockAudience), [clock.name]: visibility };
+		if (options.close) {
+			delete clocks[clock.name];
+			delete audiences[clock.name];
+			delete deadlines[clock.name];
+			this.#data = {
+				...this.#data,
+				clockOutcomes: { ...outcomes, [clock.name]: `${options.close} day ${this.fictionDay} (${clock.filled}/${clock.segments}) — ${options.outcome}` },
+			};
+			if (!Object.keys(clocks).length) this.#body = setSectionBody(this.#body, "Clocks", "<!-- portents:generated clocks -->\n\n_None._");
+		}
 		this.#data = {
 			...this.#data,
-			clocks: { ...asMap(this.#data.clocks), [clock.name]: formatClockValue(clock) },
-			clockAudience: { ...asMap(this.#data.clockAudience), [clock.name]: visibility },
+			clocks,
+			clockAudience: audiences,
+			...(this.#data.clockDeadlines || options.dueDay !== undefined ? { clockDeadlines: deadlines } : {}),
 		};
 		await this.#save();
 		return clock;
@@ -696,7 +756,13 @@ export class Campaign {
 		const { [key]: _removed, ...rest } = stored;
 		const audiences = asMap(this.#data.clockAudience);
 		const { [key]: _removedAudience, ...remainingAudiences } = audiences;
-		this.#data = { ...this.#data, clocks: rest, clockAudience: remainingAudiences };
+		const { [key]: _deadline, ...remainingDeadlines } = asMap(this.#data.clockDeadlines);
+		this.#data = {
+			...this.#data,
+			clocks: rest,
+			clockAudience: remainingAudiences,
+			...(this.#data.clockDeadlines ? { clockDeadlines: remainingDeadlines } : {}),
+		};
 		this.#body = setSectionBody(this.#body, "Clocks", Object.keys(rest).length === 0 ? "<!-- portents:generated clocks -->\n\n_None._" : "");
 		await this.#save();
 		return true;
@@ -1271,6 +1337,8 @@ export class Campaign {
 		if (agreements) lines.push("", agreements);
 		const goals = await this.goalSummary();
 		if (goals) lines.push("", goals);
+		const timeline = this.timeline();
+		if (timeline) lines.push("", timeline);
 		const scene = this.scene;
 		lines.push("", "## Where we are", "");
 		if (scene) {
