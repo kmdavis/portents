@@ -49,6 +49,95 @@ function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
 	return { promise, resolve };
 }
 
+async function verifyLateReceiptCampaignIsolation(nextRevision: number | undefined, failCleanup: boolean): Promise<void> {
+	const bridge = fakeBridge();
+	bridge.response = { version: 2, result: { type: "empty" }, revision: 9 };
+	const cleanupStarted = deferred<void>();
+	const cleanup = deferred<void>();
+	let blockedFirstCleanup = false;
+	bridge.clearAttempt = async function (targetCampaignId, key) {
+		if (targetCampaignId === campaignId && !blockedFirstCleanup) {
+			blockedFirstCleanup = true;
+			cleanupStarted.resolve(undefined);
+			await cleanup.promise;
+			if (failCleanup) throw new Error("checkpoint cleanup unavailable");
+		}
+		if (key === undefined || this.saved?.request.idempotencyKey === key) this.saved = undefined;
+	};
+	const refreshes: string[] = [];
+	const session = new PlayerInteractionSession(
+		{
+			bridge,
+			onRefresh: async (targetCampaignId) => {
+				refreshes.push(targetCampaignId);
+				if (targetCampaignId !== "campaign-b") return 2;
+				const campaignBRefreshes = refreshes.filter((id) => id === "campaign-b").length;
+				return nextRevision === undefined && campaignBRefreshes === 1 ? 6 : 9;
+			},
+		},
+		campaignId,
+		8,
+	);
+
+	const original = session.submit(ack());
+	await cleanupStarted.promise;
+	session.setCampaign("campaign-b", nextRevision);
+	cleanup.resolve(undefined);
+	await original;
+
+	assert.deepEqual(session.state, { kind: "idle", campaignId: "campaign-b", revision: nextRevision });
+	assert.deepEqual(refreshes, []);
+	assert.equal(bridge.sent.length, 1);
+	assert.equal(bridge.sent[0]?.expectedRevision, 8);
+
+	await session.submit({ type: "campaign.roll.acknowledge", campaignId: "campaign-b", requestId: "request-b" });
+	assert.equal(bridge.sent.length, 2);
+	assert.equal(bridge.sent[1]?.expectedRevision, nextRevision ?? 6);
+	assert.deepEqual(refreshes, nextRevision === undefined ? ["campaign-b", "campaign-b"] : ["campaign-b"]);
+	assert.equal(session.state.kind, "idle");
+	assert.equal(session.state.revision, 9);
+}
+
+test("late receipt cleanup cannot overwrite a new campaign's known revision", async () => {
+	await verifyLateReceiptCampaignIsolation(1, false);
+});
+
+test("late receipt cleanup cannot supply a revision to a new campaign", async () => {
+	await verifyLateReceiptCampaignIsolation(undefined, true);
+});
+
+test("receipt revision state notifications cannot refresh a different campaign", async () => {
+	const bridge = fakeBridge();
+	bridge.response = { version: 2, result: { type: "empty" }, revision: 9 };
+	const refreshes: string[] = [];
+	let session!: PlayerInteractionSession;
+	session = new PlayerInteractionSession(
+		{
+			bridge,
+			onRefresh: async (targetCampaignId) => {
+				refreshes.push(targetCampaignId);
+				return 9;
+			},
+			onState: (state) => {
+				if (state.kind === "sending" && state.revision === 9) session.setCampaign("campaign-b", 1);
+			},
+		},
+		campaignId,
+		8,
+	);
+
+	await session.submit(ack());
+	assert.deepEqual(refreshes, []);
+	assert.equal(session.state.kind, "idle");
+	assert.equal(session.state.campaignId, "campaign-b");
+	assert.equal(session.state.revision, 1);
+
+	await session.submit({ type: "campaign.roll.acknowledge", campaignId: "campaign-b", requestId: "request-b" });
+	assert.equal(bridge.sent[1]?.expectedRevision, 1);
+	assert.deepEqual(refreshes, ["campaign-b"]);
+	assert.equal(session.state.revision, 9);
+});
+
 test("mutation is checkpointed, deduplicated in flight, and reconciled", async () => {
 	const bridge = fakeBridge();
 	const { promise, resolve } = deferred<CommandResponse>();

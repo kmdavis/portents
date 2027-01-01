@@ -365,7 +365,9 @@ export class PlayerInteractionSession {
 				} catch {
 					/* The confirmed receipt remains authoritative for this mount. */
 				}
+				if (!this.#isCurrent(generation, valid.campaignId)) return response;
 				if (response.revision !== undefined) this.setRevision(response.revision);
+				if (!this.#isCurrent(generation, valid.campaignId)) return response;
 				try {
 					const revision = await this.#refreshRevision(valid.campaignId);
 					if (this.#isCurrent(generation, valid.campaignId) && this.#state.kind === "sending" && this.#state.attempt === valid) {
