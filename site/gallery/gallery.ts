@@ -398,7 +398,7 @@ function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 	session = new PlayerInteractionSession(
 		{
 			bridge: bridgeHolder.bridge,
-			onRefresh: async () => 1,
+			onRefresh: async () => 2,
 			createKey: () => `gallery-attempt-${++keyCounter}`,
 			onState: (state) => {
 				if (!alive) return;
