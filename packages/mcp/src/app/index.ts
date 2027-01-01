@@ -84,8 +84,9 @@ function render(message = statusMessage, state = session?.state) {
 
 function run(action: () => Promise<unknown> | undefined) {
 	const current = generation;
+	const state = session?.state;
 	void action()?.catch(() => {
-		if (current === generation) render("Recovery could not finish. Review the original attempt before continuing.");
+		if (current === generation && state === session?.state) render("Recovery could not finish. Review the original attempt before continuing.");
 	});
 }
 

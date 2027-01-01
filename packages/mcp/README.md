@@ -17,7 +17,8 @@ offering an action-specific retry with the campaign and roll request IDs.
 Retrying may perform the action for the first time and uses the original
 revision, key and arguments. If stopping recovery cannot be saved, the App
 keeps the action unresolved. Teardown leaves ambiguous attempts available
-to the next view.
+to the next view. If another view stops or replaces the checkpoint while a
+retry is preparing, the App prompts the player to reopen and sends no retry.
 
 Regenerate the self-contained resource with `node scripts/build-mcp-app.mjs`.
 Add `--check` to verify the committed output. Run the Chromium harness with

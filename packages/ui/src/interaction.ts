@@ -227,7 +227,7 @@ export class PlayerInteractionSession {
 		});
 		let saved = false;
 		try {
-			saved = await this.#bridge.saveAttempt(abandoned);
+			saved = (await this.#bridge.saveAttempt(abandoned)) === true;
 		} catch {
 			// A storage error leaves the original attempt unresolved.
 		}
@@ -315,14 +315,22 @@ export class PlayerInteractionSession {
 			if (!valid) throw new Error("Action envelope is invalid or belongs to another resource.");
 			if (expectedKind && (this.#state.kind !== expectedKind || this.#state.attempt !== attempt))
 				throw new Error("Recovery state changed before checkpointing.");
+			let saved: Awaited<ReturnType<UiBridge["saveAttempt"]>> = false;
 			try {
-				this.#checkpointSupported = await this.#bridge.saveAttempt(valid);
+				saved = await this.#bridge.saveAttempt(valid);
 			} catch {
-				this.#checkpointSupported = false;
+				// An unavailable checkpoint can still be recovered in memory.
 			}
 			const stateMatches = expectedKind
 				? this.#state.kind === expectedKind && this.#state.attempt === attempt
 				: this.#state.kind === "idle" || (this.#state.kind === "abandoned" && this.#state.reconciled);
+			if (saved === "conflict") {
+				const message = "The saved action changed in another view. Reopen this view to check its recovery status.";
+				if (this.#isCurrent(generation, valid.campaignId) && stateMatches)
+					this.#publish({ kind: "unavailable", campaignId: valid.campaignId, revision: this.#state.revision, message });
+				throw new Error(message);
+			}
+			this.#checkpointSupported = saved;
 			if (!this.#isCurrent(generation, valid.campaignId) || !stateMatches) {
 				if (!preserveOnCancel) {
 					try {

@@ -74,7 +74,11 @@ export function createAppBridge(resourceId: string, callTool: ToolCall, storage?
 			try {
 				if (storage) {
 					const saved = decode(storage.getItem(slot), safe.campaignId);
-					if (saved ? saved.request.idempotencyKey !== safe.request.idempotencyKey : safe.recovery === "abandoned") return false;
+					if (saved && (saved.request.idempotencyKey !== safe.request.idempotencyKey || (saved.recovery === "abandoned" && safe.recovery === "active"))) {
+						memory.delete(slot);
+						return "conflict";
+					}
+					if (!saved && safe.recovery === "abandoned") return false;
 					storage.setItem(slot, raw);
 					memory.set(slot, raw);
 					return true;
