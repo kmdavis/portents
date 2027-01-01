@@ -239,10 +239,11 @@ export class PlayerInteractionSession {
 			throw error;
 		}
 		if (!this.#isCurrent(generation, current.campaignId) || !this.#isAbandoning(current.attempt)) return;
+		const currentRevision = this.#state.revision;
 		this.#publish({
 			kind: "abandoned",
 			campaignId: current.campaignId,
-			revision: current.revision,
+			revision: currentRevision,
 			attempt: abandoned,
 			reconciled: false,
 			message: "This action may already have committed. Stopping recovery does not undo it or prove it failed.",
@@ -364,6 +365,7 @@ export class PlayerInteractionSession {
 				} catch {
 					/* The confirmed receipt remains authoritative for this mount. */
 				}
+				if (response.revision !== undefined) this.setRevision(response.revision);
 				try {
 					const revision = await this.#refreshRevision(valid.campaignId);
 					if (this.#isCurrent(generation, valid.campaignId) && this.#state.kind === "sending" && this.#state.attempt === valid) {
