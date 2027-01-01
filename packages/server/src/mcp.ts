@@ -261,15 +261,18 @@ export function createMcpRoute(
 ): McpRoute {
 	const config = validateOptions(options);
 	if (config.issuers.length && !mcpProvidersConfigured) throw new TypeError("MCP authorization servers require a configured MCP federated identity provider");
-	const endpoint = createPortentsMcpHandler((request): ExecutePortentsCommand => {
-		const scope = scopes.getStore();
-		if (!scope?.principal) throw new Error("MCP request scope has no authenticated principal");
-		const principal = scope.principal;
-		return (input) => {
-			if (scope.signal.aborted) return Promise.reject(new Error("Request aborted"));
-			return scope.track(application.execute(principal, input));
-		};
-	});
+	const endpoint = createPortentsMcpHandler(
+		(request): ExecutePortentsCommand => {
+			const scope = scopes.getStore();
+			if (!scope?.principal) throw new Error("MCP request scope has no authenticated principal");
+			const principal = scope.principal;
+			return (input) => {
+				if (scope.signal.aborted) return Promise.reject(new Error("Request aborted"));
+				return scope.track(application.execute(principal, input));
+			};
+		},
+		{ resourceId: config.publicUrl.href },
+	);
 	const authChallenge = config.issuers.length ? `Bearer resource_metadata="${config.publicUrl.origin}/.well-known/oauth-protected-resource/mcp"` : "Bearer";
 	return {
 		async fetch(request) {

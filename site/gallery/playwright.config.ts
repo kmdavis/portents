@@ -32,7 +32,7 @@ if (coordinator) {
 
 export default defineConfig({
 	testDir: ".",
-	testMatch: "gallery.spec.ts",
+	testMatch: ["gallery.spec.ts", "mcp-app.spec.ts"],
 	fullyParallel: true,
 	reporter: "list",
 	outputDir: join(output, "playwright-results"),

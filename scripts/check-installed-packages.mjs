@@ -355,7 +355,7 @@ try {
 			"@portents/pi-installed-fixture",
 			"@portents/setting-greywater",
 		],
-		mcp: ["@portents/client", "@portents/core", "@portents/mcp"],
+		mcp: ["@portents/client", "@portents/core", "@portents/mcp", "@portents/ui"],
 		server: [
 			"@portents/client",
 			"@portents/content",
@@ -369,6 +369,7 @@ try {
 			"@portents/mcp",
 			"@portents/server",
 			"@portents/setting-greywater",
+			"@portents/ui",
 		],
 	};
 	for (const name of [
@@ -467,13 +468,18 @@ assert.match(await readFile(css, "utf8"), /\\.portents-ui/);`,
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createPortentsMcpHandler } from "@portents/mcp";
 let executions = 0;
-const handler = createPortentsMcpHandler(() => async () => { executions++; throw new Error("invalid input reached executor"); });
+const handler = createPortentsMcpHandler(() => async () => { executions++; throw new Error("invalid input reached executor"); }, { resourceId: "https://portents.test/mcp" });
 const transport = new StreamableHTTPClientTransport(new URL("http://portents.test/mcp"), {
 	fetch: (input, init) => handler.fetch(new Request(input, init)),
 });
 const client = new Client({ name: "installed-mcp-consumer", version: "1.0.0" });
 try {
 	await client.connect(transport);
+	const { resources } = await client.listResources();
+	assert.deepEqual(resources.map(({ uri }) => uri), ["ui://portents/bridge.html"]);
+	const { contents } = await client.readResource({ uri: resources[0].uri });
+	assert.equal(contents[0].mimeType, "text/html;profile=mcp-app");
+	assert.ok(contents[0].text.includes("https://portents.test/mcp"));
 	let rejected = false;
 	try {
 		const result = await client.callTool({ name: "portents_campaign_create", arguments: { name: "invalid" } });

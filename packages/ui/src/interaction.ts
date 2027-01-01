@@ -225,21 +225,22 @@ export class PlayerInteractionSession {
 			attempt: current.attempt,
 			message: "Saving abandonment before recovery can continue.",
 		});
+		let saved = false;
 		try {
-			await this.#bridge.saveAttempt(abandoned);
-		} catch (error) {
-			if (this.#isCurrent(generation, current.campaignId) && this.#state.kind === "abandoning" && this.#state.attempt === current.attempt)
-				this.#publish({
-					kind: "unconfirmed",
-					campaignId: current.campaignId,
-					revision: this.#state.revision,
-					attempt: current.attempt,
-					message: "Abandonment could not be saved. Recovery remains unresolved.",
-				});
-			throw error;
+			saved = await this.#bridge.saveAttempt(abandoned);
+		} catch {
+			// A storage error leaves the original attempt unresolved.
 		}
 		if (!this.#isCurrent(generation, current.campaignId) || !this.#isAbandoning(current.attempt)) return;
 		const currentRevision = this.#state.revision;
+		if (!saved) {
+			this.#publish({
+				...current,
+				revision: currentRevision,
+				message: "Stopping recovery could not be saved. The action remains unresolved and may reappear when you reopen this view.",
+			});
+			return;
+		}
 		this.#publish({
 			kind: "abandoned",
 			campaignId: current.campaignId,

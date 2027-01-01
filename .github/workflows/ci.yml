@@ -57,7 +57,9 @@ jobs:
         run: pnpm -r build
       - name: Install gallery browser
         run: pnpm --filter @portents/site exec playwright install --with-deps chromium
-      - name: Test static gallery in Chromium
+      - name: Check generated MCP App
+        run: node scripts/build-mcp-app.mjs --check
+      - name: Test gallery and MCP App in Chromium
         run: pnpm --filter @portents/site test:gallery
 
       - name: Check installed package artifacts

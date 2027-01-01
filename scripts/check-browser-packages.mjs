@@ -4,6 +4,7 @@
 import { build } from "esbuild";
 
 const entries = [
+	["@portents/mcp App", "packages/mcp/src/app/index.ts"],
 	["@portents/client", "packages/client/src/index.ts"],
 	["@portents/ui", "packages/ui/src/index.ts"],
 	["@portents/ui/react", "packages/ui/src/react.tsx"],

@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import { Client, StreamableHTTPClientTransport, fromJsonSchema } from "@modelcontextprotocol/client";
 import { parseCommandRequest, parseCommandResponseForRequest, type CommandResult, type CommandResponse } from "@portents/client";
+import { PlayerInteractionSession, type PendingUiAttempt } from "@portents/ui";
+import { createAppBridge } from "./app/bridge.ts";
 import { PORTENTS_MCP_TOOLS, createPortentsMcpHandler } from "./index.ts";
 import { PORTENTS_MCP_COMMAND_COVERAGE, type PortentsMcpToolDescriptor, type PortentsMcpToolName } from "./tools.ts";
 import { commandErrorSchema, commandResultSchemas } from "./result-schemas.ts";
@@ -12,6 +14,64 @@ const campaignId = "fixture-campaign";
 const map = { ascii: ".", svg: "<svg></svg>", seed: "fixture" };
 const tile = { id: "tile", name: "Tile", art: [] as string[] };
 const actors = [{ id: "hero", name: "Hero", x: 0, y: 0, kind: "pc" as const }];
+
+it("keeps a newer App checkpoint when a second bridge receives a late receipt", async () => {
+	const slots = new Map<string, string>();
+	const storage = {
+		getItem: (slot: string) => slots.get(slot) ?? null,
+		setItem: (slot: string, value: string) => void slots.set(slot, value),
+		removeItem: (slot: string) => void slots.delete(slot),
+	};
+	const resourceId = "https://portents.test/mcp";
+	const receipt = Promise.withResolvers<{ structuredContent: CommandResponse }>();
+	const sent = Promise.withResolvers<void>();
+	const first = createAppBridge(
+		resourceId,
+		() => {
+			sent.resolve();
+			return receipt.promise;
+		},
+		storage,
+	);
+	const second = createAppBridge(resourceId, async () => assert.fail("Unexpected tool call"), storage);
+	const old: PendingUiAttempt = {
+		version: 1,
+		resourceId,
+		campaignId,
+		recovery: "active",
+		request: {
+			version: 2,
+			projection: "player",
+			expectedRevision: 4,
+			idempotencyKey: "old-attempt",
+			command: { type: "campaign.roll.resolve", campaignId, requestId: "old-roll" },
+		},
+	};
+	assert.equal(await first.saveAttempt(old), true);
+	const session = new PlayerInteractionSession({ bridge: first, onRefresh: async () => 7 }, campaignId, 7);
+	await session.restore();
+	const recovery = session.recover();
+	await sent.promise;
+
+	await second.clearAttempt(campaignId, old.request.idempotencyKey);
+	const next: PendingUiAttempt = {
+		...old,
+		request: { ...old.request, idempotencyKey: "new-attempt", command: { type: "campaign.roll.decline", campaignId, requestId: "new-roll" } },
+	};
+	assert.equal(await second.saveAttempt(next), true);
+	assert.equal(await first.saveAttempt(old), false);
+	assert.equal(await first.saveAttempt({ ...old, recovery: "abandoned" }), false);
+	receipt.resolve({ structuredContent: { version: 2, revision: 5, result: { type: "redacted" } } });
+	await recovery;
+	assert.deepEqual(await first.loadAttempt(campaignId), next);
+	const reopened = new PlayerInteractionSession(
+		{ bridge: createAppBridge(resourceId, async () => assert.fail("Unexpected tool call"), storage) },
+		campaignId,
+		7,
+	);
+	assert.deepEqual(await reopened.restore(), next);
+	assert.equal(reopened.state.kind, "unconfirmed");
+});
 
 /** Independent, valid arguments for each advertised operation; intentionally not derived from schemas. */
 const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unknown>>> = {
@@ -270,7 +330,7 @@ function resultForRequest(input: unknown): CommandResponse {
 }
 
 async function connectedClient(execute: (input: unknown) => Promise<CommandResponse>, protocolVersion = "2026-07-28") {
-	const handler = createPortentsMcpHandler(() => execute);
+	const handler = createPortentsMcpHandler(() => execute, { resourceId: "http://localhost/mcp" });
 	const responseHeaders: Headers[] = [];
 	const responseBodies: string[] = [];
 	const transport = new StreamableHTTPClientTransport(new URL("http://portents.test/mcp"), {
@@ -308,6 +368,40 @@ function firstText(content: readonly unknown[]): string {
 }
 
 const argumentsByName = (name: string) => structuredClone(argumentFixtures[name as PortentsMcpToolName]);
+
+it("lists and serves only the configured App resource through the SDK", async () => {
+	const { client, handler } = await connectedClient(async () => {
+		throw new Error("Resource reads must not execute commands");
+	});
+	try {
+		const { resources } = await client.listResources();
+		assert.deepEqual(
+			resources.map(({ uri, mimeType }) => [uri, mimeType]),
+			[["ui://portents/bridge.html", "text/html;profile=mcp-app"]],
+		);
+		const response = await client.readResource({ uri: resources[0]!.uri });
+		assert.equal(response.contents.length, 1);
+		const resource = response.contents[0]!;
+		assert.ok("text" in resource);
+		assert.match(resource.text as string, /name="portents-resource" content="http:\/\/localhost\/mcp"/);
+		assert.match(resource.text as string, /default-src 'none'/);
+		assert.deepEqual(resource._meta, { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
+		await assert.rejects(client.readResource({ uri: "ui://portents/unknown.html" }), /Unknown App resource/);
+	} finally {
+		await client.close();
+		await handler.close();
+	}
+	assert.throws(
+		() =>
+			createPortentsMcpHandler(
+				() => async () => {
+					throw new Error("Unexpected execution");
+				},
+				{ resourceId: "https://example.test/mcp?campaign=private" },
+			),
+		/canonical/,
+	);
+});
 
 describe("Portents MCP protocol and schema correspondence", () => {
 	it("rejects request metadata outside each descriptor schema before executing", async () => {

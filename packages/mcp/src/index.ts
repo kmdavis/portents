@@ -3,6 +3,7 @@ export {
 	createPortentsMcpServer,
 	type ExecutePortentsCommand,
 	type PortentsMcpHandler,
+	type PortentsMcpOptions,
 } from "./adapter.ts";
 export { PORTENTS_MCP_TOOLS, type PortentsMcpToolDescriptor, type PortentsMcpToolName } from "./tools.ts";
 export {
