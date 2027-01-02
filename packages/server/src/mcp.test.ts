@@ -135,6 +135,8 @@ describe("authenticated MCP endpoint", () => {
 				inventory.tools.map(({ name }) => name),
 				[
 					"portents_campaign_list",
+					"portents_open_campaign_picker",
+					"portents_open_player_view",
 					"portents_campaign_create",
 					"portents_campaign_open",
 					"portents_gm_metadata",
@@ -357,6 +359,12 @@ describe("authenticated MCP endpoint", () => {
 			assert.doesNotMatch(JSON.stringify(privateSceneView), /PUBLIC_SCENE_SENTINEL/);
 			const playerView = await connection.client.callTool({ name: "portents_player_view", arguments: { campaignId } });
 			assert.doesNotMatch(JSON.stringify(playerView), /PRIVATE_SENTINEL_MCP_7f91/);
+			const overview = await connection.client.callTool({ name: "portents_open_player_view", arguments: { campaignId, panel: "overview" } });
+			assert.deepEqual(structured(overview), structured(playerView));
+			const picker = await connection.client.callTool({ name: "portents_open_campaign_picker", arguments: {} });
+			const list = await connection.client.callTool({ name: "portents_campaign_list", arguments: {} });
+			assert.deepEqual(structured(picker), structured(list));
+			assert.equal(Object.hasOwn(structured(picker), "revision"), false);
 			const context = await connection.client.callTool({ name: "portents_gm_context", arguments: { campaignId } });
 			assert.match(
 				JSON.stringify(context.content),

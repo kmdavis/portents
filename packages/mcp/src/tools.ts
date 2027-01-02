@@ -4,6 +4,8 @@ import { commandOutputSchema, type JsonSchema } from "./result-schemas.ts";
 
 export type PortentsMcpToolName =
 	| "portents_campaign_list"
+	| "portents_open_campaign_picker"
+	| "portents_open_player_view"
 	| "portents_campaign_create"
 	| "portents_campaign_open"
 	| "portents_gm_metadata"
@@ -72,6 +74,7 @@ export interface PortentsMcpToolDescriptor {
 		readonly openWorldHint: false;
 	};
 	readonly projection?: "player";
+	readonly display?: "picker" | "overview";
 }
 
 const s = (description?: string): JsonSchema => ({ type: "string", ...(description ? { description } : {}) });
@@ -297,6 +300,7 @@ type Spec = {
 	exposure: Exposure;
 	visibility?: Visibility;
 	projection?: "player";
+	display?: "picker" | "overview";
 	readOnly?: boolean;
 	destructive?: boolean;
 	idempotent?: boolean;
@@ -310,6 +314,26 @@ const specs: readonly Spec[] = [
 		description: "List campaigns available to the authenticated owner.",
 		type: "campaign.list",
 		exposure: "neutral",
+		visibility: playerProjection,
+		readOnly: true,
+	},
+	{
+		name: "portents_open_campaign_picker",
+		description: "Display the campaign picker for the authenticated owner.",
+		type: "campaign.list",
+		exposure: "neutral",
+		display: "picker",
+		readOnly: true,
+	},
+	{
+		name: "portents_open_player_view",
+		description: "Display the player-visible overview of the specified campaign.",
+		type: "campaign.playerView",
+		fields: ["campaignId"],
+		required: ["campaignId"],
+		exposure: "player",
+		projection: "player",
+		display: "overview",
 		readOnly: true,
 	},
 	{
@@ -832,6 +856,7 @@ const metadataFields = (spec: Spec): { properties: Record<string, JsonSchema>; r
 const inputSchema = (spec: Spec): JsonSchema => {
 	const properties: Record<string, JsonSchema> = {};
 	for (const field of spec.fields ?? []) properties[field] = fieldSchema(spec, field);
+	if (spec.display === "overview") properties.panel = enumString(["overview"]);
 	const metadata = metadataFields(spec);
 	Object.assign(properties, metadata.properties);
 	const required = [...(spec.required ?? []), ...metadata.required];
@@ -885,6 +910,7 @@ const tools = specs.map((spec): PortentsMcpToolDescriptor => {
 		visibility: spec.visibility ?? model,
 		annotations,
 		...(spec.projection ? { projection: spec.projection } : {}),
+		...(spec.display ? { display: spec.display } : {}),
 	};
 });
 
@@ -904,7 +930,7 @@ export const PORTENTS_MCP_COMMAND_COVERAGE = {
 	"campaign.setting": "portents_setting",
 	"campaign.system": "portents_system",
 	"campaign.clock": "portents_clock",
-	"campaign.list": "portents_campaign_list",
+	"campaign.list": "portents_campaign_list+portents_open_campaign_picker",
 	"campaign.create": "portents_campaign_create",
 	"campaign.roll.request": "portents_ask_roll",
 	"campaign.roll.resolve": "portents_player_roll_resolve",
@@ -912,7 +938,7 @@ export const PORTENTS_MCP_COMMAND_COVERAGE = {
 	"campaign.roll.acknowledge": "portents_player_roll_acknowledge",
 	"campaign.roll.decline": "portents_player_roll_decline",
 	"campaign.context": "portents_gm_context",
-	"campaign.playerView": "portents_player_view",
+	"campaign.playerView": "portents_player_view+portents_open_player_view",
 	"campaign.map.save": "portents_map_save",
 	"dice.roll": "portents_roll+portents_unrecorded_roll",
 	"dice.odds": "portents_odds",

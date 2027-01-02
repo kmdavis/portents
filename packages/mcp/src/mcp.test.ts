@@ -177,6 +177,8 @@ it("still retries a checkpoint held only in App memory", async () => {
 /** Independent, valid arguments for each advertised operation; intentionally not derived from schemas. */
 const argumentFixtures: Readonly<Record<PortentsMcpToolName, Record<string, unknown>>> = {
 	portents_campaign_list: {},
+	portents_open_campaign_picker: {},
+	portents_open_player_view: { campaignId, panel: "overview" },
 	portents_campaign_create: { name: "Fixture", system: "generic", idempotencyKey: "fixture-create" },
 	portents_campaign_open: { campaignId },
 	portents_gm_metadata: { campaignId },
@@ -865,7 +867,9 @@ describe("Portents MCP protocol and schema correspondence", () => {
 			const advertised = await client.listTools();
 			for (const descriptor of PORTENTS_MCP_TOOLS) {
 				const tool = advertised.tools.find((candidate) => candidate.name === descriptor.name)!;
-				assert.deepEqual(tool._meta, { ui: { visibility: descriptor.visibility } });
+				assert.deepEqual(tool._meta, {
+					ui: { visibility: descriptor.visibility, ...(descriptor.display ? { resourceUri: "ui://portents/bridge.html" } : {}) },
+				});
 				if (descriptor.exposure === "gm") assert.ok(descriptor.description.startsWith(GM_RESULT_WARNING));
 			}
 			for (const name of ["portents_roll", "portents_unrecorded_roll"] as const) {

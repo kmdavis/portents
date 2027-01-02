@@ -10,6 +10,10 @@ Apps SDK. Tool calls travel through the host and use the existing player
 projection. The App has no direct network access. Missing host capability
 shows an inline fallback to an authorized native client.
 
+The campaign picker and overview recheck access on focus. Fresh host input
+replaces the displayed view, and denied reads hide campaign and recovery
+details while preserving any saved attempt.
+
 The App scopes exact-attempt checkpoints by endpoint and campaign. It uses
 session storage when the sandbox permits it, with in-memory recovery for
 the current view otherwise. On remount it refreshes the player view before

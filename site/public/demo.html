@@ -84,6 +84,7 @@
   <header class="bar">
     <button id="toggle-gm" class="chip" aria-pressed="false">Owner/GM inspector</button>
     <span id="campaign-label">No campaign</span>
+    <button type="button" id="retry-roll-recovery" class="chip" hidden>Retry roll recovery check</button>
     <span class="grow"></span>
     <button id="toggle-offline" class="chip">Offline mechanics</button>
     <button id="reset" class="chip">Change server</button>
@@ -104,9 +105,8 @@
 
     <aside id="side-card">
       <section class="card">
-        <h2 id="card-campaign">No campaign</h2>
-        <p id="card-system" class="card-sub"></p>
-        <dl id="card-state"></dl>
+        <div id="player-overview"><h2>No campaign</h2></div>
+        <p id="card-roll-count" class="card-sub"></p>
         <p id="card-clocks" class="card-clocks" hidden></p>
         <p id="player-journal" class="card-sub" hidden></p>
         <div class="card-actions">

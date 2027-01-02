@@ -19,3 +19,14 @@
 .portents-ui__status--loading { border-color: var(--portents-ui-accent, #1756a9); }
 .portents-ui__error, .portents-ui__stale { color: var(--portents-ui-error, #a12622); }
 @media (prefers-reduced-motion: reduce) { .portents-ui *, .portents-ui *::before, .portents-ui *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+.portents-ui__campaign-list {
+	display: grid;
+	gap: 0.5rem;
+	list-style: none;
+	padding: 0;
+}
+.portents-ui__campaign-list button {
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
