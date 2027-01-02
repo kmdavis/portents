@@ -4,6 +4,8 @@ import type { PlayerViewResult } from "@portents/client/protocol";
 
 const demo = (name: string) => fileURLToPath(new URL(`../../docs/${name}`, import.meta.url));
 const campaign = { name: "Harbor", system: "generic" };
+const rollResult = { lines: ["12"], totals: [12], ledger: [{ id: "r-1", kind: "roll" }] };
+const pending = { requestId: "roll-1", expression: "1d20", reason: "Test roll", status: "pending" } as const;
 const projection: PlayerViewResult = {
 	type: "player-view",
 	campaign,
@@ -15,13 +17,22 @@ const projection: PlayerViewResult = {
 	rolls: [],
 };
 
-for (const pendingRoll of [false, true]) {
-	test(`HTTP composer waits for recovery before ${pendingRoll ? "recovering the roll" : "sending one greeting"}`, async ({ page, baseURL }) => {
+for (const scenario of [
+	{ name: "waits for a clear startup check before one greeting", initialReadFails: true, pendingRoll: false },
+	{ name: "waits for a roll to be recovered before allowing play", initialReadFails: true, pendingRoll: true },
+	{ name: "offers a fresh check after an initial stale roll", initialReadFails: false, pendingRoll: true, rollFailure: "stale" },
+	{ name: "offers a fresh check after a stale roll on recovery retry", initialReadFails: true, pendingRoll: true, rollFailure: "stale" },
+	{ name: "reads a roll another client completed after a stale request", initialReadFails: false, pendingRoll: true, rollFailure: "stale", completed: true },
+	{ name: "only offers exact retry after an ambiguous roll", initialReadFails: false, pendingRoll: true, rollFailure: "ambiguous" },
+] as const) {
+	test(`HTTP recovery ${scenario.name}`, async ({ page, baseURL }) => {
 		const first = Promise.withResolvers<void>();
 		const retry = Promise.withResolvers<void>();
 		let reads = 0;
 		const modelCalls: string[] = [];
 		const commands: string[] = [];
+		const rolls: (string | null)[] = [];
+		const pendingRead = scenario.initialReadFails ? 2 : 1;
 		await page.route("**/demo.html", (route) => route.fulfill({ path: demo("demo.html") }));
 		await page.route(/\/demo\.js(?:\?|$)/, (route) => route.fulfill({ path: demo("demo.js") }));
 		await page.route("**/fixture-model/**", async (route) => {
@@ -59,24 +70,44 @@ for (const pendingRoll of [false, true]) {
 					reads++;
 					if (reads === 1) {
 						await first.promise;
-						await route.fulfill({ status: 403, json: { version: 2, error: { code: "FORBIDDEN", message: "Unavailable" } } });
-						break;
+						if (scenario.initialReadFails) {
+							await route.fulfill({ status: 403, json: { version: 2, error: { code: "FORBIDDEN", message: "Unavailable" } } });
+							break;
+						}
+					} else if (reads === 2 && scenario.initialReadFails) {
+						await retry.promise;
 					}
-					await retry.promise;
 					await route.fulfill({
 						json: {
 							version: 2,
-							revision: 4,
-							result:
-								pendingRoll && reads === 2
-									? { ...projection, rolls: [{ requestId: "roll-1", expression: "1d20", reason: "Test roll", status: "pending" }] }
-									: projection,
+							revision: reads > pendingRead ? 5 : 4,
+							result: {
+								...projection,
+								rolls:
+									scenario.pendingRoll && reads === pendingRead
+										? [pending]
+										: "completed" in scenario
+											? [{ ...pending, status: "completed", result: rollResult }]
+											: [],
+							},
 						},
 					});
 					break;
 				case "campaign.roll.resolve":
+					rolls.push(route.request().postData());
+					if (rolls.length === 1 && "rollFailure" in scenario) {
+						const stale = scenario.rollFailure === "stale";
+						await route.fulfill({
+							status: stale ? 409 : 500,
+							json: {
+								version: 2,
+								error: { code: stale ? "STALE_REVISION" : "INTERNAL_ERROR", message: stale ? "Campaign advanced" : "Roll reply unavailable" },
+							},
+						});
+						break;
+					}
 					await route.fulfill({
-						json: { version: 2, revision: 5, result: { type: "roll", lines: ["12"], totals: [12], ledger: [{ id: "r-1", kind: "roll" }] } },
+						json: { version: 2, revision: 5, result: { type: "roll", ...rollResult } },
 					});
 					break;
 				default:
@@ -114,24 +145,56 @@ for (const pendingRoll of [false, true]) {
 
 		await assertBlocked("A message before the first check");
 		first.resolve();
-		await expect(retryButton).toBeVisible();
-		await expect(page.getByRole("button", { name: "Change server" })).toBeEnabled();
-		await assertBlocked("I open the door.");
-		await assertBlocked("/roll 1d20");
+		if (scenario.initialReadFails) {
+			await expect(retryButton).toBeVisible();
+			await expect(page.getByRole("button", { name: "Change server" })).toBeEnabled();
+			await assertBlocked("I open the door.");
+			await assertBlocked("/roll 1d20");
 
-		await retryButton.click();
-		await expect.poll(() => reads).toBe(2);
-		await assertBlocked("A draft while retrying");
-		retry.resolve();
+			await retryButton.click();
+			await expect.poll(() => reads).toBe(2);
+			await assertBlocked("A draft while retrying");
+			retry.resolve();
+		}
 
-		if (pendingRoll) {
+		if (scenario.pendingRoll) {
 			const dialog = page.locator("#roll-dialog");
 			await expect(dialog).toBeVisible();
 			await assertBlocked("/roll 1d20");
 			await dialog.getByRole("button", { name: "Roll", exact: true }).click();
-			await expect(page.getByText("I rolled 1d20 myself: 12")).toBeVisible();
-			expect(commands.filter((command) => command === "campaign.roll.resolve")).toHaveLength(1);
-			expect(modelCalls).toEqual([]);
+			if ("rollFailure" in scenario) {
+				const exactRetry = page.getByRole("button", { name: "Retry the exact pending server command" });
+				const stale = scenario.rollFailure === "stale";
+				await expect(page.getByText(stale ? /Campaign advanced/ : /Roll reply unavailable/)).toBeVisible();
+				await expect(submit).toBeDisabled();
+				await expect(textarea).toBeDisabled();
+				expect(rolls).toHaveLength(1);
+				expect(modelCalls).toEqual([]);
+				expect(reads).toBe(pendingRead);
+				if (stale) {
+					await expect(exactRetry).toHaveCount(0);
+					await retryButton.click();
+					if ("completed" in scenario) {
+						await expect(page.getByText("I rolled 1d20 myself: 12")).toBeVisible();
+						expect(modelCalls).toEqual([]);
+					} else {
+						await expect.poll(() => modelCalls.length).toBe(1);
+					}
+					expect(rolls).toHaveLength(1);
+					expect(reads).toBeGreaterThan(pendingRead);
+				} else {
+					await expect(retryButton).toHaveCount(0);
+					await exactRetry.click();
+					await expect(submit).toBeEnabled();
+					await expect(exactRetry).toHaveCount(0);
+					expect(rolls).toEqual([rolls[0], rolls[0]]);
+					expect(modelCalls).toEqual([]);
+				}
+			} else {
+				await expect(page.getByText("I rolled 1d20 myself: 12")).toBeVisible();
+				expect(rolls).toHaveLength(1);
+				expect(modelCalls).toEqual([]);
+			}
 		} else {
 			await expect.poll(() => modelCalls.length).toBe(1);
 			expect(modelCalls[0]).toContain("Begin. Check the selected server campaign and greet me");

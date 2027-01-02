@@ -122,7 +122,6 @@ function setCampaignPickerBusy(pending: boolean): void {
 	}
 	const locked = campaignPickerLock.locked;
 	$<HTMLButtonElement>("refresh-campaigns").disabled = locked;
-	$<HTMLButtonElement>("retry-pending").disabled = locked;
 	campaignSelect.disabled = locked;
 	$<HTMLButtonElement>("open-campaign").disabled = locked || campaignSelect.options.length === 0;
 	for (const control of createCampaignForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) {
@@ -245,13 +244,14 @@ async function refreshCampaigns(active = session, generation = campaignGeneratio
 	}
 }
 function updatePendingRetryButton(): void {
-	const button = $<HTMLButtonElement>("retry-pending");
+	let hasPending = false;
 	try {
-		button.hidden = !session?.hasPendingCommand;
-	} catch {
-		button.hidden = true;
+		hasPending = Boolean(session?.hasPendingCommand);
+	} catch {}
+	for (const button of [$<HTMLButtonElement>("retry-pending"), ...transcript.querySelectorAll<HTMLButtonElement>("[data-retry-pending]")]) {
+		button.hidden = !hasPending;
+		button.disabled = campaignPickerLock.locked;
 	}
-	button.disabled = campaignPickerLock.locked;
 }
 
 form.addEventListener("submit", (event) => {
@@ -527,7 +527,7 @@ function showWarning(message: string): void {
 	view.addElement(box);
 }
 
-function showError(message: string): void {
+function showError(message: string): boolean {
 	const box = document.createElement("div");
 	box.className = "error";
 	box.append(document.createTextNode(message));
@@ -536,14 +536,17 @@ function showError(message: string): void {
 		hasPending = Boolean(session?.hasPendingCommand);
 	} catch {}
 	if (hasPending) {
+		transcript.querySelector("[data-retry-pending]")?.remove();
 		const retry = document.createElement("button");
 		retry.className = "chip";
+		retry.dataset.retryPending = "";
 		retry.textContent = "Retry the exact pending server command";
 		retry.addEventListener("click", () => void retryPendingCommand());
 		box.append(document.createElement("br"), retry);
-		$<HTMLButtonElement>("retry-pending").hidden = false;
 	}
 	view.addElement(box);
+	updatePendingRetryButton();
+	return hasPending;
 }
 
 async function retryPendingCommand(): Promise<void> {
@@ -580,8 +583,12 @@ async function retryPendingCommand(): Promise<void> {
 		updatePendingRetryButton();
 	} catch (error) {
 		if (!isCurrentSession(active, generation)) return;
-		showError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-		updatePendingRetryButton();
+		const campaignId = active.campaign?.id;
+		if (rollRecoveryBlocking && campaignId && !gameSection.hidden) {
+			reportRollRecoveryError(error, () => checkAfterPendingRetry(active, generation, campaignId));
+		} else {
+			showError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+		}
 	} finally {
 		if (isCurrentSession(active, generation)) setCampaignPickerBusy(false);
 	}
@@ -1197,25 +1204,28 @@ function recoverRollAction(active: ServerSession, generation: number, campaignId
 				await active.execute({ type: "campaign.roll.decline", campaignId, requestId: roll.requestId });
 				return "I chose to do something else instead of making the pending roll.";
 			}
-			const result = await active.execute({ type: "campaign.roll.resolve", campaignId, requestId: roll.requestId });
-			if (result.type !== "roll") throw new Error("Recovered roll returned an unexpected result");
+			const result = roll.result ?? (await active.execute({ type: "campaign.roll.resolve", campaignId, requestId: roll.requestId }));
+			if (!("lines" in result)) throw new Error("Recovered roll returned an unexpected result");
 			if (isCurrent()) acknowledgements.add(roll.requestId);
 			return `I rolled ${roll.expression} myself: ${result.lines.join("; ")}`;
 		},
 	});
 }
 
-function pauseForRollRecovery(isCurrent: () => boolean, retry: () => Promise<void>): void {
-	showWarning("Could not check for an unfinished roll. Retry the recovery check to continue.");
-	retryRollRecovery = async () => {
-		if (!isCurrent()) return;
-		try {
-			await retry();
-		} catch (error) {
-			if (isCurrent()) showError(error instanceof Error ? error.message : String(error));
-		}
-	};
+function offerRollRecoveryCheck(retry: () => Promise<void>): void {
+	retryRollRecovery = retry;
 	retryRollRecoveryButton.hidden = false;
+}
+
+function pauseForRollRecovery(retry: () => Promise<void>): void {
+	showWarning("Could not check for an unfinished roll. Retry the recovery check to continue.");
+	offerRollRecoveryCheck(retry);
+}
+
+function reportRollRecoveryError(error: unknown, retry: () => Promise<void>): void {
+	retryRollRecovery = undefined;
+	retryRollRecoveryButton.hidden = true;
+	if (!showError(error instanceof Error ? error.message : String(error))) offerRollRecoveryCheck(retry);
 }
 
 retryRollRecoveryButton.addEventListener("click", () => {
@@ -1225,18 +1235,28 @@ retryRollRecoveryButton.addEventListener("click", () => {
 	void retry?.();
 });
 
-async function checkAfterPendingRetry(active: ServerSession, generation: number, campaignId: string): Promise<void> {
+async function runRollRecoveryCheck(active: ServerSession, generation: number, campaignId: string, retry: () => Promise<void>) {
 	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
-	setRollRecoveryBlocking(true);
-	const outcome = await recoverRollAction(active, generation, campaignId);
 	if (!isCurrent()) return;
+	setRollRecoveryBlocking(true);
+	try {
+		return await recoverRollAction(active, generation, campaignId);
+	} catch (error) {
+		if (isCurrent()) reportRollRecoveryError(error, retry);
+	}
+}
+
+async function checkAfterPendingRetry(active: ServerSession, generation: number, campaignId: string): Promise<void> {
+	const retry = () => checkAfterPendingRetry(active, generation, campaignId);
+	const outcome = await runRollRecoveryCheck(active, generation, campaignId, retry);
+	if (!outcome || !isCurrentCampaign(active, generation, campaignId)) return;
 	if (outcome.kind === "unavailable") {
-		pauseForRollRecovery(isCurrent, () => checkAfterPendingRetry(active, generation, campaignId));
+		pauseForRollRecovery(retry);
 		return;
 	}
 	if (outcome.kind === "recovered") {
 		await refreshCard(active, generation);
-		if (!isCurrent()) return;
+		if (!isCurrentCampaign(active, generation, campaignId)) return;
 		displayRecoveredMessage(outcome.message, active, generation, campaignId);
 		showWarning("The roll result was recovered. The interrupted model turn was not restored; continue with a new message.");
 	} else {
@@ -1260,12 +1280,12 @@ async function startSelectedCampaign(active = session, generation = campaignGene
 }
 
 async function checkCampaignStartup(active: ServerSession, generation: number, campaignId: string): Promise<void> {
-	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
-	const outcome = await recoverRollAction(active, generation, campaignId);
-	if (!isCurrent()) return;
+	const retry = () => checkCampaignStartup(active, generation, campaignId);
+	const outcome = await runRollRecoveryCheck(active, generation, campaignId, retry);
+	if (!outcome || !isCurrentCampaign(active, generation, campaignId)) return;
 	if (outcome.kind !== "unavailable") setRollRecoveryBlocking(false);
 	completeCampaignStartup(outcome, {
-		pause: () => pauseForRollRecovery(isCurrent, () => checkCampaignStartup(active, generation, campaignId)),
+		pause: () => pauseForRollRecovery(retry),
 		showRecovered: (message) => {
 			displayRecoveredMessage(message, active, generation, campaignId);
 			showWarning("The server roll was recovered. The previous model turn was not restored; continue with a new message.");
