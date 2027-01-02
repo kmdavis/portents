@@ -596,6 +596,17 @@ async function retryPendingCommand(): Promise<void> {
 
 // ── The player's own rolls ───────────────────────────────────────────────────
 
+function showRollDialog(expression: string, reason: string, dc?: number): Promise<string> {
+	$("roll-reason").textContent = dc === undefined ? reason : `${reason} (DC ${dc})`;
+	$("roll-expression").textContent = expression;
+	const { promise, resolve } = deferred<string>();
+	// Dismissal without a new value can retain the previous choice.
+	rollDialog.returnValue = "cancel";
+	rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
+	rollDialog.showModal();
+	return promise;
+}
+
 /**
  * Ask the human to roll, and return what happened.
  *
@@ -625,12 +636,7 @@ async function askRoll(
 		audience: "player",
 	});
 	if (!isCurrentCampaign(active, generation, campaignId)) throw new Error("The campaign changed while waiting for the roll.");
-	$("roll-reason").textContent = dc === undefined ? reason : `${reason} (DC ${dc})`;
-	$("roll-expression").textContent = expression;
-	const { promise, resolve } = deferred<string>();
-	rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
-	rollDialog.showModal();
-	const choice = await promise;
+	const choice = await showRollDialog(expression, reason, dc);
 	if (!isCurrentCampaign(active, generation, campaignId)) throw new Error("The campaign changed while waiting for the roll.");
 	if (choice === "unavailable") throw new Error("Player view unavailable.");
 	if (choice !== "roll") {
@@ -1191,14 +1197,7 @@ function recoverRollAction(active: ServerSession, generation: number, campaignId
 	return checkRollRecovery({
 		read: () => refreshCard(active, generation),
 		isCurrent,
-		choose: (roll) => {
-			$("roll-reason").textContent = roll.dc === undefined ? roll.reason : `${roll.reason} (DC ${roll.dc})`;
-			$("roll-expression").textContent = roll.expression;
-			const { promise, resolve } = deferred<string>();
-			rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
-			rollDialog.showModal();
-			return promise;
-		},
+		choose: (roll) => showRollDialog(roll.expression, roll.reason, roll.dc),
 		finish: async (roll, rollDice) => {
 			if (!rollDice) {
 				await active.execute({ type: "campaign.roll.decline", campaignId, requestId: roll.requestId });

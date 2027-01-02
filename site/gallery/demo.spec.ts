@@ -23,6 +23,14 @@ for (const scenario of [
 	{ name: "offers a fresh check after an initial stale roll", initialReadFails: false, pendingRoll: true, rollFailure: "stale" },
 	{ name: "offers a fresh check after a stale roll on recovery retry", initialReadFails: true, pendingRoll: true, rollFailure: "stale" },
 	{ name: "reads a roll another client completed after a stale request", initialReadFails: false, pendingRoll: true, rollFailure: "stale", completed: true },
+	{ name: "does not resolve a reopened roll when pressing Escape", initialReadFails: false, pendingRoll: true, rollFailure: "stale", dismiss: "escape" },
+	{
+		name: "does not resolve a reopened roll when closed without a value",
+		initialReadFails: false,
+		pendingRoll: true,
+		rollFailure: "stale",
+		dismiss: "close",
+	},
 	{ name: "only offers exact retry after an ambiguous roll", initialReadFails: false, pendingRoll: true, rollFailure: "ambiguous" },
 ] as const) {
 	test(`HTTP recovery ${scenario.name}`, async ({ page, baseURL }) => {
@@ -84,7 +92,7 @@ for (const scenario of [
 							result: {
 								...projection,
 								rolls:
-									scenario.pendingRoll && reads === pendingRead
+									scenario.pendingRoll && (reads === pendingRead || ("dismiss" in scenario && reads === pendingRead + 1))
 										? [pending]
 										: "completed" in scenario
 											? [{ ...pending, status: "completed", result: rollResult }]
@@ -109,6 +117,9 @@ for (const scenario of [
 					await route.fulfill({
 						json: { version: 2, revision: 5, result: { type: "roll", ...rollResult } },
 					});
+					break;
+				case "campaign.roll.decline":
+					await route.fulfill({ json: { version: 2, revision: 6, result: { type: "empty" } } });
 					break;
 				default:
 					await route.fulfill({ status: 400, json: { version: 2, error: { code: "INVALID_COMMAND", message: "Unexpected fixture command" } } });
@@ -176,6 +187,16 @@ for (const scenario of [
 					await retryButton.click();
 					if ("completed" in scenario) {
 						await expect(page.getByText("I rolled 1d20 myself: 12")).toBeVisible();
+						expect(modelCalls).toEqual([]);
+					} else if ("dismiss" in scenario) {
+						await expect(dialog).toBeVisible();
+						if (scenario.dismiss === "escape") await page.keyboard.press("Escape");
+						else await dialog.evaluate((element: HTMLDialogElement) => element.close());
+						await expect(dialog).toBeHidden();
+						await expect
+							.poll(() => commands.filter((command) => command.startsWith("campaign.roll.")))
+							.toEqual(["campaign.roll.resolve", "campaign.roll.decline"]);
+						await expect(page.getByText("I chose to do something else instead of making the pending roll.")).toBeVisible();
 						expect(modelCalls).toEqual([]);
 					} else {
 						await expect.poll(() => modelCalls.length).toBe(1);
