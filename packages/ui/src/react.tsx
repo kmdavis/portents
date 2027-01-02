@@ -223,11 +223,13 @@ export function Status({ message, kind = "info", stale = false }: StatusProps) {
 export function CampaignPicker({
 	state,
 	selectedId,
+	disabled = false,
 	onChoose,
 	onRetry,
 }: {
 	readonly state: CampaignPickerState;
 	readonly selectedId?: string;
+	readonly disabled?: boolean;
 	readonly onChoose: (id: string) => void;
 	readonly onRetry: () => void;
 }) {
@@ -241,15 +243,16 @@ export function CampaignPicker({
 			{state.kind === "ready" ? (
 				<ul className="portents-ui__campaign-list">
 					{state.choices.map((choice) => (
-						<li key={choice.id}>
-							<Button label={campaignChoiceLabel(choice, state.choices)} disabled={choice.id === selectedId} onPress={() => onChoose(choice.id)} />
+						<li key={choice.id} aria-current={choice.id === selectedId ? true : undefined}>
+							<Button label={campaignChoiceLabel(choice, state.choices)} disabled={disabled || choice.id === selectedId} onPress={() => onChoose(choice.id)} />
+							{choice.id === selectedId && <span className="portents-ui__campaign-selection">Selected</span>}
 						</li>
 					))}
 				</ul>
 			) : (
 				<>
 					<Status message={message[state.kind]} kind={state.kind === "error" ? "error" : state.kind === "loading" ? "loading" : "info"} />
-					{state.kind === "error" && <Button label="Retry campaign list" onPress={onRetry} />}
+					{state.kind === "error" && <Button label="Retry campaign list" disabled={disabled} onPress={onRetry} />}
 				</>
 			)}
 		</Card>

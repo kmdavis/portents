@@ -135,6 +135,9 @@ for (const scenario of [
 		await page.locator("#api-key").fill("sk-fixture");
 		await page.locator("#base-url").fill(origin + "/fixture-model");
 		await page.getByRole("button", { name: "Connect to server" }).click();
+		await page.getByRole("button", { name: "Harbor · generic", exact: true }).press("Enter");
+		await expect(page.getByRole("listitem").filter({ hasText: "Selected" })).toHaveAttribute("aria-current", "true");
+		await expect(page.getByRole("button", { name: "Open campaign" })).toBeFocused();
 		await page.getByRole("button", { name: "Open campaign" }).click();
 		await expect.poll(() => reads).toBe(1);
 
@@ -225,3 +228,46 @@ for (const scenario of [
 		expect(commands).not.toContain("dice.roll");
 	});
 }
+
+test("HTTP picker distinguishes duplicate names and clears a stale selection after focus", async ({ page, baseURL }) => {
+	await page.route("**/demo.html", (route) => route.fulfill({ path: demo("demo.html") }));
+	await page.route(/\/demo\.js(?:\?|$)/, (route) => route.fulfill({ path: demo("demo.js") }));
+	let access = true;
+	let lists = 0;
+	const commands: string[] = [];
+	await page.route("**/fixture-server/api/commands", async (route) => {
+		const { command } = route.request().postDataJSON() as { command: { type: string } };
+		commands.push(command.type);
+		lists++;
+		if (!access) {
+			await route.fulfill({ status: 403, json: { version: 2, error: { code: "FORBIDDEN", message: "Unavailable" } } });
+			return;
+		}
+		const campaigns = [{ ...campaign, id: "east" }, ...(lists === 1 ? [{ ...campaign, id: "west" }] : [])];
+		await route.fulfill({ json: { version: 2, result: { type: "campaigns", campaigns } } });
+	});
+	const address = new URL("/demo.html", baseURL);
+	address.hostname = "localhost";
+	await page.goto(address.href);
+	await page.locator("#server-url").fill(address.origin + "/fixture-server");
+	await page.locator("#server-token").fill("fixture-bearer");
+	await page.locator("#api-key").fill("sk-fixture");
+	await page.getByRole("button", { name: "Connect to server" }).click();
+	const open = page.getByRole("button", { name: "Open campaign" });
+	await expect(open).toBeDisabled();
+	await page.getByRole("button", { name: "Harbor · generic · west" }).press("Enter");
+	await expect(open).toBeFocused();
+	await expect(open).toBeEnabled();
+	await expect(page.getByRole("listitem").filter({ hasText: "Selected" })).toContainText("west");
+
+	access = false;
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(page.getByText("Campaign list unavailable.")).toBeVisible();
+	await expect(page.getByText("Selected", { exact: true })).toHaveCount(0);
+	await expect(open).toBeDisabled();
+	access = true;
+	await page.getByRole("button", { name: "Retry campaign list" }).press("Enter");
+	await expect(page.getByRole("button", { name: "Harbor · generic", exact: true })).toBeVisible();
+	await expect(open).toBeDisabled();
+	expect(commands).toEqual(["campaign.list", "campaign.list", "campaign.list"]);
+});
