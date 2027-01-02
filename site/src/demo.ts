@@ -94,6 +94,7 @@ async function rollCommand(expression: string, active = session, options: { reas
 let history: ModelMessage[] = [];
 let settings: Settings | undefined;
 let busy = false;
+let rollRecoveryBlocking = false;
 let gmInspectorOpen = false;
 let pendingGmTraces: ToolTrace[] = [];
 let pendingThinking = "";
@@ -142,6 +143,7 @@ function clearCampaignView(): void {
 	retryRollRecoveryButton.hidden = true;
 	history = [];
 	busy = false;
+	rollRecoveryBlocking = false;
 	gmInspectorOpen = false;
 	pendingGmTraces = [];
 	pendingThinking = "";
@@ -173,8 +175,13 @@ function clearCampaignView(): void {
 	if (rollDialog.open) rollDialog.close("cancel");
 	if (gmWarning.open) gmWarning.close("cancel");
 	if (ledgerDialog.open) ledgerDialog.close("cancel");
-	sendButton.disabled = false;
-	sayBox.disabled = false;
+	updateComposer();
+}
+
+function updateComposer(): void {
+	const disabled = busy || rollRecoveryBlocking;
+	sendButton.disabled = disabled;
+	sayBox.disabled = disabled;
 }
 
 function clearCampaignState(): void {
@@ -833,10 +840,9 @@ async function send(text: string, options: { show?: boolean; active?: ServerSess
 	const generation = options.generation ?? campaignGeneration;
 	const modelSettings = settings;
 	const campaignId = options.campaignId ?? active?.campaign?.id;
-	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId) || busy || !modelSettings) return;
+	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId) || busy || rollRecoveryBlocking || !modelSettings) return;
 	busy = true;
-	sendButton.disabled = true;
-	sayBox.disabled = true;
+	updateComposer();
 	view.startTurn(text && options.show !== false ? text : undefined);
 	openThinking = undefined;
 	const previousHistory = [...history];
@@ -954,8 +960,7 @@ async function send(text: string, options: { show?: boolean; active?: ServerSess
 		if (isCurrentCampaign(active, generation, campaignId)) {
 			view.end();
 			busy = false;
-			sendButton.disabled = false;
-			sayBox.disabled = false;
+			updateComposer();
 			updateChrome();
 			void refreshCard(active, generation);
 			sayBox.focus();
@@ -971,7 +976,7 @@ async function send(text: string, options: { show?: boolean; active?: ServerSess
  * expects and the harness ignores is worse than no command at all.
  */
 async function runCommand(text: string, active: ServerSession | undefined, generation: number, campaignId: string | undefined): Promise<boolean> {
-	if (!isCurrentCampaign(active, generation, campaignId)) return true;
+	if (rollRecoveryBlocking || !isCurrentCampaign(active, generation, campaignId)) return true;
 	const command = parseCommand(text);
 	if (!command) return false;
 
@@ -1013,7 +1018,7 @@ async function runCommand(text: string, active: ServerSession | undefined, gener
 sayForm.addEventListener("submit", (event) => {
 	event.preventDefault();
 	const text = sayBox.value.trim();
-	if (!text || busy) return;
+	if (!text || busy || rollRecoveryBlocking) return;
 	sayBox.value = "";
 	const active = session;
 	const generation = campaignGeneration;
@@ -1222,6 +1227,7 @@ retryRollRecoveryButton.addEventListener("click", () => {
 
 async function checkAfterPendingRetry(active: ServerSession, generation: number, campaignId: string): Promise<void> {
 	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
+	setRollRecoveryBlocking(true);
 	const outcome = await recoverRollAction(active, generation, campaignId);
 	if (!isCurrent()) return;
 	if (outcome.kind === "unavailable") {
@@ -1236,10 +1242,17 @@ async function checkAfterPendingRetry(active: ServerSession, generation: number,
 	} else {
 		showWarning("The exact saved request received a server response and state was refreshed. No model turn was replayed.");
 	}
+	setRollRecoveryBlocking(false);
+}
+
+function setRollRecoveryBlocking(blocked: boolean): void {
+	rollRecoveryBlocking = blocked;
+	updateComposer();
 }
 
 async function startSelectedCampaign(active = session, generation = campaignGeneration, campaignId = active?.campaign?.id): Promise<void> {
 	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId)) return;
+	setRollRecoveryBlocking(true);
 	setupSection.hidden = true;
 	campaignPicker.hidden = true;
 	showGame(active, generation, campaignId);
@@ -1250,6 +1263,7 @@ async function checkCampaignStartup(active: ServerSession, generation: number, c
 	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
 	const outcome = await recoverRollAction(active, generation, campaignId);
 	if (!isCurrent()) return;
+	if (outcome.kind !== "unavailable") setRollRecoveryBlocking(false);
 	completeCampaignStartup(outcome, {
 		pause: () => pauseForRollRecovery(isCurrent, () => checkCampaignStartup(active, generation, campaignId)),
 		showRecovered: (message) => {

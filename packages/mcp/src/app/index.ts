@@ -41,6 +41,8 @@ let listGeneration = 0;
 let switchRequest: { source: string; attempt: PendingUiAttempt; destination: string } | undefined;
 let bootstrap: { campaignId?: string } | undefined;
 let refreshVisible: (() => Promise<void>) | undefined;
+let recoveryOperation: Promise<unknown> | undefined;
+let focusCheckQueued = false;
 let playerReadPending = false;
 let viewUnavailable = false;
 const bridge = createAppBridge(
@@ -123,9 +125,21 @@ function render(message = statusMessage, state = session?.state) {
 function run(action: () => Promise<unknown> | undefined) {
 	const current = generation;
 	const state = session?.state;
-	void action()?.catch(() => {
-		if (current === generation && overview && state === session?.state) render("Recovery could not finish. Review the original attempt before continuing.");
-	});
+	const operation = action();
+	if (!operation) return;
+	recoveryOperation = operation;
+	void operation
+		.catch(() => {
+			if (current === generation && overview && state === session?.state) render("Recovery could not finish. Review the original attempt before continuing.");
+		})
+		.finally(() => {
+			if (current !== generation || recoveryOperation !== operation) return;
+			recoveryOperation = undefined;
+			if (focusCheckQueued) {
+				focusCheckQueued = false;
+				void refreshOnFocus();
+			}
+		});
 }
 
 function showState(state: InteractionState) {
@@ -225,6 +239,8 @@ function resetPlayer(next?: string) {
 	overview = undefined;
 	viewUnavailable = false;
 	refreshVisible = undefined;
+	recoveryOperation = undefined;
+	focusCheckQueued = false;
 	playerReadPending = false;
 	switchRequest = undefined;
 	campaignId = next;
@@ -255,7 +271,7 @@ async function selectCampaign(next: string) {
 			if (current !== generation || disposed || read !== readGeneration) throw new Error("Player view read was superseded");
 			if (result.result?.type !== "player-view" || result.revision === undefined || result.revision < (session?.state.revision ?? 0))
 				throw new Error("Player view unavailable");
-			overview = campaignOverviewModel(result.result);
+			if (!focusCheckQueued) overview = campaignOverviewModel(result.result);
 			viewUnavailable = false;
 			return result.revision;
 		} catch (error) {
@@ -293,7 +309,6 @@ async function selectCampaign(next: string) {
 		);
 		session = selected;
 		refreshVisible = async () => {
-			if (["sending", "recovering", "abandoning"].includes(selected.state.kind)) return;
 			try {
 				selected.setRevision(await refresh(next));
 				if (current === generation) showState(selected.state);
@@ -319,8 +334,24 @@ app.onhostcontextchanged = (context) => {
 	if (context.theme === "light" || context.theme === "dark") theme = context.theme;
 	render();
 };
+function deferFocusCheck(): boolean {
+	if (focusCheckQueued) return true;
+	const kind = session?.state.kind;
+	if (!recoveryOperation || (kind !== "sending" && kind !== "recovering" && kind !== "abandoning")) return false;
+	focusCheckQueued = true;
+	overview = undefined;
+	switchRequest = undefined;
+	if (picker) {
+		listGeneration++;
+		picker = { kind: "loading" };
+	}
+	render("Refreshing access after the current action.");
+	return true;
+}
+
 async function refreshOnFocus() {
 	if (disposed || !connected || !app.getHostCapabilities()?.serverTools) return;
+	if (deferFocusCheck()) return;
 	const restartRead = campaignId !== undefined && (playerReadPending || !refreshVisible);
 	if (restartRead) {
 		resetPlayer(campaignId);
@@ -328,7 +359,7 @@ async function refreshOnFocus() {
 	}
 	const current = generation;
 	if (picker && !(await loadChoices(picker.kind === "ready"))) return;
-	if (current !== generation) return;
+	if (current !== generation || deferFocusCheck()) return;
 	if (campaignId && (restartRead || playerReadPending)) await selectCampaign(campaignId);
 	else await refreshVisible?.();
 }

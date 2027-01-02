@@ -308,11 +308,14 @@ async function controlledHost(
 				} else if (data.method === "ui/notifications/initialized") {
 					send({ method: "ui/notifications/tool-input", params: { arguments: input } });
 				} else if (data.method === "tools/call") {
-					void fixtureTool(data.params.name, data.params.arguments).then((structuredContent) => {
-						send({ id: data.id, result: { content: [], structuredContent } });
-						const replies = Number(frame.dataset.replies ?? 0) + 1;
-						frame.dataset.replies = String(replies);
-					});
+					void fixtureTool(data.params.name, data.params.arguments)
+						.then(
+							(structuredContent) => send({ id: data.id, result: { content: [], structuredContent } }),
+							() => send({ id: data.id, error: { code: -32603, message: "Fixture reply lost" } }),
+						)
+						.finally(() => {
+							frame.dataset.replies = String(Number(frame.dataset.replies ?? 0) + 1);
+						});
 				}
 			});
 			frame.srcdoc = content;
@@ -471,3 +474,44 @@ for (const during of ["initial selection", "a previous focus refresh"] as const)
 		expect(host.calls.every(({ name }) => name === "portents_campaign_list" || name === "portents_player_view")).toBe(true);
 	});
 }
+
+test("focus queues reauthorization while a roll reply is outstanding", async ({ page }) => {
+	const mutation = Promise.withResolvers<never>();
+	let allowed = true;
+	const host = await controlledHost(
+		page,
+		{},
+		(name) => {
+			if (name === "portents_campaign_list") return choices;
+			if (name === "portents_player_view") return allowed ? playerView("Harbor", "Authorized scene") : denied;
+			return mutation.promise;
+		},
+		true,
+	);
+	await host.press("Harbor");
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+	await host.press("Retry roll");
+	const names = () => host.calls.map(({ name }) => name);
+	await expect.poll(names).toContain("portents_player_roll_resolve");
+	const reads = names().filter((name) => name === "portents_player_view").length;
+	allowed = false;
+	await host.focus();
+	await expect(host.view.getByText("Refreshing access after the current action.")).toBeVisible();
+	await expect(host.view.getByText("Authorized scene")).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Quarry" })).toHaveCount(0);
+	expect(names().filter((name) => name === "portents_player_view")).toHaveLength(reads);
+
+	mutation.reject(new Error("Lost reply"));
+	await expect(host.view.getByText("Player view unavailable. Retry to refresh access.")).toBeVisible();
+	await expect(host.view.getByText("Authorized scene")).toHaveCount(0);
+	await expect(host.view.getByText("Campaign fixture, roll request roll-1.")).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Stop recovery" })).toHaveCount(0);
+	expect(names().filter((name) => name === "portents_player_view")).toHaveLength(reads + 1);
+	expect(names().filter((name) => name.startsWith("portents_player_roll_"))).toEqual(["portents_player_roll_resolve"]);
+	const checkpoint = await page.evaluate(
+		({ resourceId, campaignId }) => sessionStorage.getItem(JSON.stringify(["portents.app.attempt.v1", resourceId, campaignId])),
+		savedAttempt,
+	);
+	expect(JSON.parse(checkpoint ?? "null")).toEqual(savedAttempt);
+});
