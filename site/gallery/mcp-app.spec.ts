@@ -515,3 +515,83 @@ test("focus queues reauthorization while a roll reply is outstanding", async ({ 
 	);
 	expect(JSON.parse(checkpoint ?? "null")).toEqual(savedAttempt);
 });
+
+const pendingRoll = { requestId: "saved-roll", expression: "1d20+5", reason: "Cross the slippery bridge", dc: 14, status: "pending" };
+const completedRoll = {
+	...pendingRoll,
+	status: "completed",
+	result: { lines: ["1d20+5 = 17"], totals: [17], ledger: [{ id: "r-1", kind: "roll" }] },
+};
+
+for (const action of ["resolve", "decline"] as const) {
+	test(`a saved roll requires explicit ${action} and result acknowledgment`, async ({ page }) => {
+		let rolls: unknown[] = [pendingRoll];
+		let revision = 7;
+		const mutations: { name: string; args: Record<string, unknown> }[] = [];
+		const host = await controlledHost(page, { campaignId }, (name, args) => {
+			if (name === "portents_player_view") {
+				const view = playerView("Harbor", "At the bridge");
+				return { ...view, revision, result: { ...view.result, rolls } };
+			}
+			mutations.push({ name, args });
+			revision++;
+			rolls = name === "portents_player_roll_resolve" ? [completedRoll] : [];
+			return { version: 2, revision, result: { type: name === "portents_player_roll_resolve" ? "redacted" : "empty" } };
+		});
+		await expect(host.view.getByRole("heading", { name: "Roll request" })).toBeVisible();
+		await expect(host.view.getByText("Cross the slippery bridge")).toBeVisible();
+		await expect(host.view.getByText("1d20+5", { exact: true })).toBeVisible();
+		await expect(host.view.getByText(/DC 14/)).toBeVisible();
+		expect(mutations).toEqual([]);
+
+		await host.view.getByRole("button", { name: action === "resolve" ? "Roll" : "Decline roll", exact: true }).press("Enter");
+		if (action === "resolve") {
+			await expect(host.view.getByText("1d20+5 = 17")).toBeVisible();
+			await expect(host.view.getByRole("button", { name: "Acknowledge result" })).toBeEnabled();
+			expect(mutations).toHaveLength(1);
+			await host.press("Acknowledge result");
+		} else {
+			await expect(host.view.getByText("Roll declined.", { exact: true })).toBeVisible();
+		}
+		await expect(host.view.getByText("No roll needs your attention.")).toBeVisible();
+		expect(mutations).toEqual(
+			(action === "resolve" ? ["resolve", "acknowledge"] : ["decline"]).map((kind, index) => ({
+				name: `portents_player_roll_${kind}`,
+				args: { campaignId, requestId: "saved-roll", expectedRevision: 7 + index, idempotencyKey: expect.any(String) },
+			})),
+		);
+		if (mutations.length === 2) expect(mutations[0]?.args.idempotencyKey).not.toEqual(mutations[1]?.args.idempotencyKey);
+	});
+}
+
+test("retry of an explicitly started saved roll reuses its original request", async ({ page }) => {
+	const mutations: Record<string, unknown>[] = [];
+	let rolled = false;
+	const host = await controlledHost(page, { campaignId }, (name, args) => {
+		if (name === "portents_player_view") {
+			const view = playerView("Harbor", "At the bridge");
+			return { ...view, revision: rolled ? 10 : 7, result: { ...view.result, rolls: [rolled ? completedRoll : pendingRoll] } };
+		}
+		if (name !== "portents_player_roll_resolve") throw new Error("Unexpected fixture tool");
+		mutations.push(args);
+		if (mutations.length === 1) return Promise.reject(new Error("Fixture reply lost"));
+		rolled = true;
+		return { version: 2, revision: 10, result: { type: "redacted" } };
+	});
+	await host.press("Roll");
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+	await expect(host.view.getByRole("button", { name: "Roll", exact: true })).toBeDisabled();
+	expect(mutations).toHaveLength(1);
+	await host.press("Retry roll");
+	await expect(host.view.getByText("1d20+5 = 17")).toBeVisible();
+	expect(mutations).toEqual([mutations[0], mutations[0]]);
+	expect(mutations[0]).toEqual({ campaignId, requestId: "saved-roll", expectedRevision: 7, idempotencyKey: expect.any(String) });
+	const sends = host.calls.map(({ name }) => name);
+	expect(sends).toEqual([
+		"portents_player_view",
+		"portents_player_roll_resolve",
+		"portents_player_view",
+		"portents_player_roll_resolve",
+		"portents_player_view",
+	]);
+});

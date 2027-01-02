@@ -25,6 +25,11 @@ to the next view. If another view stops, replaces, or clears the checkpoint
 while a retry is preparing, the App prompts the player to reopen and sends
 no retry.
 
+The Player View App also shows pending saved roll requests and recorded
+results from the authorized projection. Roll, Decline roll, and Acknowledge
+result send explicit commands for that exact request through the recovery
+bridge. Simply opening or refreshing the view sends no roll command.
+
 Regenerate the self-contained resource with `node scripts/build-mcp-app.mjs`.
 Add `--check` to verify the committed output. Run the Chromium harness with
 `pnpm --filter @portents/site test:gallery mcp-app.spec.ts`. The harness uses

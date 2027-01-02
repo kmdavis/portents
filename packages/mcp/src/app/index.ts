@@ -1,5 +1,6 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { parseCommandResponseForRequest, PROTOCOL_VERSION } from "@portents/client";
+import type { PlayerViewRoll } from "@portents/client/protocol";
 import {
 	campaignChoiceLabel,
 	campaignOverviewModel,
@@ -9,7 +10,7 @@ import {
 	type InteractionState,
 	type PendingUiAttempt,
 } from "@portents/ui";
-import { Button, CampaignOverview, CampaignPicker, Card, Status, UiProvider } from "@portents/ui/react";
+import { Button, CampaignOverview, CampaignPicker, Card, RequestedRoll, Status, UiProvider } from "@portents/ui/react";
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppBridge, validCampaignId } from "./bridge.ts";
@@ -36,6 +37,7 @@ let theme: "light" | "dark" = "light";
 let connected = false;
 let statusMessage = "Connecting to the host.";
 let overview: CampaignOverviewModel | undefined;
+let requestedRoll: PlayerViewRoll | undefined;
 let picker: CampaignPickerState | undefined;
 let listGeneration = 0;
 let switchRequest: { source: string; attempt: PendingUiAttempt; destination: string } | undefined;
@@ -103,6 +105,7 @@ function render(message = statusMessage, state = session?.state) {
 						]
 					: []),
 				...(overview ? [h(CampaignOverview, { key: "overview", model: overview })] : []),
+				...requestedRollControls(),
 				...(viewUnavailable && campaignId && !picker
 					? [
 							h(Button, {
@@ -120,6 +123,31 @@ function render(message = statusMessage, state = session?.state) {
 			),
 		),
 	);
+}
+
+function requestedRollControls() {
+	const selected = session;
+	if (!overview || !selected) return [];
+	const roll = requestedRoll;
+	return [
+		h(RequestedRoll, {
+			key: "requested-roll",
+			...(roll ? { roll } : {}),
+			disabled: selected.state.kind !== "idle",
+			onAction: (action) => {
+				if (!overview || !roll || requestedRoll !== roll || session !== selected || selected.state.kind !== "idle" || recoveryOperation) return;
+				if (action === "acknowledge" ? roll.status !== "completed" : roll.status !== "pending") return;
+				run(async () => {
+					const response = await selected.submit({
+						type: `campaign.roll.${action}`,
+						campaignId: selected.state.campaignId,
+						requestId: roll.requestId,
+					});
+					if (!response.error && overview && session === selected && selected.state.kind === "idle" && action === "decline") render("Roll declined.");
+				});
+			},
+		}),
+	];
 }
 
 function run(action: () => Promise<unknown> | undefined) {
@@ -237,6 +265,7 @@ function resetPlayer(next?: string) {
 	session?.setCampaign("");
 	session = undefined;
 	overview = undefined;
+	requestedRoll = undefined;
 	viewUnavailable = false;
 	refreshVisible = undefined;
 	recoveryOperation = undefined;
@@ -271,12 +300,16 @@ async function selectCampaign(next: string) {
 			if (current !== generation || disposed || read !== readGeneration) throw new Error("Player view read was superseded");
 			if (result.result?.type !== "player-view" || result.revision === undefined || result.revision < (session?.state.revision ?? 0))
 				throw new Error("Player view unavailable");
-			if (!focusCheckQueued) overview = campaignOverviewModel(result.result);
+			if (!focusCheckQueued) {
+				overview = campaignOverviewModel(result.result);
+				requestedRoll = result.result.rolls.find(({ status }) => status === "pending") ?? result.result.rolls.find(({ status }) => status === "completed");
+			}
 			viewUnavailable = false;
 			return result.revision;
 		} catch (error) {
 			if (current === generation && read === readGeneration) {
 				overview = undefined;
+				requestedRoll = undefined;
 				viewUnavailable = true;
 				switchRequest = undefined;
 				if (picker) {
@@ -340,6 +373,7 @@ function deferFocusCheck(): boolean {
 	if (!recoveryOperation || (kind !== "sending" && kind !== "recovering" && kind !== "abandoning")) return false;
 	focusCheckQueued = true;
 	overview = undefined;
+	requestedRoll = undefined;
 	switchRequest = undefined;
 	if (picker) {
 		listGeneration++;

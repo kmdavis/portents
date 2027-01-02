@@ -1,4 +1,5 @@
 import { campaignChoiceLabel, type CampaignOverviewModel, type CampaignPickerState } from "./campaign.ts";
+import type { PlayerViewRoll } from "@portents/client/protocol";
 import {
 	createContext,
 	createElement,
@@ -279,6 +280,44 @@ export function CampaignOverview({ model }: { readonly model: CampaignOverviewMo
 						))}
 					</ul>
 				</>
+			)}
+		</Card>
+	);
+}
+
+export function RequestedRoll({
+	roll,
+	disabled = false,
+	onAction,
+}: {
+	readonly roll?: PlayerViewRoll;
+	readonly disabled?: boolean;
+	readonly onAction: (action: "resolve" | "decline" | "acknowledge") => void;
+}) {
+	if (!roll || roll.status === "acknowledged") {
+		return <Card title="Roll requests" body="No roll needs your attention." state="empty" />;
+	}
+	const completed = roll.status === "completed";
+	return (
+		<Card title={completed ? "Recorded campaign roll" : "Roll request"} body={roll.reason}>
+			<p>
+				<code className="portents-ui__code">{roll.expression}</code>
+				{roll.dc === undefined ? "" : ` · DC ${roll.dc}`}
+			</p>
+			{completed ? (
+				<>
+					<ul>
+						{roll.result?.ledger.map((entry, index) => (
+							<li key={entry.id}>{roll.result?.lines[index]}</li>
+						))}
+					</ul>
+					<Button label="Acknowledge result" disabled={disabled} onPress={() => onAction("acknowledge")} />
+				</>
+			) : (
+				<div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+					<Button label="Roll" disabled={disabled} onPress={() => onAction("resolve")} />
+					<Button label="Decline roll" disabled={disabled} onPress={() => onAction("decline")} />
+				</div>
 			)}
 		</Card>
 	);

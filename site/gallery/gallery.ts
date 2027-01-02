@@ -3,13 +3,25 @@ import type { CSSProperties, FormEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PlayerInteractionSession } from "@portents/ui";
 import type { CommandRequest, CommandResponse } from "@portents/client";
+import type { PlayerViewRoll } from "@portents/client/protocol";
 import { PROTOCOL_VERSION } from "@portents/client";
-import { Button, CampaignPicker, CampaignOverview, Card, Field, Status, Typography } from "@portents/ui/react";
+import { Button, CampaignPicker, CampaignOverview, Card, Field, RequestedRoll, Status, Typography } from "@portents/ui/react";
 import { galleryRenderers, renderWithRenderer } from "./renderer-catalog.ts";
 import type { PendingUiAttempt, UiBridge } from "@portents/ui";
 
 const root = document.querySelector<HTMLElement>("#gallery-root")!;
-type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge" | "campaign-picker" | "campaign-overview";
+type ComponentId =
+	| "typography"
+	| "theme-tokens"
+	| "spacing"
+	| "cards"
+	| "buttons"
+	| "status"
+	| "form"
+	| "bridge"
+	| "campaign-picker"
+	| "campaign-overview"
+	| "requested-roll";
 type ScenarioFactory = (stage: HTMLElement, scenario: string) => Runtime;
 type Runtime = { dispose(): void };
 const sections = ["Design system", "Gameplay", "Integration"];
@@ -17,7 +29,7 @@ const registry = new Map<ComponentId, { section: string; label: string; scenario
 const emptyRuntime: Runtime = { dispose() {} };
 const defaultExpanded = new Set([
 	...sections,
-	...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge", "campaign-picker", "campaign-overview"],
+	...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge", "campaign-picker", "campaign-overview", "requested-roll"],
 ]);
 let expandedPreferences: Set<string> | undefined;
 let hasStoredExpansionState = false;
@@ -358,6 +370,85 @@ function createMockBridge(getMode: () => string, onRequest: (request: CommandReq
 		},
 	};
 }
+const exampleRequest = { status: "pending", requestId: "bridge-check", expression: "1d20+5", reason: "Cross the slippery bridge", dc: 14 } as const;
+const exampleResult = {
+	...exampleRequest,
+	status: "completed",
+	result: { lines: ["1d20+5 = 17"], totals: [17], ledger: [{ id: "r-1", kind: "roll" }] },
+} as const;
+
+function mountRequestedRoll(stage: HTMLElement, scenario: string): Runtime {
+	const host = el("div");
+	stage.append(host);
+	const renderer = createReactRenderer(host);
+	let alive = true;
+	let roll: PlayerViewRoll | undefined = scenario === "pending" ? exampleRequest : scenario === "completed" ? exampleResult : undefined;
+	let feedback = "";
+	const mock = createMockBridge(
+		() => "connected",
+		() => {},
+		() => alive,
+		async () => {},
+	);
+	const bridge: UiBridge = {
+		...mock.bridge,
+		async execute(request) {
+			const response = await mock.bridge.execute(request);
+			if (!alive || response.error) return response;
+			switch (request.command.type) {
+				case "campaign.roll.resolve":
+					roll = exampleResult;
+					return { ...response, result: { type: "redacted" } };
+				case "campaign.roll.decline":
+					feedback = "Roll declined.";
+					break;
+				case "campaign.roll.acknowledge":
+					feedback = "Result acknowledged.";
+					break;
+			}
+			roll = undefined;
+			return response;
+		},
+	};
+	const interaction = new PlayerInteractionSession(
+		{ bridge, createKey: () => `gallery-roll-${mock.calls + 1}`, onRefresh: async () => 2, onState: render },
+		"synthetic-campaign",
+		1,
+	);
+	function render() {
+		if (!alive) return;
+		renderer.render(
+			createElement(
+				"div",
+				null,
+				createElement(RequestedRoll, {
+					...(roll ? { roll } : {}),
+					disabled: interaction.state.kind !== "idle",
+					onAction: (action) => {
+						if (!roll || !alive || interaction.state.kind !== "idle") return;
+						void interaction.submit({ type: `campaign.roll.${action}`, campaignId: "synthetic-campaign", requestId: roll.requestId }).catch(() => render());
+					},
+				}),
+				feedback ? createElement(Status, { message: feedback }) : null,
+			),
+		);
+	}
+	render();
+	return {
+		dispose() {
+			alive = false;
+			interaction.setCampaign("");
+			renderer.destroy();
+		},
+	};
+}
+
+allowed("requested-roll", "Gameplay", "Requested roll", {
+	pending: (stage) => mountRequestedRoll(stage, "pending"),
+	completed: (stage) => mountRequestedRoll(stage, "completed"),
+	empty: (stage) => mountRequestedRoll(stage, "empty"),
+});
+
 function mountBridge(stage: HTMLElement, scenario: string): Runtime {
 	let alive = true;
 	const delayed: { handle: ReturnType<typeof setTimeout>; resolve: () => void }[] = [];
