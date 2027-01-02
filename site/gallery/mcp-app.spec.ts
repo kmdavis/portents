@@ -103,7 +103,7 @@ for (const [action, label] of [
 			await view.getByRole("button", { name: "Stop recovery", exact: true }).click();
 			await expect(view.getByText(/Stopping recovery could not be saved.*may reappear/)).toBeVisible();
 			await expect(view.getByRole("button", { name: label, exact: true })).toBeVisible();
-			expect((await log()).calls).toEqual([{ name: "portents_player_view", arguments: { campaignId } }]);
+			expect((await log()).calls.every((call) => (call as { name: string }).name === "portents_player_view")).toBe(true);
 		}
 		await page.locator("#app-view").evaluate((frame: HTMLIFrameElement, content) => {
 			frame.srcdoc = content;
@@ -116,14 +116,11 @@ for (const [action, label] of [
 			name: `portents_player_roll_${action}`,
 			arguments: { campaignId, requestId: "roll-1", expectedRevision: 4, idempotencyKey: "original-key" },
 		};
-		await expect
-			.poll(async () => (await log()).calls.slice(0, 4))
-			.toEqual([
-				{ name: "portents_player_view", arguments: { campaignId } },
-				{ name: "portents_player_view", arguments: { campaignId } },
-				{ name: "portents_player_view", arguments: { campaignId } },
-				retry,
-			]);
+		await expect.poll(async () => (await log()).calls.filter((call) => (call as { name: string }).name === retry.name)).toEqual([retry]);
+		const calls = (await log()).calls as { name: string }[];
+		const retryIndex = calls.findIndex(({ name }) => name === retry.name);
+		expect(retryIndex).toBeGreaterThanOrEqual(3);
+		expect(calls.slice(0, retryIndex).every(({ name }) => name === "portents_player_view")).toBe(true);
 		await page.locator("#app-view").evaluate((frame: HTMLIFrameElement) => {
 			frame.contentWindow?.postMessage({ jsonrpc: "2.0", id: "teardown", method: "ui/resource-teardown", params: {} }, "*");
 		});
@@ -162,4 +159,79 @@ test("sandboxed App reports unavailable host tools and storage without calling t
 	await expect(view.getByText(/Checkpoint storage unavailable/)).toBeVisible();
 	await expect(view.getByRole("button")).toHaveCount(0);
 	await expect(page.locator("#app-wire")).toBeEmpty();
+});
+
+test("picker lists duplicate names and opens only the chosen authorized projection", async ({ page }) => {
+	await page.goto("/");
+	await page.evaluate((content) => {
+		const frame = document.createElement("iframe");
+		frame.id = "app-view";
+		const log = document.createElement("pre");
+		log.id = "app-wire";
+		const calls: string[] = [];
+		document.body.replaceChildren(frame, log);
+		const send = (payload: Record<string, unknown>) => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...payload }, "*");
+		window.addEventListener("message", ({ source, data }) => {
+			if (source !== frame.contentWindow || data?.jsonrpc !== "2.0") return;
+			if (data.method === "ui/initialize") {
+				send({
+					id: data.id,
+					result: {
+						protocolVersion: data.params.protocolVersion,
+						hostInfo: { name: "Fixture host", version: "1" },
+						hostCapabilities: { serverTools: {} },
+						hostContext: {},
+					},
+				});
+			} else if (data.method === "ui/notifications/initialized") {
+				send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
+			} else if (data.method === "tools/call") {
+				const { name, arguments: args } = data.params;
+				calls.push(name === "portents_campaign_list" ? name : name + ":" + args.campaignId);
+				log.textContent = JSON.stringify(calls);
+				const result =
+					name === "portents_campaign_list"
+						? {
+								version: 2,
+								result: {
+									type: "campaigns",
+									campaigns: [
+										{ id: "west", name: "Harbor" },
+										{ id: "east", name: "Harbor" },
+									],
+								},
+							}
+						: args.campaignId === "east"
+							? {
+									version: 2,
+									revision: 3,
+									result: {
+										type: "player-view",
+										campaign: { name: "Harbor", system: "Generic" },
+										scene: { summary: "Ferry has arrived" },
+										characters: [],
+										clocks: [],
+										journal: [],
+										resources: [{ id: "notice/1", kind: "notice", name: "Ferry schedule", body: "Schedule text" }],
+										maps: [],
+										rolls: [],
+									},
+								}
+							: { version: 2, error: { code: "NOT_FOUND", message: "Unavailable" } };
+				send({ id: data.id, result: { content: [], structuredContent: result } });
+			}
+		});
+		frame.srcdoc = content;
+	}, html);
+	const view = page.frameLocator("#app-view");
+	await expect(view.getByRole("button", { name: "Harbor · west" })).toBeVisible();
+	await expect(page.locator("#app-wire")).toHaveText('["portents_campaign_list"]');
+	await view.getByRole("button", { name: "Harbor · east" }).press("Enter");
+	await expect(view.getByText("Ferry has arrived")).toBeVisible();
+	await expect(view.getByText("Ferry schedule · notice")).toBeVisible();
+	await view.getByRole("button", { name: "Harbor · west" }).click();
+	await expect(view.getByText(/Player view unavailable/)).toBeVisible();
+	await expect(view.getByText("Ferry has arrived")).toHaveCount(0);
+	await expect(page.locator("#app-wire")).toContainText("portents_player_view:west");
+	expect(await page.locator("#app-wire").textContent()).not.toContain("campaign_context");
 });

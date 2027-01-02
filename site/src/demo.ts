@@ -25,6 +25,8 @@ import { Transcript } from "./transcript.ts";
 import { defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
 import { OfflinePlayground, type OfflineRequest } from "./offline.ts";
 import { ServerSession } from "./server-session.ts";
+import { mountPlayerOverview } from "./player-bridge.ts";
+import { campaignChoiceLabel } from "@portents/ui";
 import type { PlayerViewResult } from "@portents/client/protocol";
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -93,6 +95,7 @@ let gmInspectorOpen = false;
 let pendingGmTraces: ToolTrace[] = [];
 let pendingThinking = "";
 const acknowledgements = new Set<string>();
+const renderOverview = mountPlayerOverview($("player-overview"));
 let playerContext: PlayerViewResult | undefined;
 let pendingMapSvg: string | undefined;
 let campaignGeneration = 0;
@@ -150,9 +153,8 @@ function clearCampaignView(): void {
 	mapPane.hidden = true;
 	toggleMapButton.hidden = true;
 	$("ledger-body").replaceChildren();
-	$("card-campaign").textContent = "No campaign";
-	$("card-system").textContent = "Nothing open yet";
-	$("card-state").replaceChildren();
+	renderOverview();
+	$("card-roll-count").textContent = "";
 	$("card-clocks").textContent = "";
 	$("card-clocks").hidden = true;
 	$("player-journal").textContent = "";
@@ -212,7 +214,7 @@ async function refreshCampaigns(active = session, generation = campaignGeneratio
 			...listed.campaigns.map((campaign) => {
 				const option = document.createElement("option");
 				option.value = campaign.id;
-				option.textContent = `${campaign.name} · ${campaign.system ?? ""}`;
+				option.textContent = campaignChoiceLabel(campaign, listed.campaigns);
 				return option;
 			}),
 		);
@@ -661,24 +663,8 @@ async function refreshCard(active = session, generation = campaignGeneration): P
 	const context = await active.refreshPlayerView();
 	if (!isCurrentSession(active, generation)) return;
 	playerContext = context;
-	const campaign = context?.campaign;
-	$("card-campaign").textContent = campaign?.name ?? "No campaign";
-	$("card-system").textContent = campaign ? systemTitle({ systemLine: campaign.system, system: campaign.system }) : "Nothing open yet";
-
-	const rows: Array<[string, string]> = [];
-	if (context?.scene?.location) rows.push(["Location", context.scene.location]);
-	if (context?.scene?.summary) rows.push(["Scene", context.scene.summary]);
-	if (context) rows.push(["Rolls", String(context.rolls.length)]);
-
-	const list = $("card-state");
-	list.replaceChildren();
-	for (const [label, value] of rows) {
-		const dt = document.createElement("dt");
-		dt.textContent = label;
-		const dd = document.createElement("dd");
-		dd.textContent = value;
-		list.append(dt, dd);
-	}
+	renderOverview(context);
+	$("card-roll-count").textContent = context ? `Rolls: ${context.rolls.length}` : "";
 
 	const clocks = context?.clocks ?? [];
 	const clockLine = $("card-clocks");

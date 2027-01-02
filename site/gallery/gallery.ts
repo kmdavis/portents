@@ -4,18 +4,21 @@ import { createRoot } from "react-dom/client";
 import { PlayerInteractionSession } from "@portents/ui";
 import type { CommandRequest, CommandResponse } from "@portents/client";
 import { PROTOCOL_VERSION } from "@portents/client";
-import { Button, Card, Field, Status, Typography } from "@portents/ui/react";
+import { Button, CampaignPicker, CampaignOverview, Card, Field, Status, Typography } from "@portents/ui/react";
 import { galleryRenderers, renderWithRenderer } from "./renderer-catalog.ts";
 import type { PendingUiAttempt, UiBridge } from "@portents/ui";
 
 const root = document.querySelector<HTMLElement>("#gallery-root")!;
-type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge";
+type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge" | "campaign-picker" | "campaign-overview";
 type ScenarioFactory = (stage: HTMLElement, scenario: string) => Runtime;
 type Runtime = { dispose(): void };
 const sections = ["Design system", "Gameplay", "Integration"];
 const registry = new Map<ComponentId, { section: string; label: string; scenarios: Map<string, ScenarioFactory> }>();
 const emptyRuntime: Runtime = { dispose() {} };
-const defaultExpanded = new Set([...sections, ...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge"]]);
+const defaultExpanded = new Set([
+	...sections,
+	...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge", "campaign-picker", "campaign-overview"],
+]);
 let expandedPreferences: Set<string> | undefined;
 let hasStoredExpansionState = false;
 function readExpandedPreferences(): Set<string> {
@@ -211,6 +214,42 @@ function sampleSpacing(stage: HTMLElement): Runtime {
 	);
 }
 
+const exampleCampaigns = [
+	{ id: "port-side", name: "Harbor", system: "Generic" },
+	{ id: "river-side", name: "Harbor", system: "Generic" },
+] as const;
+
+function GalleryCampaignPicker({ scenario }: { readonly scenario: "ready" | "loading" | "empty" | "error" }) {
+	const [selected, select] = useState<string>();
+	const [state, setState] = useState(scenario);
+	return createElement(CampaignPicker, {
+		state: state === "ready" ? { kind: "ready", choices: exampleCampaigns } : { kind: state },
+		selectedId: selected,
+		onChoose: select,
+		onRetry: () => setState("ready"),
+	});
+}
+
+allowed("campaign-picker", "Gameplay", "Campaign picker", {
+	normal: (stage) => reactScenario(stage, () => createElement(GalleryCampaignPicker, { scenario: "ready" })),
+	loading: (stage) => reactScenario(stage, () => createElement(GalleryCampaignPicker, { scenario: "loading" })),
+	empty: (stage) => reactScenario(stage, () => createElement(GalleryCampaignPicker, { scenario: "empty" })),
+	error: (stage) => reactScenario(stage, () => createElement(GalleryCampaignPicker, { scenario: "error" })),
+});
+allowed("campaign-overview", "Gameplay", "Campaign overview", {
+	normal: (stage) =>
+		reactScenario(stage, () =>
+			createElement(CampaignOverview, {
+				model: {
+					name: "Harbor",
+					system: "Generic",
+					scene: { summary: "The lighthouse bell rings as the ferry docks.", location: "East pier" },
+					resources: [{ id: "public-notice", kind: "notice", name: "Ferry hours" }],
+				},
+			}),
+		),
+	empty: (stage) => reactScenario(stage, () => createElement(CampaignOverview, { model: { name: "Harbor", system: "Generic", resources: [] } })),
+});
 allowed("typography", "Design system", "Typography", {
 	normal: (stage) =>
 		reactScenario(stage, () =>

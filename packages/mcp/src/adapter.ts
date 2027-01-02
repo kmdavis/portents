@@ -58,6 +58,8 @@ function makeRequest(descriptor: PortentsMcpToolDescriptor, input: unknown): Com
 			throw new ProtocolValidationError("Tool arguments contain invalid metadata");
 		}
 	}
+	if (Object.hasOwn(input, "panel") && (descriptor.display !== "overview" || input.panel !== "overview"))
+		throw new ProtocolValidationError("Unsupported App panel");
 	const command: Record<string, unknown> = { type: descriptor.command.type };
 	for (const key of descriptor.inputFields) {
 		if (Object.hasOwn(input, key)) command[key] = input[key];
@@ -161,7 +163,7 @@ export function createPortentsMcpServer(execute: ExecutePortentsCommand, options
 			inputSchema: descriptor.inputSchema as { type: "object"; [key: string]: unknown },
 			outputSchema: descriptor.outputSchema,
 			annotations: descriptor.annotations,
-			_meta: { ui: { visibility: descriptor.visibility } },
+			_meta: { ui: { visibility: descriptor.visibility, ...(descriptor.display ? { resourceUri: PORTENTS_APP_URI } : {}) } },
 		})),
 	}));
 	server.setRequestHandler("tools/call", async (request) => {

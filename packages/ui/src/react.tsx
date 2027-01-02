@@ -1,3 +1,4 @@
+import { campaignChoiceLabel, type CampaignOverviewModel, type CampaignPickerState } from "./campaign.ts";
 import {
 	createContext,
 	createElement,
@@ -216,5 +217,69 @@ export function Status({ message, kind = "info", stale = false }: StatusProps) {
 				{stale && <span className="portents-ui__stale"> · Snapshot may be out of date</span>}
 			</StatusPrimitive>
 		</Root>
+	);
+}
+
+export function CampaignPicker({
+	state,
+	selectedId,
+	onChoose,
+	onRetry,
+}: {
+	readonly state: CampaignPickerState;
+	readonly selectedId?: string;
+	readonly onChoose: (id: string) => void;
+	readonly onRetry: () => void;
+}) {
+	const message = {
+		loading: "Loading campaigns…",
+		empty: "No campaigns are available.",
+		error: "Campaign list unavailable.",
+	} as const;
+	return (
+		<Card title="Choose a campaign">
+			{state.kind === "ready" ? (
+				<ul className="portents-ui__campaign-list">
+					{state.choices.map((choice) => (
+						<li key={choice.id}>
+							<Button label={campaignChoiceLabel(choice, state.choices)} disabled={choice.id === selectedId} onPress={() => onChoose(choice.id)} />
+						</li>
+					))}
+				</ul>
+			) : (
+				<>
+					<Status message={message[state.kind]} kind={state.kind === "error" ? "error" : state.kind === "loading" ? "loading" : "info"} />
+					{state.kind === "error" && <Button label="Retry campaign list" onPress={onRetry} />}
+				</>
+			)}
+		</Card>
+	);
+}
+
+export function CampaignOverview({ model }: { readonly model: CampaignOverviewModel }) {
+	return (
+		<Card title={model.name} body={model.system}>
+			<h2>Current scene</h2>
+			{model.scene ? (
+				<>
+					{model.scene.location && <p>{model.scene.location}</p>}
+					<p>{model.scene.summary}</p>
+				</>
+			) : (
+				<p>No public scene is available.</p>
+			)}
+			{model.resources.length > 0 && (
+				<>
+					<h2>Player-visible resources</h2>
+					<ul>
+						{model.resources.map((resource) => (
+							<li key={resource.id}>
+								{resource.name} · {resource.kind}
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</Card>
 	);
 }

@@ -3659,6 +3659,20 @@
           "peer": false
         },
         {
+          "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": true
+        },
+        {
+          "workspace": "@portents/site",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
           "workspace": "@portents/ui",
           "dependencyType": "dev",
           "direct": false,
@@ -3687,6 +3701,13 @@
       "uses": [
         {
           "workspace": "@portents/mcp",
+          "dependencyType": "dev",
+          "direct": true,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/site",
           "dependencyType": "dev",
           "direct": true,
           "optional": false,
@@ -5378,6 +5399,13 @@
       "uses": [
         {
           "workspace": "@portents/mcp",
+          "dependencyType": "dev",
+          "direct": false,
+          "optional": false,
+          "peer": false
+        },
+        {
+          "workspace": "@portents/site",
           "dependencyType": "dev",
           "direct": false,
           "optional": false,
