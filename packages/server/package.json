@@ -37,7 +37,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.2.0",
     "@portents/content": "workspace:*",
     "@portents/core": "workspace:*",
     "@portents/guidance": "workspace:*",
@@ -49,7 +49,7 @@
     "hono": "^4.7.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/better-sqlite3": "^7.6.13"
   },
   "engines": {
