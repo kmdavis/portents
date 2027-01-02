@@ -31,10 +31,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit --types node"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
-    "@modelcontextprotocol/core": "2.5.0",
-    "@modelcontextprotocol/ext-apps": "2.0.4",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/core": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@portents/client": "workspace:*",
     "@portents/ui": "workspace:*",
     "react": "19.3.1",
