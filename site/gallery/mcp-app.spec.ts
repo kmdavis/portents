@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const source = readFileSync(new URL("../../packages/mcp/src/app-resource.generated.ts", import.meta.url), "utf8");
 const html = (JSON.parse(source.split("export const PORTENTS_APP_HTML: string = ")[1]!.trim().slice(0, -1)) as string).replace(
@@ -238,4 +238,182 @@ test("picker lists duplicate names and opens only the chosen authorized projecti
 	await expect(view.getByText("Ferry has arrived")).toHaveCount(0);
 	await expect(page.locator("#app-wire")).toContainText("portents_player_view:west");
 	expect(await page.locator("#app-wire").textContent()).not.toContain("campaign_context");
+});
+
+const denied = { version: 2, error: { code: "NOT_FOUND", message: "Unavailable" } };
+const choices = {
+	version: 2,
+	result: {
+		type: "campaigns",
+		campaigns: [
+			{ id: campaignId, name: "Harbor" },
+			{ id: "b", name: "Quarry" },
+			{ id: "c", name: "Market" },
+		],
+	},
+};
+
+function playerView(name: string, summary: string) {
+	return {
+		version: 2,
+		revision: 7,
+		result: {
+			type: "player-view",
+			campaign: { name, system: "generic" },
+			scene: { summary },
+			characters: [],
+			clocks: [],
+			journal: [],
+			resources: [],
+			maps: [],
+			rolls: [],
+		},
+	};
+}
+
+async function controlledHost(
+	page: Page,
+	input: Record<string, unknown>,
+	respond: (name: string, arguments_: { campaignId?: string }) => unknown,
+	withAttempt = false,
+) {
+	const calls: { name: string; campaignId?: string }[] = [];
+	await page.exposeFunction("fixtureTool", (name: string, args: { campaignId?: string }) => {
+		calls.push({ name, ...("campaignId" in args ? { campaignId: args.campaignId } : {}) });
+		return respond(name, args);
+	});
+	await page.goto("/");
+	await page.evaluate(
+		({ content, input, attempt }) => {
+			const { fixtureTool } = window as unknown as {
+				fixtureTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+			};
+			if (attempt) sessionStorage.setItem(JSON.stringify(["portents.app.attempt.v1", attempt.resourceId, attempt.campaignId]), JSON.stringify(attempt));
+			const frame = document.createElement("iframe");
+			frame.id = "app-view";
+			document.body.replaceChildren(frame);
+			const send = (payload: Record<string, unknown>) => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...payload }, "*");
+			window.addEventListener("message", ({ source, data }) => {
+				if (source !== frame.contentWindow || data?.jsonrpc !== "2.0") return;
+				if (data.method === "ui/initialize") {
+					send({
+						id: data.id,
+						result: {
+							protocolVersion: data.params.protocolVersion,
+							hostInfo: { name: "Test host", version: "1" },
+							hostCapabilities: { serverTools: {} },
+							hostContext: {},
+						},
+					});
+				} else if (data.method === "ui/notifications/initialized") {
+					send({ method: "ui/notifications/tool-input", params: { arguments: input } });
+				} else if (data.method === "tools/call") {
+					void fixtureTool(data.params.name, data.params.arguments).then((structuredContent) => {
+						send({ id: data.id, result: { content: [], structuredContent } });
+						const replies = Number(frame.dataset.replies ?? 0) + 1;
+						frame.dataset.replies = String(replies);
+					});
+				}
+			});
+			frame.srcdoc = content;
+		},
+		{ content: html, input, attempt: withAttempt ? savedAttempt : undefined },
+	);
+	const frame = page.locator("#app-view");
+	const view = page.frameLocator("#app-view");
+	return {
+		calls,
+		frame,
+		view,
+		input: (args: Record<string, unknown>) =>
+			frame.evaluate((element: HTMLIFrameElement, arguments_) => {
+				element.contentWindow?.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: arguments_ } }, "*");
+			}, args),
+		focus: () => view.locator("html").evaluate(() => window.dispatchEvent(new Event("focus"))),
+		press: (name: string) => view.getByRole("button", { name, exact: true }).evaluate((element: HTMLButtonElement) => element.click()),
+	};
+}
+
+test("fresh same-campaign host input reauthorizes and superseded replies never replace a denied picker", async ({ page }) => {
+	const delayed = Promise.withResolvers<ReturnType<typeof playerView>>();
+	let reads = 0;
+	const host = await controlledHost(
+		page,
+		{ campaignId },
+		(name) => (name === "portents_campaign_list" ? denied : ++reads === 1 ? playerView("Harbor", "Original scene") : delayed.promise),
+		true,
+	);
+	await expect(host.view.getByText("Original scene")).toBeVisible();
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+
+	await host.input({ campaignId });
+	await expect.poll(() => reads).toBe(2);
+	await expect(host.view.getByText("Original scene")).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Stop recovery" })).toHaveCount(0);
+	await host.input({});
+	await expect(host.view.getByText("Unable to load campaigns.", { exact: true })).toBeVisible();
+	delayed.resolve(playerView("Harbor", "Superseded scene"));
+	await expect(host.frame).toHaveAttribute("data-replies", "3");
+	await expect(host.view.getByText("Unable to load campaigns.", { exact: true })).toBeVisible();
+	await expect(host.view.getByText("Superseded scene")).toHaveCount(0);
+	await expect(host.view.getByText("Player view is current.", { exact: true })).toHaveCount(0);
+	expect(host.calls.map(({ name }) => name)).toEqual(["portents_player_view", "portents_player_view", "portents_campaign_list"]);
+});
+
+test("focus rechecks picker and player access and restores the saved attempt without replay", async ({ page }) => {
+	let allowed = true;
+	const host = await controlledHost(
+		page,
+		{},
+		(name) => (name === "portents_campaign_list" ? choices : allowed ? playerView("Harbor", "Authorized scene") : denied),
+		true,
+	);
+	await expect(host.view.getByRole("button", { name: "Harbor", exact: true })).toBeVisible();
+	await host.focus();
+	await expect.poll(() => host.calls.filter(({ name }) => name === "portents_campaign_list").length).toBe(2);
+	await host.press("Harbor");
+	await expect(host.view.getByText("Authorized scene")).toBeVisible();
+	await expect(host.view.getByText("Campaign fixture, roll request roll-1.")).toBeVisible();
+
+	allowed = false;
+	await host.focus();
+	await expect(host.view.getByText("Player view unavailable. Retry to refresh access.")).toBeVisible();
+	await expect(host.view.getByText("Authorized scene")).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Quarry" })).toHaveCount(0);
+	await expect(host.view.getByText("Campaign fixture, roll request roll-1.")).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toHaveCount(0);
+	await expect(host.view.getByRole("button", { name: "Stop recovery" })).toHaveCount(0);
+
+	allowed = true;
+	await host.focus();
+	await expect(host.view.getByText("Authorized scene")).toBeVisible();
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+	await expect(host.view.getByRole("button", { name: "Quarry" })).toBeVisible();
+	expect(host.calls.every(({ name }) => name === "portents_campaign_list" || name === "portents_player_view")).toBe(true);
+});
+
+test("resolving the original attempt invalidates the named destination confirmation", async ({ page }) => {
+	const host = await controlledHost(
+		page,
+		{},
+		(name, args) => {
+			if (name === "portents_campaign_list") return choices;
+			if (name === "portents_player_roll_resolve") return { version: 2, revision: 7, result: { type: "redacted" } };
+			return args.campaignId === campaignId ? playerView("Harbor", "Harbor scene") : playerView("Market", "Market scene");
+		},
+		true,
+	);
+	await host.press("Harbor");
+	await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+	await host.press("Quarry");
+	await expect(host.view.getByText("Keep the saved action here and switch to Quarry?")).toBeVisible();
+	const confirmation = host.view.getByRole("button", { name: "Keep attempt and switch" });
+	await expect(confirmation).toBeVisible();
+	await host.press("Retry roll");
+	await expect(confirmation).toHaveCount(0);
+	await expect(host.view.getByText("Player view is current.", { exact: true })).toBeVisible();
+	await host.press("Market");
+	await expect(host.view.getByText("Market scene")).toBeVisible();
+	await expect(confirmation).toHaveCount(0);
+	expect(host.calls.filter(({ name, campaignId }) => name === "portents_player_view" && campaignId === "b")).toEqual([]);
 });

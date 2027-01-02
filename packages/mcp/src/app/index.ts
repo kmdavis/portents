@@ -1,6 +1,14 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { parseCommandResponseForRequest, PROTOCOL_VERSION } from "@portents/client";
-import { campaignOverviewModel, PlayerInteractionSession, type CampaignOverviewModel, type CampaignPickerState, type InteractionState } from "@portents/ui";
+import {
+	campaignChoiceLabel,
+	campaignOverviewModel,
+	PlayerInteractionSession,
+	type CampaignOverviewModel,
+	type CampaignPickerState,
+	type InteractionState,
+	type PendingUiAttempt,
+} from "@portents/ui";
 import { Button, CampaignOverview, CampaignPicker, Card, Status, UiProvider } from "@portents/ui/react";
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,7 +38,7 @@ let statusMessage = "Connecting to the host.";
 let overview: CampaignOverviewModel | undefined;
 let picker: CampaignPickerState | undefined;
 let listGeneration = 0;
-let switchTarget: string | undefined;
+let switchRequest: { source: string; attempt: PendingUiAttempt; destination: string } | undefined;
 let bootstrap: { campaignId?: string } | undefined;
 let refreshVisible: (() => Promise<void>) | undefined;
 let viewUnavailable = false;
@@ -44,7 +52,7 @@ const bridge = createAppBridge(
 );
 
 function recoveryControls(state: InteractionState | undefined) {
-	if (state?.kind !== "unconfirmed" && state?.kind !== "unresolved") return [];
+	if (!overview || (state?.kind !== "unconfirmed" && state?.kind !== "unresolved")) return [];
 	const { command } = state.attempt.request;
 	const label =
 		command.type === "campaign.roll.resolve"
@@ -57,14 +65,14 @@ function recoveryControls(state: InteractionState | undefined) {
 	if (!label || !("requestId" in command)) return [];
 	return [
 		h(Status, { key: "attempt", message: `Campaign ${state.campaignId}, roll request ${command.requestId}.` }),
-		...(state.kind === "unconfirmed" && overview
+		...(state.kind === "unconfirmed"
 			? [
 					h(Status, { key: "retry-warning", message: "Retrying may perform this action for the first time." }),
-					h(Button, { key: "recover", label, onPress: () => run(() => session?.recover()) }),
+					h(Button, { key: "recover", label, onPress: () => run(() => (overview && session?.state === state ? session.recover() : undefined)) }),
 				]
 			: []),
 		h(Status, { key: "warning", message: "Stopping recovery leaves any committed change in place." }),
-		h(Button, { key: "abandon", label: "Stop recovery", onPress: () => run(() => session?.abandon()) }),
+		h(Button, { key: "abandon", label: "Stop recovery", onPress: () => run(() => (overview && session?.state === state ? session.abandon() : undefined)) }),
 	];
 }
 
@@ -87,45 +95,21 @@ function render(message = statusMessage, state = session?.state) {
 								state: picker,
 								...(campaignId === undefined ? {} : { selectedId: campaignId }),
 								onChoose: choose,
-								onRetry: () => void loadChoices(),
+								onRetry: () => void refreshOnFocus(),
 							}),
 						]
 					: []),
 				...(overview ? [h(CampaignOverview, { key: "overview", model: overview })] : []),
-				...(viewUnavailable && campaignId
+				...(viewUnavailable && campaignId && !picker
 					? [
 							h(Button, {
 								key: "retry-view",
 								label: "Retry player view",
-								onPress: () => {
-									if (refreshVisible) void refreshVisible();
-									else if (campaignId) void selectCampaign(campaignId);
-								},
+								onPress: () => void refreshOnFocus(),
 							}),
 						]
 					: []),
-				...(switchTarget
-					? [
-							h(Status, { key: "switch-message", message: "Keep the original attempt with this campaign and switch?" }),
-							h(Button, {
-								key: "keep",
-								label: "Keep attempt and switch",
-								onPress: () => {
-									const target = switchTarget;
-									switchTarget = undefined;
-									if (target) void selectCampaign(target);
-								},
-							}),
-							h(Button, {
-								key: "cancel",
-								label: "Cancel switch",
-								onPress: () => {
-									switchTarget = undefined;
-									render();
-								},
-							}),
-						]
-					: []),
+				...switchControls(),
 				...(storage && session?.checkpointSupported !== false
 					? []
 					: [h(Status, { key: "storage", message: "Checkpoint storage unavailable. Recovery is limited to this view." })]),
@@ -139,65 +123,126 @@ function run(action: () => Promise<unknown> | undefined) {
 	const current = generation;
 	const state = session?.state;
 	void action()?.catch(() => {
-		if (current === generation && state === session?.state) render("Recovery could not finish. Review the original attempt before continuing.");
+		if (current === generation && overview && state === session?.state) render("Recovery could not finish. Review the original attempt before continuing.");
 	});
 }
 
 function showState(state: InteractionState) {
+	if (!overview) {
+		render();
+		return;
+	}
 	render("message" in state && state.message ? state.message : state.kind === "idle" ? "Player view is current." : "Checking the original attempt.", state);
 }
 
-async function loadChoices() {
+function pendingAttempt(state: InteractionState | undefined) {
+	return state && "attempt" in state && state.kind !== "abandoned" ? state.attempt : undefined;
+}
+
+function switchControls() {
+	const request = switchRequest;
+	if (!request || !overview || picker?.kind !== "ready") return [];
+	const destination = picker.choices.find(({ id }) => id === request.destination);
+	if (!destination) return [];
+	return [
+		h(Status, { key: "switch-message", message: `Keep the saved action here and switch to ${campaignChoiceLabel(destination, picker.choices)}?` }),
+		h(Button, {
+			key: "keep",
+			label: "Keep attempt and switch",
+			onPress: () => {
+				if (
+					switchRequest !== request ||
+					!overview ||
+					campaignId !== request.source ||
+					pendingAttempt(session?.state) !== request.attempt ||
+					picker?.kind !== "ready" ||
+					!picker.choices.some(({ id }) => id === request.destination)
+				)
+					return;
+				void selectCampaign(request.destination);
+			},
+		}),
+		h(Button, {
+			key: "cancel",
+			label: "Cancel switch",
+			onPress: () => {
+				if (switchRequest !== request) return;
+				switchRequest = undefined;
+				render();
+			},
+		}),
+	];
+}
+
+async function loadChoices(background = false): Promise<boolean> {
 	const current = ++listGeneration;
-	picker = { kind: "loading" };
-	render("Loading the campaign picker.");
+	if (!background) {
+		picker = { kind: "loading" };
+		render("Loading the campaign picker.");
+	}
 	const request = { version: PROTOCOL_VERSION, command: { type: "campaign.list" } } as const;
 	try {
 		const response = await app.callServerTool({ name: "portents_campaign_list", arguments: {} });
-		if (disposed || current !== listGeneration) return;
+		if (disposed || current !== listGeneration) return false;
 		const parsed = parseCommandResponseForRequest(request, response.structuredContent);
 		if (parsed.result?.type !== "campaigns") throw new Error("Campaign list unavailable");
 		const choices = parsed.result.campaigns
 			.filter(({ id }) => validCampaignId(id))
 			.map(({ id, name, system }) => ({ id, name, ...(system === undefined ? {} : { system }) }));
 		picker = choices.length ? { kind: "ready", choices } : { kind: "empty" };
-		render(overview ? "Player view is current." : "Select a campaign to open its player view.");
+		if (campaignId && !choices.some(({ id }) => id === campaignId)) resetPlayer();
+		const destination = switchRequest?.destination;
+		if (destination && !choices.some(({ id }) => id === destination)) switchRequest = undefined;
+		render(campaignId ? statusMessage : "Select a campaign to open its player view.");
+		return true;
 	} catch {
-		if (disposed || current !== listGeneration) return;
+		if (disposed || current !== listGeneration) return false;
+		resetPlayer(campaignId);
+		viewUnavailable = campaignId !== undefined;
 		picker = { kind: "error" };
 		render("Unable to load campaigns.");
+		return false;
 	}
 }
 
 function choose(next: string) {
-	if (disposed || (next === campaignId && overview)) return;
-	if (session && "attempt" in session.state) {
-		switchTarget = next;
+	if (disposed || picker?.kind !== "ready" || (next === campaignId && overview)) return;
+	if (!picker.choices.some(({ id }) => id === next)) return;
+	const attempt = pendingAttempt(session?.state);
+	if (campaignId && overview && attempt) {
+		switchRequest = { source: campaignId, attempt, destination: next };
 		render();
 		return;
 	}
 	void selectCampaign(next);
 }
 
-function applyBootstrap() {
-	if (!bootstrap || !app.getHostCapabilities()?.serverTools) return;
-	if (bootstrap.campaignId) {
-		picker = undefined;
-		listGeneration++;
-		choose(bootstrap.campaignId);
-	} else {
-		void loadChoices();
-	}
-}
-
-async function selectCampaign(next: string) {
-	const current = ++generation;
+function resetPlayer(next?: string) {
+	generation++;
 	session?.setCampaign("");
 	session = undefined;
 	overview = undefined;
 	viewUnavailable = false;
 	refreshVisible = undefined;
+	switchRequest = undefined;
 	campaignId = next;
+}
+
+function applyBootstrap() {
+	if (!bootstrap || !app.getHostCapabilities()?.serverTools) return;
+	listGeneration++;
+	picker = undefined;
+	if (bootstrap.campaignId) {
+		void selectCampaign(bootstrap.campaignId);
+	} else {
+		resetPlayer();
+		void loadChoices();
+	}
+}
+
+async function selectCampaign(next: string) {
+	resetPlayer(next);
+	const current = generation;
 	render("Refreshing the authorized player view.");
 	let readGeneration = 0;
 	let reading = false;
@@ -216,7 +261,12 @@ async function selectCampaign(next: string) {
 			if (current === generation && read === readGeneration) {
 				overview = undefined;
 				viewUnavailable = true;
-				render("Player view unavailable. Retry or choose another campaign.");
+				switchRequest = undefined;
+				if (picker) {
+					listGeneration++;
+					picker = { kind: "error" };
+				}
+				render("Player view unavailable. Retry to refresh access.");
 			}
 			throw error;
 		} finally {
@@ -231,7 +281,10 @@ async function selectCampaign(next: string) {
 				bridge,
 				onRefresh: refresh,
 				onState: (state) => {
-					if (current === generation) showState(state);
+					if (current === generation) {
+						if (switchRequest && pendingAttempt(state) !== switchRequest.attempt) switchRequest = undefined;
+						showState(state);
+					}
 				},
 			},
 			next,
@@ -244,16 +297,13 @@ async function selectCampaign(next: string) {
 				selected.setRevision(await refresh(next));
 				if (current === generation) showState(selected.state);
 			} catch {
-				if (current === generation) {
-					overview = undefined;
-					render("Player view unavailable. Try opening this campaign again.");
-				}
+				// The scoped refresh already rendered the unavailable state.
 			}
 		};
 		await selected.restore();
 		if (current === generation) showState(selected.state);
 	} catch {
-		if (current === generation) render("Player view unavailable. Continue in an authorized native client.");
+		if (current === generation && !viewUnavailable) render("Player view unavailable. Continue in an authorized native client.");
 	}
 }
 
@@ -268,16 +318,22 @@ app.onhostcontextchanged = (context) => {
 	if (context.theme === "light" || context.theme === "dark") theme = context.theme;
 	render();
 };
-const refreshOnFocus = () => {
-	void refreshVisible?.();
-};
-window.addEventListener("focus", refreshOnFocus);
+async function refreshOnFocus() {
+	if (disposed || !connected || !app.getHostCapabilities()?.serverTools) return;
+	const current = generation;
+	if (picker && !(await loadChoices(picker.kind === "ready"))) return;
+	if (current !== generation) return;
+	if (refreshVisible) await refreshVisible();
+	else if (viewUnavailable && campaignId) await selectCampaign(campaignId);
+}
+const onFocus = () => void refreshOnFocus();
+window.addEventListener("focus", onFocus);
 
 app.onteardown = async () => {
 	disposed = true;
 	generation++;
 	listGeneration++;
-	window.removeEventListener("focus", refreshOnFocus);
+	window.removeEventListener("focus", onFocus);
 	session?.setCampaign("");
 	session = undefined;
 	app.ontoolinput = undefined;

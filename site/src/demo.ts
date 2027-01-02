@@ -15,7 +15,7 @@ import { marked } from "marked";
 import type { ModelMessage } from "ai";
 
 import { buildModel, reasoningOptions, runTurn, stateDigest, systemPrompt } from "./agent.ts";
-import { CampaignSelectionLock, isCurrentCampaignScope } from "./campaign-scope.ts";
+import { CampaignSelectionLock, isCurrentCampaignScope, refreshPlayerProjection } from "./campaign-scope.ts";
 import { checkCitations, COMMAND_HELP, describeCitations, parseCommand } from "./commands.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { ALWAYS_SHOWN, isHurt, PARTY_STAT_KEYS, statusOf } from "./party.ts";
@@ -97,6 +97,7 @@ let pendingThinking = "";
 const acknowledgements = new Set<string>();
 const renderOverview = mountPlayerOverview($("player-overview"));
 let playerContext: PlayerViewResult | undefined;
+let playerViewUnavailable = false;
 let pendingMapSvg: string | undefined;
 let campaignGeneration = 0;
 const campaignPickerLock = new CampaignSelectionLock();
@@ -141,6 +142,7 @@ function clearCampaignView(): void {
 	pendingThinking = "";
 	acknowledgements.clear();
 	playerContext = undefined;
+	playerViewUnavailable = false;
 	pendingMapSvg = undefined;
 	openThinking = undefined;
 	view.clear();
@@ -619,6 +621,7 @@ async function askRoll(
 	rollDialog.showModal();
 	const choice = await promise;
 	if (!isCurrentCampaign(active, generation, campaignId)) throw new Error("The campaign changed while waiting for the roll.");
+	if (choice === "unavailable") throw new Error("Player view unavailable.");
 	if (choice !== "roll") {
 		await active.execute({ type: "campaign.roll.decline", campaignId, requestId });
 		if (!isCurrentCampaign(active, generation, campaignId)) throw new Error("The campaign changed while declining the roll.");
@@ -654,16 +657,35 @@ function systemTitle(campaign: { readonly systemLine: string; readonly system: s
 function updateChrome(): void {
 	const campaign = playerContext?.campaign;
 	campaignLabel.textContent =
-		campaign && session ? `${campaign.name} · ${systemTitle({ systemLine: campaign.system, system: campaign.system })}` : "No campaign";
+		campaign && session
+			? `${campaign.name} · ${systemTitle({ systemLine: campaign.system, system: campaign.system })}`
+			: playerViewUnavailable
+				? "Player view unavailable"
+				: "No campaign";
 }
 
 /** Render only the server's player-audience projection into the ordinary UI. */
-async function refreshCard(active = session, generation = campaignGeneration): Promise<void> {
-	if (!active || !isCurrentSession(active, generation)) return;
-	const context = await active.refreshPlayerView();
-	if (!isCurrentSession(active, generation)) return;
+async function refreshCard(active = session, generation = campaignGeneration): Promise<PlayerViewResult | undefined> {
+	const campaignId = active?.campaign?.id;
+	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId)) return;
+	return refreshPlayerProjection(
+		() => active.refreshPlayerView(),
+		() => isCurrentCampaign(active, generation, campaignId),
+		renderPlayerCard,
+	);
+}
+
+function renderPlayerCard(context?: PlayerViewResult): void {
 	playerContext = context;
+	playerViewUnavailable = !context;
 	renderOverview(context);
+	if (!context) {
+		$("ledger-body").replaceChildren();
+		if (ledgerDialog.open) ledgerDialog.close();
+		if (rollDialog.open) rollDialog.close("unavailable");
+		$("roll-reason").textContent = "";
+		$("roll-expression").textContent = "";
+	}
 	$("card-roll-count").textContent = context ? `Rolls: ${context.rolls.length}` : "";
 
 	const clocks = context?.clocks ?? [];
@@ -711,12 +733,12 @@ async function refreshCard(active = session, generation = campaignGeneration): P
 		}
 	}
 	resources.hidden = resources.childElementCount === 0;
-	await refreshParty();
-	if (isCurrentSession(active, generation)) updateChrome();
+	refreshParty();
+	updateChrome();
 }
 
 /** Render party status only from context.characters in the player projection. */
-async function refreshParty(): Promise<void> {
+function refreshParty(): void {
 	const party = $("party");
 	const context = playerContext;
 	if (!context) {
@@ -761,10 +783,10 @@ async function refreshParty(): Promise<void> {
 
 /** Show only records the authenticated server includes in its player projection. */
 async function openLedger(active = session, generation = campaignGeneration): Promise<void> {
-	if (!active || !isCurrentSession(active, generation)) return;
-	const context = await active.refreshPlayerView();
-	if (!isCurrentSession(active, generation)) return;
-	playerContext = context;
+	const campaignId = active?.campaign?.id;
+	if (!active || !campaignId) return;
+	const context = await refreshCard(active, generation);
+	if (!context || !isCurrentCampaign(active, generation, campaignId)) return;
 	const body = $("ledger-body");
 	body.replaceChildren();
 	const entries = (context?.rolls ?? []).flatMap((roll) =>
@@ -1157,7 +1179,7 @@ function displayRecoveredMessage(message: string, active: ServerSession, generat
 }
 async function recoverRollAction(active = session, generation = campaignGeneration, campaignId = active?.campaign?.id): Promise<string | undefined> {
 	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId)) return undefined;
-	const view = await active.refreshPlayerView();
+	const view = await refreshCard(active, generation);
 	if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
 	const action = view?.rolls.find((roll) => roll.status !== "acknowledged");
 	if (!action) return undefined;
@@ -1168,7 +1190,7 @@ async function recoverRollAction(active = session, generation = campaignGenerati
 		rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
 		rollDialog.showModal();
 		const choice = await promise;
-		if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
+		if (!isCurrentCampaign(active, generation, campaignId) || choice === "unavailable") return undefined;
 		if (choice !== "roll") {
 			await active.execute({ type: "campaign.roll.decline", campaignId, requestId: action.requestId });
 			if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
