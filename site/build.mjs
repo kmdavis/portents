@@ -83,7 +83,7 @@ if (entryPoints.length === 0) {
 	// asset URL to its content so a new HTML response cannot reuse an older asset.
 	const htmlPath = join(out, "demo.html");
 	let html = readFileSync(htmlPath, "utf8");
-	for (const asset of ["style.css", "demo.css", "demo.js"]) {
+	for (const asset of ["style.css", "gallery/ui.css", "demo.css", "demo.js"]) {
 		const content = readFileSync(join(out, asset));
 		const version = createHash("sha256").update(content).digest("hex").slice(0, 10);
 		html = html.replaceAll(`\"${asset}\"`, `\"${asset}?v=${version}\"`);

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portents — demo</title>
 <link rel="stylesheet" href="style.css?v=8353edc383">
+<link rel="stylesheet" href="gallery/ui.css?v=f390359afe">
 <link rel="stylesheet" href="demo.css?v=a622e9ecbf">
 </head>
 <body class="demo">
@@ -57,13 +58,9 @@
     <button type="submit" class="button">Connect to server</button>
   </form>
   <div id="campaign-picker" hidden>
-    <h2>Choose a server campaign</h2>
-    <p id="connection-status" class="card-sub"></p>
+    <p id="connection-status" class="card-sub" role="status"></p>
     <button type="button" id="retry-pending" class="chip" hidden>Retry the exact pending command</button>
-    <label>
-      Saved campaigns
-      <select id="campaign-select"></select>
-    </label>
+    <div id="campaign-choices"></div>
     <div class="card-actions">
       <button type="button" id="refresh-campaigns" class="chip">Refresh list</button>
       <button type="button" id="open-campaign" class="button">Open campaign</button>
@@ -205,6 +202,6 @@
   </p>
 </footer>
 
-<script type="module" src="demo.js?v=5c45c11fb5"></script>
+<script type="module" src="demo.js?v=b57a9f5b0a"></script>
 </body>
 </html>

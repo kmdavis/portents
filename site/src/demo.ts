@@ -26,8 +26,8 @@ import { defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings,
 import { OfflinePlayground, type OfflineRequest } from "./offline.ts";
 import { checkRollRecovery, completeCampaignStartup } from "./roll-recovery.ts";
 import { ServerSession } from "./server-session.ts";
-import { mountPlayerOverview } from "./player-bridge.ts";
-import { campaignChoiceLabel } from "@portents/ui";
+import { mountCampaignPicker, mountPlayerOverview } from "./player-bridge.ts";
+import type { CampaignPickerState } from "@portents/ui";
 import type { PlayerViewResult } from "@portents/client/protocol";
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -55,7 +55,19 @@ const serverTokenInput = $<HTMLInputElement>("server-token");
 const providerHint = $("provider-hint");
 const problemList = $("setup-problems");
 const campaignPicker = $("campaign-picker");
-const campaignSelect = $<HTMLSelectElement>("campaign-select");
+const openCampaignButton = $<HTMLButtonElement>("open-campaign");
+let selectedCampaignId: string | undefined;
+let campaignChoices: CampaignPickerState = { kind: "loading" };
+const renderCampaignChoices = mountCampaignPicker(
+	$("campaign-choices"),
+	(id) => {
+		if (campaignPickerLock.locked || campaignChoices.kind !== "ready" || !campaignChoices.choices.some((choice) => choice.id === id)) return;
+		selectedCampaignId = id;
+		updateCampaignPicker();
+		openCampaignButton.focus();
+	},
+	() => void refreshCampaigns(),
+);
 const campaignProblems = $("campaign-problems");
 const connectionStatus = $("connection-status");
 const createCampaignForm = $<HTMLFormElement>("create-campaign-form");
@@ -121,13 +133,20 @@ function setCampaignPickerBusy(pending: boolean): void {
 		campaignPickerLock.release();
 	}
 	const locked = campaignPickerLock.locked;
-	$<HTMLButtonElement>("refresh-campaigns").disabled = locked;
-	campaignSelect.disabled = locked;
-	$<HTMLButtonElement>("open-campaign").disabled = locked || campaignSelect.options.length === 0;
+	updateCampaignPicker();
 	for (const control of createCampaignForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) {
 		control.disabled = locked;
 	}
 	updatePendingRetryButton();
+}
+
+function updateCampaignPicker(): void {
+	const locked = campaignPickerLock.locked;
+	const refresh = $<HTMLButtonElement>("refresh-campaigns");
+	refresh.hidden = campaignChoices.kind === "error";
+	refresh.disabled = locked;
+	openCampaignButton.disabled = locked || campaignChoices.kind !== "ready" || selectedCampaignId === undefined;
+	renderCampaignChoices(campaignChoices, selectedCampaignId, locked);
 }
 
 function beginCampaignTransition(active: ServerSession): number | undefined {
@@ -217,28 +236,27 @@ baseInput.addEventListener("input", refreshModels);
 async function refreshCampaigns(active = session, generation = campaignGeneration, lockHeld = false): Promise<void> {
 	if (!active || !isCurrentSession(active, generation) || campaignPickerLock.locked !== lockHeld) return;
 	if (!lockHeld) setCampaignPickerBusy(true);
-	campaignSelect.replaceChildren();
-	$<HTMLButtonElement>("open-campaign").disabled = true;
+	const previousSelection = selectedCampaignId;
+	selectedCampaignId = undefined;
+	campaignChoices = { kind: "loading" };
+	updateCampaignPicker();
 	try {
 		const listed = await active.execute({ type: "campaign.list" });
 		if (!isCurrentSession(active, generation)) return;
 		if (listed.type !== "campaigns") throw new Error("Campaign list returned an unexpected result");
-		campaignSelect.replaceChildren(
-			...listed.campaigns.map((campaign) => {
-				const option = document.createElement("option");
-				option.value = campaign.id;
-				option.textContent = campaignChoiceLabel(campaign, listed.campaigns);
-				return option;
-			}),
-		);
+		const choices = listed.campaigns;
+		campaignChoices = choices.length ? { kind: "ready", choices } : { kind: "empty" };
+		selectedCampaignId = choices.some(({ id }) => id === previousSelection) ? previousSelection : undefined;
+		updateCampaignPicker();
 		connectionStatus.textContent = `${listed.campaigns.length} server campaign${listed.campaigns.length === 1 ? "" : "s"} available.`;
 		campaignProblems.replaceChildren();
 		campaignProblems.hidden = true;
 	} catch (error) {
 		if (!isCurrentSession(active, generation)) return;
-		campaignProblems.textContent = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-		campaignProblems.hidden = false;
-		updatePendingRetryButton();
+		campaignChoices = { kind: "error" };
+		selectedCampaignId = undefined;
+		connectionStatus.textContent = "";
+		updateCampaignPicker();
 	} finally {
 		if (!lockHeld && isCurrentSession(active, generation)) setCampaignPickerBusy(false);
 	}
@@ -288,8 +306,9 @@ form.addEventListener("submit", (event) => {
 				session = active;
 				campaignPicker.hidden = false;
 				form.hidden = true;
-				campaignSelect.replaceChildren();
-				$<HTMLButtonElement>("open-campaign").disabled = true;
+				selectedCampaignId = undefined;
+				campaignChoices = { kind: "loading" };
+				updateCampaignPicker();
 				updatePendingRetryButton();
 				if (!active.hasPendingCommand) void refreshCampaigns(active, generation);
 			})
@@ -309,8 +328,8 @@ form.addEventListener("submit", (event) => {
 
 $<HTMLButtonElement>("refresh-campaigns").addEventListener("click", () => void refreshCampaigns());
 $<HTMLButtonElement>("retry-pending").addEventListener("click", () => void retryPendingCommand());
-$<HTMLButtonElement>("open-campaign").addEventListener("click", () => {
-	const id = campaignSelect.value;
+openCampaignButton.addEventListener("click", () => {
+	const id = selectedCampaignId;
 	const active = session;
 	if (!active || !id || campaignPickerLock.locked) return;
 	setCampaignPickerBusy(true);
@@ -374,11 +393,27 @@ $<HTMLButtonElement>("reset").addEventListener("click", () => {
 	form.hidden = false;
 	setupSection.hidden = false;
 	serverTokenInput.value = "";
-	campaignSelect.replaceChildren();
-	$<HTMLButtonElement>("open-campaign").disabled = true;
+	selectedCampaignId = undefined;
+	campaignChoices = { kind: "loading" };
+	updateCampaignPicker();
 	connectionStatus.textContent = "";
 	campaignProblems.replaceChildren();
 	campaignProblems.hidden = true;
+});
+
+window.addEventListener("focus", () => {
+	if (!session || campaignPickerLock.locked || busy || rollRecoveryBlocking) return;
+	if (!campaignPicker.hidden) {
+		try {
+			if (!session.hasPendingCommand) void refreshCampaigns();
+		} catch (error) {
+			campaignProblems.textContent = error instanceof Error ? error.message : String(error);
+			campaignProblems.hidden = false;
+			updatePendingRetryButton();
+		}
+	} else if (!gameSection.hidden) {
+		void refreshCard();
+	}
 });
 
 // ── Transcript ───────────────────────────────────────────────────────────────

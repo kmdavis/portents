@@ -30,3 +30,9 @@
 	overflow-wrap: anywhere;
 	text-align: start;
 }
+
+.portents-ui__campaign-selection {
+	display: block;
+	margin-block: 0.2rem 0.4rem;
+	font-size: 0.875em;
+}
