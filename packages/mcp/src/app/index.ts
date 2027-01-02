@@ -3,13 +3,14 @@ import { parseCommandResponseForRequest, PROTOCOL_VERSION } from "@portents/clie
 import {
 	campaignChoiceLabel,
 	campaignOverviewModel,
+	DiceExperiment,
 	PlayerInteractionSession,
 	type CampaignOverviewModel,
 	type CampaignPickerState,
 	type InteractionState,
 	type PendingUiAttempt,
 } from "@portents/ui";
-import { Button, CampaignOverview, CampaignPicker, Card, Status, UiProvider } from "@portents/ui/react";
+import { Button, CampaignOverview, CampaignPicker, Card, Status, UiProvider, UnrecordedDice } from "@portents/ui/react";
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppBridge, validCampaignId } from "./bridge.ts";
@@ -33,6 +34,7 @@ let generation = 0;
 let campaignId: string | undefined;
 let session: PlayerInteractionSession | undefined;
 let theme: "light" | "dark" = "light";
+let experiment: DiceExperiment | undefined;
 let connected = false;
 let statusMessage = "Connecting to the host.";
 let overview: CampaignOverviewModel | undefined;
@@ -45,14 +47,27 @@ let recoveryOperation: Promise<unknown> | undefined;
 let focusCheckQueued = false;
 let playerReadPending = false;
 let viewUnavailable = false;
-const bridge = createAppBridge(
-	resourceId,
-	async (name, args) => {
-		if (!connected || disposed || !app.getHostCapabilities()?.serverTools) throw new Error("Host tools unavailable");
-		return app.callServerTool({ name, arguments: args });
-	},
-	storage,
-);
+const bridge = createAppBridge(resourceId, callHostTool, storage);
+
+async function callHostTool(name: string, args: Record<string, unknown>) {
+	if (!connected || disposed || !app.getHostCapabilities()?.serverTools) throw new Error("Host tools unavailable");
+	return app.callServerTool({ name, arguments: args });
+}
+
+function openExperiment() {
+	const current = new DiceExperiment(
+		async (expression) => {
+			const response = await callHostTool("portents_unrecorded_roll", { expression });
+			if (response.isError) throw new Error("Unrecorded roll unavailable");
+			return response.structuredContent;
+		},
+		() => {
+			if (experiment === current) render();
+		},
+	);
+	experiment = current;
+	render();
+}
 
 function recoveryControls(state: InteractionState | undefined) {
 	if (!overview || (state?.kind !== "unconfirmed" && state?.kind !== "unresolved")) return [];
@@ -83,6 +98,31 @@ function render(message = statusMessage, state = session?.state) {
 	if (disposed) return;
 	statusMessage = message;
 	document.documentElement.dataset.theme = theme;
+	const activeExperiment = experiment;
+	if (activeExperiment) {
+		root.render(
+			h(
+				UiProvider,
+				null,
+				h(UnrecordedDice, {
+					state: activeExperiment.state,
+					onExpression: (expression) => activeExperiment.setExpression(expression),
+					onRoll: () => {
+						if (experiment === activeExperiment) void activeExperiment.roll();
+					},
+				}),
+				h(Button, {
+					label: "Back to Portents",
+					onPress: () => {
+						if (experiment !== activeExperiment) return;
+						experiment = undefined;
+						render();
+					},
+				}),
+			),
+		);
+		return;
+	}
 	root.render(
 		h(
 			UiProvider,
@@ -91,6 +131,7 @@ function render(message = statusMessage, state = session?.state) {
 				Card,
 				{ title: "Portents" },
 				h(Status, { message }),
+				...(connected && app.getHostCapabilities()?.serverTools ? [h(Button, { key: "experiment", label: "Unrecorded dice", onPress: openExperiment })] : []),
 				...(picker
 					? [
 							h(CampaignPicker, {
@@ -248,6 +289,7 @@ function resetPlayer(next?: string) {
 
 function applyBootstrap() {
 	if (!bootstrap || !app.getHostCapabilities()?.serverTools) return;
+	experiment = undefined;
 	listGeneration++;
 	picker = undefined;
 	if (bootstrap.campaignId) {

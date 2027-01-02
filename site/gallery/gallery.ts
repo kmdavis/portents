@@ -1,15 +1,27 @@
 import { createElement, useState } from "react";
 import type { CSSProperties, FormEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { PlayerInteractionSession } from "@portents/ui";
+import { DiceExperiment, PlayerInteractionSession } from "@portents/ui";
 import type { CommandRequest, CommandResponse } from "@portents/client";
 import { PROTOCOL_VERSION } from "@portents/client";
-import { Button, CampaignPicker, CampaignOverview, Card, Field, Status, Typography } from "@portents/ui/react";
+import { splitRepeat } from "@portents/core";
+import { Button, CampaignPicker, CampaignOverview, Card, Field, Status, Typography, UnrecordedDice } from "@portents/ui/react";
 import { galleryRenderers, renderWithRenderer } from "./renderer-catalog.ts";
 import type { PendingUiAttempt, UiBridge } from "@portents/ui";
 
 const root = document.querySelector<HTMLElement>("#gallery-root")!;
-type ComponentId = "typography" | "theme-tokens" | "spacing" | "cards" | "buttons" | "status" | "form" | "bridge" | "campaign-picker" | "campaign-overview";
+type ComponentId =
+	| "typography"
+	| "theme-tokens"
+	| "spacing"
+	| "cards"
+	| "buttons"
+	| "status"
+	| "form"
+	| "bridge"
+	| "campaign-picker"
+	| "campaign-overview"
+	| "unrecorded-dice";
 type ScenarioFactory = (stage: HTMLElement, scenario: string) => Runtime;
 type Runtime = { dispose(): void };
 const sections = ["Design system", "Gameplay", "Integration"];
@@ -17,7 +29,7 @@ const registry = new Map<ComponentId, { section: string; label: string; scenario
 const emptyRuntime: Runtime = { dispose() {} };
 const defaultExpanded = new Set([
 	...sections,
-	...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge", "campaign-picker", "campaign-overview"],
+	...["typography", "theme-tokens", "spacing", "cards", "buttons", "status", "form", "bridge", "campaign-picker", "campaign-overview", "unrecorded-dice"],
 ]);
 let expandedPreferences: Set<string> | undefined;
 let hasStoredExpansionState = false;
@@ -250,6 +262,52 @@ allowed("campaign-overview", "Gameplay", "Campaign overview", {
 		),
 	empty: (stage) => reactScenario(stage, () => createElement(CampaignOverview, { model: { name: "Harbor", system: "Generic", resources: [] } })),
 });
+function mountDiceExperiment(stage: HTMLElement, dropFirstReply: boolean): Runtime {
+	const host = el("div");
+	stage.append(host);
+	const renderer = createReactRenderer(host);
+	let alive = true;
+	let drop = dropFirstReply;
+	const experiment = new DiceExperiment(async (expression) => {
+		if (drop) {
+			drop = false;
+			throw new Error("Synthetic reply lost");
+		}
+		const { times } = splitRepeat(expression);
+		return {
+			version: PROTOCOL_VERSION,
+			result: {
+				type: "roll",
+				lines: Array.from({ length: times }, () => "Synthetic result: 4"),
+				totals: Array.from({ length: times }, () => 4),
+				ledger: [],
+			},
+		};
+	}, render);
+	function render() {
+		if (!alive) return;
+		renderer.render(
+			createElement(UnrecordedDice, {
+				state: experiment.state,
+				onExpression: (expression) => experiment.setExpression(expression),
+				onRoll: () => void experiment.roll(),
+			}),
+		);
+	}
+	experiment.setExpression("1d6");
+	return {
+		dispose() {
+			alive = false;
+			renderer.destroy();
+		},
+	};
+}
+
+allowed("unrecorded-dice", "Gameplay", "Unrecorded dice", {
+	normal: (stage) => mountDiceExperiment(stage, false),
+	"lost-reply": (stage) => mountDiceExperiment(stage, true),
+});
+
 allowed("typography", "Design system", "Typography", {
 	normal: (stage) =>
 		reactScenario(stage, () =>

@@ -273,7 +273,7 @@ function playerView(name: string, summary: string) {
 
 async function controlledHost(
 	page: Page,
-	input: Record<string, unknown>,
+	input: Record<string, unknown> | undefined,
 	respond: (name: string, arguments_: { campaignId?: string }) => unknown,
 	withAttempt = false,
 ) {
@@ -306,7 +306,7 @@ async function controlledHost(
 						},
 					});
 				} else if (data.method === "ui/notifications/initialized") {
-					send({ method: "ui/notifications/tool-input", params: { arguments: input } });
+					if (input) send({ method: "ui/notifications/tool-input", params: { arguments: input } });
 				} else if (data.method === "tools/call") {
 					void fixtureTool(data.params.name, data.params.arguments)
 						.then(
@@ -514,4 +514,38 @@ test("focus queues reauthorization while a roll reply is outstanding", async ({ 
 		savedAttempt,
 	);
 	expect(JSON.parse(checkpoint ?? "null")).toEqual(savedAttempt);
+});
+
+test("unrecorded dice submits only an expression and starts a new roll after a lost reply", async ({ page }) => {
+	const reply = Promise.withResolvers<never>();
+	const commands: { name: string; args: Record<string, unknown> }[] = [];
+	const host = await controlledHost(page, undefined, (name, args) => {
+		commands.push({ name, args });
+		if (commands.length === 1) return reply.promise;
+		return { version: 2, result: { type: "roll", lines: ["1d6 = 4"], totals: [4], ledger: [] } };
+	});
+	await host.press("Unrecorded dice");
+	await expect(host.view.getByRole("heading", { name: "Unrecorded dice" })).toBeVisible();
+	const input = host.view.getByRole("textbox", { name: "Dice expression" });
+	await input.fill("not dice");
+	await input.press("Enter");
+	await expect(host.view.getByRole("alert")).toHaveText("Enter a valid dice expression, such as 1d6.");
+	expect(commands).toEqual([]);
+
+	await input.fill("1d6");
+	await input.press("Enter");
+	const exactToolCall = { name: "portents_unrecorded_roll", args: { expression: "1d6" } };
+	await expect.poll(() => commands).toEqual([exactToolCall]);
+	await expect(input).toBeDisabled();
+	await host.focus();
+	reply.reject(new Error("Lost unrecorded reply"));
+	await expect(host.view.getByText("Result unknown. Roll again starts a new experiment.")).toBeVisible();
+	await expect(host.view.getByRole("button", { name: /recover|retry/i })).toHaveCount(0);
+	expect(commands).toEqual([exactToolCall]);
+	expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+
+	await host.press("Roll again");
+	await expect(host.view.getByRole("region", { name: "Unrecorded result" })).toContainText("1d6 = 4");
+	expect(commands).toEqual([exactToolCall, exactToolCall]);
+	expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
