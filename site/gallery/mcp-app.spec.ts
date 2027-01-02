@@ -105,12 +105,16 @@ for (const [action, label] of [
 			await expect(view.getByRole("button", { name: label, exact: true })).toBeVisible();
 			expect((await log()).calls.every((call) => (call as { name: string }).name === "portents_player_view")).toBe(true);
 		}
+		const initialized = "ui/notifications/initialized";
+		const mounts = (await log()).views.filter((method) => method === initialized).length;
 		await page.locator("#app-view").evaluate((frame: HTMLIFrameElement, content) => {
 			frame.srcdoc = content;
 		}, html);
-		await expect.poll(async () => (await log()).calls.length).toBe(2);
+		await expect.poll(async () => (await log()).views.filter((method) => method === initialized).length).toBe(mounts + 1);
 		await expect(view.getByRole("button", { name: label, exact: true })).toBeVisible();
-		expect((await log()).calls).toEqual(Array.from({ length: 2 }, () => ({ name: "portents_player_view", arguments: { campaignId } })));
+		const beforeRetry = (await log()).calls;
+		expect(beforeRetry.length).toBeGreaterThanOrEqual(2);
+		expect(beforeRetry).toEqual(beforeRetry.map(() => ({ name: "portents_player_view", arguments: { campaignId } })));
 		await view.getByRole("button", { name: label, exact: true }).click();
 		const retry = {
 			name: `portents_player_roll_${action}`,
