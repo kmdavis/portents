@@ -417,3 +417,57 @@ test("resolving the original attempt invalidates the named destination confirmat
 	await expect(confirmation).toHaveCount(0);
 	expect(host.calls.filter(({ name, campaignId }) => name === "portents_player_view" && campaignId === "b")).toEqual([]);
 });
+
+for (const during of ["initial selection", "a previous focus refresh"] as const) {
+	test(`focus supersedes a player read during ${during}`, async ({ page }) => {
+		const earlier = Promise.withResolvers<ReturnType<typeof playerView>>();
+		const fresh = Promise.withResolvers<typeof denied>();
+		const duringSelection = during === "initial selection";
+		const staleRead = duringSelection ? 1 : 2;
+		let reads = 0;
+		const host = await controlledHost(
+			page,
+			{},
+			(name) => {
+				if (name === "portents_campaign_list") return choices;
+				if (name !== "portents_player_view") throw new Error("Unexpected mutation");
+				reads++;
+				if (reads === staleRead) return earlier.promise;
+				if (reads > staleRead) return fresh.promise;
+				return playerView("Harbor", "Previously visible scene");
+			},
+			true,
+		);
+		await host.press("Harbor");
+		if (!duringSelection) {
+			await expect(host.view.getByText("Previously visible scene")).toBeVisible();
+			await expect(host.view.getByRole("button", { name: "Retry roll" })).toBeVisible();
+			await host.focus();
+		}
+		await expect.poll(() => reads).toBe(staleRead);
+		await host.focus();
+		await expect.poll(() => reads).toBe(staleRead + 1);
+		await expect(host.view.getByText("Previously visible scene")).toHaveCount(0);
+		await expect(host.view.getByRole("button", { name: "Retry roll" })).toHaveCount(0);
+
+		const replies = Number(await host.frame.getAttribute("data-replies"));
+		earlier.resolve(playerView("Harbor", "Superseded scene"));
+		await expect(host.frame).toHaveAttribute("data-replies", String(replies + 1));
+		await expect(host.view.getByText("Superseded scene")).toHaveCount(0);
+		await expect(host.view.getByRole("button", { name: "Stop recovery" })).toHaveCount(0);
+
+		fresh.resolve(denied);
+		await expect(host.view.getByText("Player view unavailable. Retry to refresh access.")).toBeVisible();
+		await expect(host.view.getByText("Superseded scene")).toHaveCount(0);
+		await expect(host.view.getByRole("button", { name: "Quarry" })).toHaveCount(0);
+		await expect(host.view.getByText("Campaign fixture, roll request roll-1.")).toHaveCount(0);
+		await expect(host.view.getByRole("button", { name: "Retry roll" })).toHaveCount(0);
+		await expect(host.view.getByRole("button", { name: "Stop recovery" })).toHaveCount(0);
+		const checkpoint = await page.evaluate(
+			({ resourceId, campaignId }) => sessionStorage.getItem(JSON.stringify(["portents.app.attempt.v1", resourceId, campaignId])),
+			savedAttempt,
+		);
+		expect(JSON.parse(checkpoint ?? "null")).toEqual(savedAttempt);
+		expect(host.calls.every(({ name }) => name === "portents_campaign_list" || name === "portents_player_view")).toBe(true);
+	});
+}

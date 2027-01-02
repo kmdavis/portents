@@ -41,6 +41,7 @@ let listGeneration = 0;
 let switchRequest: { source: string; attempt: PendingUiAttempt; destination: string } | undefined;
 let bootstrap: { campaignId?: string } | undefined;
 let refreshVisible: (() => Promise<void>) | undefined;
+let playerReadPending = false;
 let viewUnavailable = false;
 const bridge = createAppBridge(
 	resourceId,
@@ -224,6 +225,7 @@ function resetPlayer(next?: string) {
 	overview = undefined;
 	viewUnavailable = false;
 	refreshVisible = undefined;
+	playerReadPending = false;
 	switchRequest = undefined;
 	campaignId = next;
 }
@@ -245,10 +247,9 @@ async function selectCampaign(next: string) {
 	const current = generation;
 	render("Refreshing the authorized player view.");
 	let readGeneration = 0;
-	let reading = false;
 	const refresh = async (id: string) => {
 		const read = ++readGeneration;
-		reading = true;
+		playerReadPending = true;
 		try {
 			const result = await bridge.execute({ version: PROTOCOL_VERSION, projection: "player", command: { type: "campaign.playerView", campaignId: id } });
 			if (current !== generation || disposed || read !== readGeneration) throw new Error("Player view read was superseded");
@@ -270,7 +271,7 @@ async function selectCampaign(next: string) {
 			}
 			throw error;
 		} finally {
-			if (read === readGeneration) reading = false;
+			if (current === generation && read === readGeneration) playerReadPending = false;
 		}
 	};
 	try {
@@ -292,7 +293,7 @@ async function selectCampaign(next: string) {
 		);
 		session = selected;
 		refreshVisible = async () => {
-			if (reading || ["sending", "recovering", "abandoning"].includes(selected.state.kind)) return;
+			if (["sending", "recovering", "abandoning"].includes(selected.state.kind)) return;
 			try {
 				selected.setRevision(await refresh(next));
 				if (current === generation) showState(selected.state);
@@ -320,11 +321,16 @@ app.onhostcontextchanged = (context) => {
 };
 async function refreshOnFocus() {
 	if (disposed || !connected || !app.getHostCapabilities()?.serverTools) return;
+	const restartRead = campaignId !== undefined && (playerReadPending || !refreshVisible);
+	if (restartRead) {
+		resetPlayer(campaignId);
+		render("Refreshing the authorized player view.");
+	}
 	const current = generation;
 	if (picker && !(await loadChoices(picker.kind === "ready"))) return;
 	if (current !== generation) return;
-	if (refreshVisible) await refreshVisible();
-	else if (viewUnavailable && campaignId) await selectCampaign(campaignId);
+	if (campaignId && (restartRead || playerReadPending)) await selectCampaign(campaignId);
+	else await refreshVisible?.();
 }
 const onFocus = () => void refreshOnFocus();
 window.addEventListener("focus", onFocus);

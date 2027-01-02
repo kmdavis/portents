@@ -24,6 +24,7 @@ import { portentsTools, type ToolTrace } from "./tools.ts";
 import { Transcript } from "./transcript.ts";
 import { defaultModelFor, detectProvider, loadSettings, modelsFor, saveSettings, type Settings, settingsProblems } from "./setup.ts";
 import { OfflinePlayground, type OfflineRequest } from "./offline.ts";
+import { checkRollRecovery, completeCampaignStartup } from "./roll-recovery.ts";
 import { ServerSession } from "./server-session.ts";
 import { mountPlayerOverview } from "./player-bridge.ts";
 import { campaignChoiceLabel } from "@portents/ui";
@@ -63,6 +64,8 @@ const sayForm = $<HTMLFormElement>("say-form");
 const sayBox = $<HTMLTextAreaElement>("say");
 const sendButton = $<HTMLButtonElement>("send");
 const campaignLabel = $("campaign-label");
+const retryRollRecoveryButton = $<HTMLButtonElement>("retry-roll-recovery");
+let retryRollRecovery: (() => Promise<void>) | undefined;
 const mapPane = $("map-pane");
 const mapHolder = $("map-holder");
 const toggleMapButton = $<HTMLButtonElement>("toggle-map");
@@ -135,6 +138,8 @@ function beginCampaignTransition(active: ServerSession): number | undefined {
 }
 
 function clearCampaignView(): void {
+	retryRollRecovery = undefined;
+	retryRollRecoveryButton.hidden = true;
 	history = [];
 	busy = false;
 	gmInspectorOpen = false;
@@ -556,15 +561,7 @@ async function retryPendingCommand(): Promise<void> {
 		if (active.campaign) {
 			const campaignId = active.campaign.id;
 			if (campaignPicker.hidden && !campaignChanged) {
-				const recovered = await recoverRollAction(active, generation, campaignId);
-				if (!isCurrentCampaign(active, generation, campaignId)) return;
-				await refreshCard(active, generation);
-				if (recovered) {
-					displayRecoveredMessage(recovered, active, generation, campaignId);
-					showWarning("The roll result was recovered. The interrupted model turn was not restored; continue with a new message.");
-				} else {
-					showWarning("The exact saved request received a server response and state was refreshed. No model turn was replayed.");
-				}
+				await checkAfterPendingRetry(active, generation, campaignId);
 			} else {
 				await startSelectedCampaign(active, generation, campaignId);
 			}
@@ -1177,31 +1174,68 @@ function displayRecoveredMessage(message: string, active: ServerSession, generat
 	view.add("turn roll", message);
 	view.end();
 }
-async function recoverRollAction(active = session, generation = campaignGeneration, campaignId = active?.campaign?.id): Promise<string | undefined> {
-	if (!active || !campaignId || !isCurrentCampaign(active, generation, campaignId)) return undefined;
-	const view = await refreshCard(active, generation);
-	if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
-	const action = view?.rolls.find((roll) => roll.status !== "acknowledged");
-	if (!action) return undefined;
-	if (action.status === "pending") {
-		$("roll-reason").textContent = action.dc === undefined ? action.reason : `${action.reason} (DC ${action.dc})`;
-		$("roll-expression").textContent = action.expression;
-		const { promise, resolve } = deferred<string>();
-		rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
-		rollDialog.showModal();
-		const choice = await promise;
-		if (!isCurrentCampaign(active, generation, campaignId) || choice === "unavailable") return undefined;
-		if (choice !== "roll") {
-			await active.execute({ type: "campaign.roll.decline", campaignId, requestId: action.requestId });
-			if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
-			return "I chose to do something else instead of making the pending roll.";
+function recoverRollAction(active: ServerSession, generation: number, campaignId: string) {
+	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
+	return checkRollRecovery({
+		read: () => refreshCard(active, generation),
+		isCurrent,
+		choose: (roll) => {
+			$("roll-reason").textContent = roll.dc === undefined ? roll.reason : `${roll.reason} (DC ${roll.dc})`;
+			$("roll-expression").textContent = roll.expression;
+			const { promise, resolve } = deferred<string>();
+			rollDialog.addEventListener("close", () => resolve(rollDialog.returnValue), { once: true });
+			rollDialog.showModal();
+			return promise;
+		},
+		finish: async (roll, rollDice) => {
+			if (!rollDice) {
+				await active.execute({ type: "campaign.roll.decline", campaignId, requestId: roll.requestId });
+				return "I chose to do something else instead of making the pending roll.";
+			}
+			const result = await active.execute({ type: "campaign.roll.resolve", campaignId, requestId: roll.requestId });
+			if (result.type !== "roll") throw new Error("Recovered roll returned an unexpected result");
+			if (isCurrent()) acknowledgements.add(roll.requestId);
+			return `I rolled ${roll.expression} myself: ${result.lines.join("; ")}`;
+		},
+	});
+}
+
+function pauseForRollRecovery(isCurrent: () => boolean, retry: () => Promise<void>): void {
+	showWarning("Could not check for an unfinished roll. Retry the recovery check to continue.");
+	retryRollRecovery = async () => {
+		if (!isCurrent()) return;
+		try {
+			await retry();
+		} catch (error) {
+			if (isCurrent()) showError(error instanceof Error ? error.message : String(error));
 		}
+	};
+	retryRollRecoveryButton.hidden = false;
+}
+
+retryRollRecoveryButton.addEventListener("click", () => {
+	const retry = retryRollRecovery;
+	retryRollRecovery = undefined;
+	retryRollRecoveryButton.hidden = true;
+	void retry?.();
+});
+
+async function checkAfterPendingRetry(active: ServerSession, generation: number, campaignId: string): Promise<void> {
+	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
+	const outcome = await recoverRollAction(active, generation, campaignId);
+	if (!isCurrent()) return;
+	if (outcome.kind === "unavailable") {
+		pauseForRollRecovery(isCurrent, () => checkAfterPendingRetry(active, generation, campaignId));
+		return;
 	}
-	const result = await active.execute({ type: "campaign.roll.resolve", campaignId, requestId: action.requestId });
-	if (!isCurrentCampaign(active, generation, campaignId)) return undefined;
-	if (result.type !== "roll") throw new Error("Recovered roll returned an unexpected result");
-	acknowledgements.add(action.requestId);
-	return `I rolled ${action.expression} myself: ${result.lines.join("; ")}`;
+	if (outcome.kind === "recovered") {
+		await refreshCard(active, generation);
+		if (!isCurrent()) return;
+		displayRecoveredMessage(outcome.message, active, generation, campaignId);
+		showWarning("The roll result was recovered. The interrupted model turn was not restored; continue with a new message.");
+	} else {
+		showWarning("The exact saved request received a server response and state was refreshed. No model turn was replayed.");
+	}
 }
 
 async function startSelectedCampaign(active = session, generation = campaignGeneration, campaignId = active?.campaign?.id): Promise<void> {
@@ -1209,19 +1243,28 @@ async function startSelectedCampaign(active = session, generation = campaignGene
 	setupSection.hidden = true;
 	campaignPicker.hidden = true;
 	showGame(active, generation, campaignId);
-	const recovered = await recoverRollAction(active, generation, campaignId);
-	if (!isCurrentCampaign(active, generation, campaignId)) return;
-	if (recovered) {
-		displayRecoveredMessage(recovered, active, generation, campaignId);
-		showWarning("The server roll was recovered. The previous model turn was not restored; continue with a new message.");
-	} else {
-		void send("Begin. Check the selected server campaign and greet me, then continue play.", {
-			show: false,
-			active,
-			generation,
-			campaignId,
-		});
-	}
+	await checkCampaignStartup(active, generation, campaignId);
+}
+
+async function checkCampaignStartup(active: ServerSession, generation: number, campaignId: string): Promise<void> {
+	const isCurrent = () => isCurrentCampaign(active, generation, campaignId);
+	const outcome = await recoverRollAction(active, generation, campaignId);
+	if (!isCurrent()) return;
+	completeCampaignStartup(outcome, {
+		pause: () => pauseForRollRecovery(isCurrent, () => checkCampaignStartup(active, generation, campaignId)),
+		showRecovered: (message) => {
+			displayRecoveredMessage(message, active, generation, campaignId);
+			showWarning("The server roll was recovered. The previous model turn was not restored; continue with a new message.");
+		},
+		greet: () => {
+			void send("Begin. Check the selected server campaign and greet me, then continue play.", {
+				show: false,
+				active,
+				generation,
+				campaignId,
+			});
+		},
+	});
 }
 
 // ── Start ────────────────────────────────────────────────────────────────────
@@ -1231,7 +1274,6 @@ function showGame(active = session, generation = campaignGeneration, campaignId 
 	setupSection.hidden = true;
 	gameSection.hidden = false;
 	updateChrome();
-	void refreshCard(active, generation);
 	sayBox.focus();
 }
 
