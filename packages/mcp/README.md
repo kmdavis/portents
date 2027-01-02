@@ -14,6 +14,10 @@ The campaign picker and overview recheck access on focus. Fresh host input
 replaces the displayed view, and denied reads hide campaign and recovery
 details while preserving any saved attempt.
 
+The App's Unrecorded dice panel sends just the expression to
+`portents_unrecorded_roll`. It uses no campaign, checkpoint, or ledger.
+If the result is unknown, Roll again starts a new experiment.
+
 The App scopes exact-attempt checkpoints by endpoint and campaign. It uses
 session storage when the sandbox permits it, with in-memory recovery for
 the current view otherwise. On remount it refreshes the player view before

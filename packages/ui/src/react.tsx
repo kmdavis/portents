@@ -1,4 +1,5 @@
 import { campaignChoiceLabel, type CampaignOverviewModel, type CampaignPickerState } from "./campaign.ts";
+import type { DiceExperimentState } from "./dice-experiment.ts";
 import {
 	createContext,
 	createElement,
@@ -279,6 +280,48 @@ export function CampaignOverview({ model }: { readonly model: CampaignOverviewMo
 						))}
 					</ul>
 				</>
+			)}
+		</Card>
+	);
+}
+
+export function UnrecordedDice({
+	state,
+	onExpression,
+	onRoll,
+}: {
+	readonly state: DiceExperimentState;
+	readonly onExpression: (expression: string) => void;
+	readonly onRoll: () => void;
+}) {
+	const busy = state.kind === "rolling";
+	return (
+		<Card title="Unrecorded dice" body="Rolls here are separate from campaign history. Each roll is a new experiment.">
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					onRoll();
+				}}
+			>
+				<Field
+					label="Dice expression"
+					value={state.expression}
+					disabled={busy}
+					onChange={onExpression}
+					{...(state.kind === "invalid" ? { error: "Enter a valid dice expression, such as 1d6." } : {})}
+				/>
+				<Button label={state.kind === "result" || state.kind === "unknown" ? "Roll again" : busy ? "Rolling" : "Roll"} busy={busy} type="submit" />
+			</form>
+			{state.kind === "unknown" && <Status message="Result unknown. Roll again starts a new experiment." kind="warning" />}
+			{state.kind === "result" && (
+				<section aria-label="Unrecorded result" aria-live="polite">
+					<h3>Result for {state.rolledExpression}</h3>
+					<ul>
+						{state.lines.map((line, index) => (
+							<li key={`${index + 1}:${line}`}>{line}</li>
+						))}
+					</ul>
+				</section>
 			)}
 		</Card>
 	);

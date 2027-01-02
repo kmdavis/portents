@@ -612,6 +612,7 @@ describe("authenticated MCP endpoint", () => {
 			const unrecordedEnvelope = structured(unrecorded);
 			assert.equal((unrecordedEnvelope.result as { type: string }).type, "roll");
 			assert.equal(unrecordedEnvelope.revision, undefined);
+			assert.deepEqual((unrecordedEnvelope.result as { ledger: readonly unknown[] }).ledger, []);
 			const total = (unrecordedEnvelope.result as { totals: readonly number[] }).totals[0]!;
 			assert.ok(total >= 1 && total <= 6);
 			const noCampaigns = await connection.client.callTool({ name: "portents_campaign_list", arguments: {} });
