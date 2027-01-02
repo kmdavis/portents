@@ -119,6 +119,17 @@ describe("authenticated MCP endpoint", () => {
 		let connection: ClientConnection | undefined;
 		try {
 			connection = await connect(app, owner.credential);
+			const { resources } = await connection.client.listResources();
+			assert.equal(resources[0]?.uri, "ui://portents/bridge.html");
+			const uri = resources[0]!.uri;
+			const anonymous = await app.request(publicUrl, {
+				method: "POST",
+				headers: { host: authority, "content-type": "application/json" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri } }),
+			});
+			assert.equal(anonymous.status, 401);
+			const resource = (await connection.client.readResource({ uri })).contents[0]!;
+			assert.ok("text" in resource && typeof resource.text === "string" && resource.text.includes(publicUrl));
 			const inventory = await connection.client.listTools();
 			assert.deepEqual(
 				inventory.tools.map(({ name }) => name),

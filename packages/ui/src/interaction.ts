@@ -225,21 +225,22 @@ export class PlayerInteractionSession {
 			attempt: current.attempt,
 			message: "Saving abandonment before recovery can continue.",
 		});
+		let saved = false;
 		try {
-			await this.#bridge.saveAttempt(abandoned);
-		} catch (error) {
-			if (this.#isCurrent(generation, current.campaignId) && this.#state.kind === "abandoning" && this.#state.attempt === current.attempt)
-				this.#publish({
-					kind: "unconfirmed",
-					campaignId: current.campaignId,
-					revision: this.#state.revision,
-					attempt: current.attempt,
-					message: "Abandonment could not be saved. Recovery remains unresolved.",
-				});
-			throw error;
+			saved = (await this.#bridge.saveAttempt(abandoned)) === true;
+		} catch {
+			// A storage error leaves the original attempt unresolved.
 		}
 		if (!this.#isCurrent(generation, current.campaignId) || !this.#isAbandoning(current.attempt)) return;
 		const currentRevision = this.#state.revision;
+		if (!saved) {
+			this.#publish({
+				...current,
+				revision: currentRevision,
+				message: "Stopping recovery could not be saved. The action remains unresolved and may reappear when you reopen this view.",
+			});
+			return;
+		}
 		this.#publish({
 			kind: "abandoned",
 			campaignId: current.campaignId,
@@ -314,14 +315,22 @@ export class PlayerInteractionSession {
 			if (!valid) throw new Error("Action envelope is invalid or belongs to another resource.");
 			if (expectedKind && (this.#state.kind !== expectedKind || this.#state.attempt !== attempt))
 				throw new Error("Recovery state changed before checkpointing.");
+			let saved: Awaited<ReturnType<UiBridge["saveAttempt"]>> = false;
 			try {
-				this.#checkpointSupported = await this.#bridge.saveAttempt(valid);
+				saved = await this.#bridge.saveAttempt(valid, expectedKind === "recovering" ? "retry" : undefined);
 			} catch {
-				this.#checkpointSupported = false;
+				// An unavailable checkpoint can still be recovered in memory.
 			}
 			const stateMatches = expectedKind
 				? this.#state.kind === expectedKind && this.#state.attempt === attempt
 				: this.#state.kind === "idle" || (this.#state.kind === "abandoned" && this.#state.reconciled);
+			if (saved === "conflict") {
+				const message = "The saved action changed or could not be verified. Reopen this view to check its recovery status.";
+				if (this.#isCurrent(generation, valid.campaignId) && stateMatches)
+					this.#publish({ kind: "unavailable", campaignId: valid.campaignId, revision: this.#state.revision, message });
+				throw new Error(message);
+			}
+			this.#checkpointSupported = saved;
 			if (!this.#isCurrent(generation, valid.campaignId) || !stateMatches) {
 				if (!preserveOnCancel) {
 					try {

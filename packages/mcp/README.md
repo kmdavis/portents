@@ -1,0 +1,28 @@
+# Portents MCP adapter
+
+The SDK server and HTTP handler take a `resourceId` option. Supply the
+canonical configured MCP endpoint, for example
+`https://portents.example/mcp`. Loopback endpoints also support HTTP.
+
+Authenticated resource listing exposes `ui://portents/bridge.html`. The
+resource bundles the React status and recovery view with the standard MCP
+Apps SDK. Tool calls travel through the host and use the existing player
+projection. The App has no direct network access. Missing host capability
+shows an inline fallback to an authorized native client.
+
+The App scopes exact-attempt checkpoints by endpoint and campaign. It uses
+session storage when the sandbox permits it, with in-memory recovery for
+the current view otherwise. On remount it refreshes the player view before
+offering an action-specific retry with the campaign and roll request IDs.
+Retrying may perform the action for the first time and uses the original
+revision, key and arguments. If stopping recovery cannot be saved, the App
+keeps the action unresolved. Teardown leaves ambiguous attempts available
+to the next view. If another view stops, replaces, or clears the checkpoint
+while a retry is preparing, the App prompts the player to reopen and sends
+no retry.
+
+Regenerate the self-contained resource with `node scripts/build-mcp-app.mjs`.
+Add `--check` to verify the committed output. Run the Chromium harness with
+`pnpm --filter @portents/site test:gallery mcp-app.spec.ts`. The harness uses
+a synthetic host. The campaign picker attaches this resource to a render
+tool in #114, and real-host acceptance belongs to #21 and #22.

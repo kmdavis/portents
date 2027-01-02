@@ -89,7 +89,7 @@ const allowed = {
 	"@portents/content-generic": ["@portents/core"],
 	"@portents/content-pf": ["@portents/content-generic", "@portents/core"],
 	"@portents/engine": ["@portents/client", "@portents/content", "@portents/core", "@portents/guidance"],
-	"@portents/mcp": ["@portents/client"],
+	"@portents/mcp": ["@portents/client", "@portents/ui"],
 	"@portents/pi": ["@portents/client", "@portents/content", "@portents/core", "@portents/guidance", "@portents/server"],
 	"@portents/room": ["@portents/core"],
 	"@portents/server": [
@@ -137,7 +137,7 @@ const placement = {
 		"@portents/core": ["peerDependencies", "devDependencies"],
 		"@portents/guidance": ["peerDependencies", "devDependencies"],
 	},
-	"@portents/mcp": { "@portents/client": ["dependencies"] },
+	"@portents/mcp": { "@portents/client": ["dependencies"], "@portents/ui": ["dependencies"] },
 	"@portents/pi": {
 		"@portents/client": ["dependencies"],
 		"@portents/guidance": ["dependencies"],

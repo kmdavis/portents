@@ -1,3 +1,4 @@
+import { PORTENTS_APP_HTML, PORTENTS_APP_URI } from "./app-resource.generated.ts";
 import {
 	parseCommandRequest,
 	parseCommandResponseForRequest,
@@ -114,8 +115,45 @@ async function callTool(execute: ExecutePortentsCommand, name: string, input: un
 	}
 }
 
-export function createPortentsMcpServer(execute: ExecutePortentsCommand): Server {
-	const server = new Server({ name: "portents", version: "0.0.0" }, { capabilities: { tools: {} } });
+export interface PortentsMcpOptions {
+	readonly resourceId: string;
+}
+
+function canonicalResourceId(value: string): string {
+	const url = new URL(value);
+	const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+	if (
+		value !== url.href ||
+		url.pathname !== "/mcp" ||
+		url.username ||
+		url.password ||
+		/[?#]/.test(value) ||
+		(url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
+	) {
+		throw new TypeError("App resource ID must be a canonical HTTPS /mcp URL, or HTTP on loopback");
+	}
+	return value;
+}
+
+export function createPortentsMcpServer(execute: ExecutePortentsCommand, options: PortentsMcpOptions): Server {
+	const resourceId = canonicalResourceId(options.resourceId);
+	const server = new Server({ name: "portents", version: "0.0.0" }, { capabilities: { tools: {}, resources: {} } });
+	const resource = { uri: PORTENTS_APP_URI, name: "Portents App", mimeType: "text/html;profile=mcp-app" };
+	const escapedId = resourceId.replace(/[&<>"']/g, (value) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
+	server.setRequestHandler("resources/list", async () => ({ resources: [resource] }));
+	server.setRequestHandler("resources/read", async ({ params }) => {
+		if (params.uri !== resource.uri) throw new SdkProtocolError(SdkProtocolErrorCode.InvalidParams, "Unknown App resource");
+		return {
+			contents: [
+				{
+					uri: resource.uri,
+					mimeType: resource.mimeType,
+					text: PORTENTS_APP_HTML.replace("__PORTENTS_RESOURCE_ID__", () => escapedId),
+					_meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } },
+				},
+			],
+		};
+	});
 	server.setRequestHandler("tools/list", async () => ({
 		tools: descriptors.map((descriptor) => ({
 			name: descriptor.name,
@@ -138,11 +176,12 @@ export interface PortentsMcpHandler {
 	close(): Promise<void>;
 }
 
-export function createPortentsMcpHandler(resolveExecutor: (request: Request) => ExecutePortentsCommand): PortentsMcpHandler {
+export function createPortentsMcpHandler(resolveExecutor: (request: Request) => ExecutePortentsCommand, options: PortentsMcpOptions): PortentsMcpHandler {
+	const resourceId = canonicalResourceId(options.resourceId);
 	const handler = createSdkMcpHandler(
 		(context) => {
 			if (!context.requestInfo) throw new Error("Missing request context");
-			return createPortentsMcpServer(resolveExecutor(context.requestInfo));
+			return createPortentsMcpServer(resolveExecutor(context.requestInfo), { resourceId });
 		},
 		{
 			legacy: "stateless",
